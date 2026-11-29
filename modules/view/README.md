@@ -116,6 +116,8 @@ Methods:
   [What the user sees](#what-the-user-sees)).
 * `getLayout()`, `getCamera()` (w-gl's map controls that the view drives), `getModule(name)` (the
   API of an attached module, e.g. `getModule('labels')`).
+* `getCameraOptions()`, `setCameraOptions(change)`: the [camera's](#camera) input options, e.g.
+  `setCameraOptions({wheel: 'pan'})`.
 * `dispose()`: detach the modules, give the scene its own camera controls back, stop listening
   to the graph and the layout, and free the GPU resources.
 
@@ -160,7 +162,7 @@ listen on a detached element, and the view drives them.
 | Input | Does |
 |---|---|
 | Drag on the background | pans; so does a middle drag, and in 2D a right or Alt drag. In 3D a right or Alt drag rotates and tilts |
-| Wheel | a mouse wheel zooms about the pointer; a trackpad's two-finger scroll that moves sideways pans (`camera: {wheel}`: 'auto', 'zoom' or 'pan') |
+| Wheel | zooms about the pointer, a trackpad's two-finger scroll too (`camera: {wheel}`: 'zoom', 'pan' or 'auto') |
 | Trackpad pinch (Ctrl + wheel) | zooms, in finer steps |
 | Two fingers | pinch zooms about their centre and pans. In 3D a twist rotates (after 25 px of arc) and a level two-finger move up or down tilts |
 | Double tap | zooms in (not with Shift, Ctrl, Cmd or Alt) |
@@ -169,12 +171,23 @@ listen on a detached element, and the view drives them.
 
 A 2D drawing doesn't turn under the user's hands (the fit module may still turn it to the
 screen's shape). Rotation and tilt work only where the scene allows rotation. The zoom of a double
-tap eases in, and a fling glides on, unless the user prefers reduced motion. Browsers don't say
-which device scrolled, so `wheel: 'auto'` tells a trackpad by its sideways movement: a scroll
-gesture (events less than 200 ms apart) that moves sideways pans from then on, and one that goes
-only up or down zooms, as a mouse wheel does. `camera` options: `wheel` ('auto'), `rotate` (true;
-'always' turns a 2D view too), `doubleTapZoom` (true), `twoFingerTapZoom` (true), `inertia` (true),
-`keys` (true), `rotateArc` (25).
+tap eases in, and a fling glides on, unless the user prefers reduced motion.
+
+What a scroll does is the camera's `wheel` option:
+
+* `'zoom'` (the default): every scroll zooms about the pointer, as on a map.
+* `'pan'`: every scroll pans, as in a drawing tool; a pinch or Cmd/Ctrl + wheel zooms.
+* `'auto'`: a mouse wheel zooms and a trackpad's two-finger scroll pans. Browsers don't say which
+  device scrolled, so a trackpad is told by its sideways movement: a scroll gesture (events less
+  than 200 ms apart) that moves sideways pans from then on, and one that goes only up or down
+  zooms.
+
+A trackpad pinch zooms in all three, and the help card of the navigate module names the one in
+use. `view.setCameraOptions({wheel: 'pan'})` changes it while the view runs, e.g. from a setting
+of the page.
+
+`camera` options: `wheel` ('zoom'), `rotate` (true; 'always' turns a 2D view too), `doubleTapZoom`
+(true), `twoFingerTapZoom` (true), `inertia` (true), `keys` (true), `rotateArc` (25).
 
 ### Gestures
 

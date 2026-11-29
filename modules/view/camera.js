@@ -8,12 +8,13 @@
 // tilts. Motion that only eases (a double tap's zoom, the glide after a fling) is skipped when
 // the user prefers reduced motion.
 import {mapControls} from 'w-gl';
+import {wheelPans, checkWheel} from './wheel.js';
 
 const DEFAULTS = {
-  // 'auto': a mouse wheel zooms about the pointer, a trackpad's two-finger scroll pans (a scroll
-  // that moves sideways), and a pinch zooms. 'zoom': every scroll zooms. 'pan': every scroll pans,
-  // and a pinch or Cmd/Ctrl + wheel zooms.
-  wheel: 'auto',
+  // What a scroll does. 'zoom': every scroll zooms about the pointer, as on a map. 'pan': every
+  // scroll pans, as in a drawing tool. 'auto': a mouse wheel zooms and a trackpad's two-finger
+  // scroll (one that moves sideways) pans. A pinch and Cmd/Ctrl + wheel zoom in all three.
+  wheel: 'zoom',
   // Rotation and tilt of a 3D view (where the scene allows rotation): right or Alt drag, two-finger
   // twist and tilt, Q E R F. 'always': a 2D view turns too. false: never.
   rotate: true,
@@ -37,17 +38,15 @@ const KEYS = {
 };
 const ROTATING = {turnRight: true, turnLeft: true, tiltUp: true, tiltDown: true};
 
-// Events of one scroll gesture come less than this many ms apart
-const SCROLL_GAP = 200;
-
 /**
- * Takes over camera input of `scene`. Returns {handler, stop, dispose}: add `handler` to the
- * input, `stop()` stops the inertia, and `dispose()` gives the scene back its own controls.
+ * Takes over camera input of `scene`. Returns {handler, stop, dispose, getOptions, setOptions}: add
+ * `handler` to the input, `stop()` stops the inertia, `setOptions(change)` changes options while
+ * the camera runs, and `dispose()` gives the scene back its own controls.
  * `env`: {is3D() (whether the drawing has depth; default true), now(), reducedMotion(),
  * requestAnimationFrame, cancelAnimationFrame}, for the view and for tests.
  */
 export function createCamera(scene, options = {}, env = {}) {
-  let settings = {...DEFAULTS, ...options};
+  let settings = checked({...DEFAULTS, ...options});
   let raf = env.requestAnimationFrame || (fn => requestAnimationFrame(fn));
   let cancelRaf = env.cancelAnimationFrame || (handle => cancelAnimationFrame(handle));
   let detached = document.createElement('div');
@@ -117,7 +116,17 @@ export function createCamera(scene, options = {}, env = {}) {
     blur: releaseKeys
   };
 
-  return {handler, stop, dispose, controls};
+  return {
+    handler,
+    stop,
+    dispose,
+    controls,
+    getOptions: () => ({...settings}),
+    setOptions(change) {
+      settings = checked({...settings, ...change});
+      scroll.pans = false;
+    }
+  };
 
   function stop() {
     controls.panAnimation.cancel();
@@ -210,18 +219,8 @@ export function createCamera(scene, options = {}, env = {}) {
     return true;
   }
 
-  // Whether a scroll pans. 'auto': browsers don't say which device scrolled, but only a trackpad
-  // (or a tilting wheel, or Shift + wheel, which want to pan too) scrolls sideways. A scroll
-  // gesture (events less than SCROLL_GAP apart) that moves sideways pans from then on, also where
-  // it goes straight up or down; a mouse wheel zooms.
   function scrollPans(w) {
-    if (settings.wheel === 'pan') return true;
-    if (settings.wheel !== 'auto') return false;
-    let time = now();
-    if (time - scroll.at > SCROLL_GAP) scroll.pans = false;
-    scroll.at = time;
-    if (w.deltaX) scroll.pans = true;
-    return scroll.pans;
+    return wheelPans(settings.wheel, w, scroll, now());
   }
 
   function key(e) {
@@ -303,4 +302,9 @@ function install(scene, sceneLike) {
 
 function settle(value, threshold) {
   return Math.abs(value) < threshold ? 0 : value;
+}
+
+function checked(settings) {
+  checkWheel(settings.wheel);
+  return settings;
 }

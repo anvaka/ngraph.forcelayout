@@ -46,12 +46,20 @@ const DIRECTIONS = {
 // Pixels a node moves per key press (Alt: fine steps)
 const STEP = 10, FINE_STEP = 1;
 
+// What the wheel does, by the camera's `wheel` option
+const WHEEL = 'wheel';
+const WHEEL_ROWS = {
+  zoom: ['Wheel, pinch', 'zoom'],
+  pan: ['Wheel', 'pans; a pinch or Cmd/Ctrl + wheel zooms'],
+  auto: ['Wheel, pinch', 'zoom; a trackpad’s two-finger swipe sideways pans']
+};
+
 // Pointer gestures: the same for a mouse, a pen and a finger (only the reach differs)
 const GESTURES = [
   ['Drag a node or its label', 'moves it; what lights up is what moves'],
   ['Drag the background', 'pans; so does a right or middle drag'],
   ['Two fingers', 'pinch to zoom and pan, also while one holds a node'],
-  ['Wheel, pinch', 'zoom; a trackpad’s two-finger swipe sideways pans'],
+  WHEEL,
   ['Double click or tap', 'zoom in; a two-finger tap zooms out'],
   ['Click or tap a node', 'its details and neighbours; Shift adds, Cmd/Ctrl toggles; the background clears'],
   ['Shift drag, or long press', 'on the background: a box that selects'],
@@ -75,6 +83,12 @@ const CARD_STYLE = 'position:fixed;z-index:2147483646;max-width:360px;padding:8p
   'font:12px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;';
 const HIDDEN_STYLE = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;' +
   'overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;';
+
+/** The help card's gesture rows ([gesture, what it does]) for a camera `wheel` mode */
+export function gesturesFor(wheel) {
+  let row = WHEEL_ROWS[wheel] || WHEEL_ROWS.zoom;
+  return GESTURES.map(gesture => gesture === WHEEL ? row : gesture);
+}
 
 export default {
   name: 'navigate',
@@ -470,7 +484,8 @@ export default {
       let keys = keyRows();
       // A finger first sees what fingers do; a keyboard first sees the keys
       let coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
-      let sections = coarse ? [['Gestures', GESTURES], ['Keys', keys]] : [['Keys', keys], ['Gestures', GESTURES]];
+      let gestures = gestureRows();
+      let sections = coarse ? [['Gestures', gestures], ['Keys', keys]] : [['Keys', keys], ['Gestures', gestures]];
       sections.forEach(([name, rows], i) => {
         let title = document.createElement('div');
         title.style.cssText = 'font-weight:600;margin:' + (i ? '8px' : '0') + ' 0 4px;';
@@ -502,7 +517,13 @@ export default {
       }
       placeOverCanvas(help, canvas, area, 'top');
       say('Keys: ' + keys.map(([name, what]) => `${name}: ${what}`).join('. ') + '. Gestures: ' +
-        GESTURES.map(([gesture, what]) => `${gesture}: ${what}`).join('. ') + '.');
+        gestures.map(([gesture, what]) => `${gesture}: ${what}`).join('. ') + '.');
+    }
+
+    // The gestures, with what the wheel does in this view
+    function gestureRows() {
+      let camera = ctx.view.getCameraOptions && ctx.view.getCameraOptions();
+      return gesturesFor(camera ? camera.wheel : 'zoom');
     }
 
     // The keys, with those of other modules that say so (fit's key)
