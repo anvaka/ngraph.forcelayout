@@ -10,6 +10,7 @@ var select = import('../modules/view/modules/select.js');
 var inspect = import('../modules/view/modules/inspect.js');
 var navigate = import('../modules/view/modules/navigate.js');
 var search = import('../modules/view/modules/search.js');
+var wheel = import('../modules/view/wheel.js');
 
 // A camera 100 units above the origin, looking down, 90° field of view, on an 800 x 600 canvas:
 // the plane z = 0 shows 3 CSS pixels per unit, and the origin is at (400, 300).
@@ -1133,5 +1134,32 @@ test('overlayBoxes: the view\'s overlays over the canvas, in canvas pixels, but 
     t.same(v.overlayBoxes(rect, card, root), [{x: 10, y: 10, width: 80, height: 60}], 'the keys card; not the card itself, a hidden one or one off the canvas');
     t.same(v.overlayBoxes(rect, null, root).length, 2, 'both without an exception');
     t.same(v.overlayBoxes(rect, null, null), [], 'no page');
+  });
+});
+
+test('wheel: a scroll zooms, pans, or pans only for a trackpad, as the camera is told', function (t) {
+  return Promise.all([wheel, navigate]).then(function (mods) {
+    var m = mods[0], nav = mods[1];
+    var straight = {deltaX: 0, deltaY: 4}, sideways = {deltaX: 1, deltaY: 4};
+    var gesture = function () { return {pans: false, at: -Infinity}; };
+
+    t.notOk(m.wheelPans('zoom', straight, gesture(), 0), 'zoom: a wheel zooms');
+    t.notOk(m.wheelPans('zoom', sideways, gesture(), 0), 'zoom: a trackpad scroll zooms too');
+    t.ok(m.wheelPans('pan', straight, gesture(), 0), 'pan: every scroll pans');
+
+    var scroll = gesture();
+    t.notOk(m.wheelPans('auto', straight, scroll, 0), 'auto: a scroll straight down zooms');
+    t.ok(m.wheelPans('auto', sideways, scroll, 50), 'auto: one that moves sideways pans');
+    t.ok(m.wheelPans('auto', straight, scroll, 100), 'auto: and goes on panning in the same gesture');
+    t.notOk(m.wheelPans('auto', straight, scroll, 400), 'auto: a new gesture zooms again');
+
+    t.doesNotThrow(function () { m.WHEEL_MODES.forEach(m.checkWheel); });
+    t.throws(function () { m.checkWheel('scroll'); }, /Unknown `wheel`/);
+
+    var row = function (mode) { return nav.gesturesFor(mode).filter(function (r) { return /^Wheel/.test(r[0]); }); };
+    t.same(row('zoom'), [['Wheel, pinch', 'zoom']], 'the help card says what the wheel does');
+    t.match(row('pan')[0][1], /^pans/);
+    t.match(row('auto')[0][1], /trackpad/);
+    t.equal(nav.gesturesFor('zoom').length, nav.gesturesFor('pan').length);
   });
 });

@@ -252,6 +252,13 @@ export default function createView(scene, options = {}) {
     toScreen,
     getLayout: () => layout,
     getCamera: () => camera && camera.controls,
+    /** The camera's input options now (see camera.js); null when the view takes no input */
+    getCameraOptions: () => camera && camera.getOptions(),
+    /** Changes camera input options while the view runs: setCameraOptions({wheel: 'pan'}) */
+    setCameraOptions(change) {
+      if (camera) camera.setOptions(change);
+      return api;
+    },
     dispose,
     getElement: () => element
   };
