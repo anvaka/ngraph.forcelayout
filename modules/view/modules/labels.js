@@ -65,7 +65,7 @@
 import {createLabelAtlas} from '../labels/atlas.js';
 import {createLabelProgram, STRIDE} from '../labels/program.js';
 import {placeLabels, boxBeside, frontSide, labelAt, ANCHOR_INDEX} from '../labels/place.js';
-import {computeImportance, rankRows} from '../labels/importance.js';
+import {computeImportance, rankRows, tiersOf} from '../labels/importance.js';
 import {HOVERED, SELECTED, DRAGGED, FOCUSED} from '../flags.js';
 import {themeValues} from '../theme.js';
 
@@ -331,7 +331,7 @@ export default {
       }
       nodeSizes = screen.sizes;
       if (!ranked || ranked.count !== screen.x.length) ranked = rank(screen.x.length);
-      let max = settings.max || Math.round(Math.min(150, Math.max(30, screen.width * screen.height / settings.area)));
+      let max = maxLabels(settings, screen);
 
       let covered = coveredTest(ctx.visibleArea());
       let spacing = spacingFor(settings.spacing, screen, max);
@@ -721,26 +721,7 @@ export default {
       let order = rankRows(scores);
       let position = new Uint32Array(rows);
       for (let i = 0; i < order.length; ++i) position[order[i]] = i;
-      let tier = new Uint8Array(rows);
-      let nodes = graph.getNodesCount();
-      let bounds = settings.tiers.map(t => {
-        let bound = Math.ceil((t.share === undefined ? 1 : t.share) * nodes);
-        if (t.count !== undefined) bound = Math.min(bound, t.count);
-        return Math.max(t.min || 0, bound);
-      });
-      for (let i = 0; i < order.length; ++i) {
-        let t = 0;
-        while (t < bounds.length - 1 && i >= bounds[t]) t += 1;
-        tier[order[i]] = t;
-      }
-      // Equal nodes get equal text: a tie takes the smallest size of its members, so when a grid's
-      // nodes are all alike, none of them looks more important than the others
-      for (let start = 0, i = 1; i <= order.length; ++i) {
-        if (i < order.length && scores[order[i]] === scores[order[start]]) continue;
-        let t = tier[order[i - 1]];
-        for (let k = start; k < i; ++k) tier[order[k]] = t;
-        start = i;
-      }
+      let tier = tiersOf(order, scores, settings.tiers, graph.getNodesCount());
       return {count: rows, order, position, tier};
     }
 
@@ -808,12 +789,12 @@ function coveredTest(area) {
 // stands for a handful of nodes (London, Mammals), they pack as they fit; where it stands for
 // hundreds (a 74k-node graph at fit), the nodes of two labels keep up to {x: 90, y: 36} pixels
 // apart, so the picture shows the drawing with a few names over it, not a carpet of names.
-function paddingFor(padding, screen) {
+export function paddingFor(padding, screen) {
   if (padding !== 'auto') return padding;
   return Math.round(Math.min(8, Math.max(4, Math.min(screen.width, screen.height) / 110)));
 }
 
-function spacingFor(spacing, screen, max) {
+export function spacingFor(spacing, screen, max) {
   if (spacing !== 'auto') return spacing;
   let on = 0;
   for (let i = 0; i < screen.onScreen.length; ++i) on += screen.onScreen[i];
@@ -840,6 +821,16 @@ function alphaAt(label, time, fade) {
 // Pixels a ring adds around a node (the view's styles: halo and ring), or 0 without a ring
 function ringOf(styles, ring) {
   return ring ? (styles.ringGap || 0) + (styles.ringWidth || 0) : 0;
+}
+
+/** Labels at most on a canvas of `screen`'s size: `max`, or one per `area` pixels (30 to 150) */
+export function maxLabels(settings, screen) {
+  return settings.max || Math.round(Math.min(150, Math.max(30, screen.width * screen.height / settings.area)));
+}
+
+/** The module's options with its defaults; every tier complete */
+export function labelSettings(options = {}) {
+  return merge(options);
 }
 
 function merge(options) {

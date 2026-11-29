@@ -41,6 +41,33 @@ export function rankRows(scores) {
   return order;
 }
 
+/**
+ * Each row's tier (an index into `tiers`), from the order of rows and their scores. A tier holds
+ * the rows ranked below its `count` and below its `share` of `nodeCount` nodes, but at least
+ * `min` of them. Equal rows get equal tiers: a tie takes the last tier of its members, so when a
+ * grid's nodes are all alike, none of them looks more important than the others.
+ */
+export function tiersOf(order, scores, tiers, nodeCount) {
+  let tier = new Uint8Array(scores.length);
+  let bounds = tiers.map(t => {
+    let bound = Math.ceil((t.share === undefined ? 1 : t.share) * nodeCount);
+    if (t.count !== undefined) bound = Math.min(bound, t.count);
+    return Math.max(t.min || 0, bound);
+  });
+  for (let i = 0; i < order.length; ++i) {
+    let t = 0;
+    while (t < bounds.length - 1 && i >= bounds[t]) t += 1;
+    tier[order[i]] = t;
+  }
+  for (let start = 0, i = 1; i <= order.length; ++i) {
+    if (i < order.length && scores[order[i]] === scores[order[start]]) continue;
+    let t = tier[order[i - 1]];
+    for (let k = start; k < i; ++k) tier[order[k]] = t;
+    start = i;
+  }
+  return tier;
+}
+
 // A 32-bit integer hash (lowbias32): neighbouring rows land far apart
 function scramble(x) {
   x ^= x >>> 16;

@@ -5,7 +5,10 @@
   "description": "Draws graphs that ngraph.forcelayout moves, on a w-gl scene",
   "type": "module",
   "main": "index.js",
-  "exports": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./picture": "./picture/index.js"
+  },
   "keywords": [
     "ngraph",
     "ngraphjs",
