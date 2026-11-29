@@ -107,7 +107,8 @@ Methods:
 * `pick(x, y, options)`: the node under a canvas point (see [Picking](#picking)).
 * `flags`: per-node flags (see [Flags](#flags)).
 * `setStyles(styles)`: new styles for flagged nodes.
-* `toScreen(x, y, z)`: where a point of the scene is on the canvas, in CSS pixels.
+* `toScreen(x, y, z)`: where a point of the scene is on the canvas, `{x, y, scale}` in CSS pixels
+  (`scale`: pixels per unit of the scene there), or null behind the camera.
 * `labelOf(node)`: the node's label (see `nodeLabel`).
 * `reveal(node, {margin, animate})`: pan the camera so the node is in view, gliding unless the
   user prefers reduced motion. In view means inside the canvas and out from under what covers it,
@@ -596,6 +597,54 @@ A pointer `p` has `id`, `pointerType`, `button`, `x`, `y` (now), `downX`, `downY
 `clientY`, the modifier keys, `hit` and `node` (picked at the press, once, when first asked) and
 `event`.
 
+## Pictures without WebGL
+
+`picture/` draws one still frame of a graph as SVG. It needs no WebGL, no w-gl and no page, so it
+runs in Node: for a figure in a paper or a slide, a thumbnail made on a server, or a page whose
+browser has no WebGL.
+
+``` js
+import {toSVG} from 'ngraph.forcelayout/modules/view/picture/index.js';
+
+for (let i = 0; i < 300; ++i) layout.step();
+let svg = toSVG(graph, layout, {
+  width: 1200, height: 800,
+  style: {colorBy: 'team', background: '#ffffff'},   // the style module's options
+  labels: true                                        // or the labels module's options
+});
+```
+
+The picture follows the view's rules, so it looks like the view's drawing: colors, node sizes
+and link opacity as the [style module](#style) sets them (light and dark), nodes that give way
+where they crowd, and [labels](#labels) ranked by importance and placed beside their nodes
+without overlap. It has no highlights and no fog, and links add up where they cross, as on the
+canvas (each is its own path).
+
+`layout` is anything with `getNodePosition(id)`, or a function `node => {x, y, z}`.
+
+| Option | Default | |
+|---|---|---|
+| `width`, `height` | 1200, 800 | The picture's size in pixels |
+| `fit` | `true` | The whole drawing, scaled to the picture with `padding` (24) pixels around it. `false`: as `project` puts it; what falls outside is left out |
+| `project` | from above | `(x, y, z) => {x, y, scale}` or null: where a point of the layout is in the picture, and how many pixels a unit is there. With a view, its camera: `(x, y, z) => view.toScreen(x, y, z)` |
+| `style` | `{}` | Options of the style module: `colorBy`, `palette`, `linkColors`, `color`, `background`, `unit`, `ink`, `alpha`, `crossLinks`, `minSize`, `room`, `linkWidth` |
+| `nodeColor`, `linkColor`, `nodeSize` | the style's | `0xRRGGBBAA` or a function of the node or link; `nodeSize` is `node => diameter` in layout units |
+| `background` | the style's | `false`: a see-through picture (colors still suit the style's background) |
+| `labels` | `false` | `true`, or options of the labels module: `importance`, `max`, `tiers`, `text`, `font`, `padding`, `spacing`, `gap`, `haloWidth`, `maxLength` |
+| `nodeLabel` | label, name or id | `node => text` |
+| `measure` | an estimate | `(text, font) => width` in pixels. Node has no fonts to ask, so label widths are estimated (a little wide); a page can measure with a canvas for a tighter fit |
+| `title`, `precision` | none, 1 | The SVG's `<title>`, and the decimals of its coordinates |
+
+Without a page, colors are `#rrggbb` or `#rgb` (names such as `'white'` need a browser to parse).
+
+`createPicture(graph, layout, options)` returns what `toSVG` draws, in pixels, for another
+drawer (a 2D canvas, a PDF): `{width, height, background, theme, linkWidth, font, links: [{x1,
+y1, x2, y2, color, opacity, link}], nodes: [{x, y, radius, color, opacity, node}], labels: [{x,
+y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}`.
+`pictureToSVG(picture, {precision, title})` writes it (`precision`: decimals of coordinates, 1).
+
+A 74,000-node graph takes about 0.2 s and 5.5 MB of SVG; most of that is one path per link.
+
 ## Requirements
 
 WebGL 1 with `ANGLE_instanced_arrays`, `OES_texture_float` and texture reads in vertex shaders
@@ -608,5 +657,6 @@ use the same copy of w-gl (the demo's `vite.config.js` dedupes it).
 ## Not done yet
 
 Group (cluster) labels over the node labels, zoom ranges fixed once the layout settles (so
-zooming in never removes a label), clicking on label text, picking links, and cooperative
-gestures for graphs embedded in a scrolling page.
+zooming in never removes a label), clicking on label text, picking links, cooperative gestures
+for graphs embedded in a scrolling page, and a 2D canvas drawer for pictures (the fallback where
+WebGL is missing; `createPicture()` already gives it what to draw).
