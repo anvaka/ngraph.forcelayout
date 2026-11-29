@@ -42,7 +42,7 @@
 //   an estimate from the characters; a page can measure with a canvas for a tighter fit.
 // - `title`, `precision` (toSVG): the SVG's <title>, and the decimals of its coordinates (1).
 import {colorsOf, sizeByLinks, linkCrowding, parseColor} from '../modules/style.js';
-import {labelSettings, maxLabels, paddingFor, spacingFor} from '../modules/labels.js';
+import {labelSettings, maxLabels, paddingFor, spacingFor} from '../labels/rules.js';
 import {computeImportance, rankRows, tiersOf} from '../labels/importance.js';
 import {placeLabels} from '../labels/place.js';
 import {computeRooms} from '../room.js';
