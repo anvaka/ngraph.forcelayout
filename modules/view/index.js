@@ -715,11 +715,16 @@ export default function createView(scene, options = {}) {
     return projected;
   }
 
-  /** Where a point of the scene is on the canvas: {x, y} in CSS pixels, or null behind the camera */
+  /**
+   * Where a point of the scene is on the canvas: {x, y, scale} in CSS pixels, or null behind the
+   * camera. `scale`: pixels per unit of the scene there.
+   */
   function toScreen(x, y, z = 0) {
     updateProjector();
-    let out = {x: 0, y: 0, w: 0};
-    return projector.toScreen(x, y, z, out) ? out : null;
+    let out = {x: 0, y: 0, w: 0, scale: 0};
+    if (!projector.toScreen(x, y, z, out)) return null;
+    out.scale = projector.pixelsPerUnit(out.w);
+    return out;
   }
 
   /**
