@@ -1,0 +1,15 @@
+{
+  "name": "ngraph.forcelayout.sizes",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Nodes with a size for ngraph.forcelayout: links as long as their visible part, and nodes that do not overlap",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js",
+  "keywords": [
+    "ngraph",
+    "ngraphjs"
+  ],
+  "author": "Andrei Kashcha",
+  "license": "MIT"
+}
