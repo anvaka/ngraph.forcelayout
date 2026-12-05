@@ -133,5 +133,10 @@ extra cost of a step: it looks into a table of cells for every node, in any numb
 * Nothing keeps a link from running through a node that is not one of its two ends.
 * A hub with more neighbors than fit on a ring around it still ends the run with overlaps
   (about half as many with `ease`); `separate()` removes them.
+* Steps that run after the layout has settled pull the nodes back into each other: the nodes are
+  moved apart once, when the layout fires `'stable'`, and the springs of a dense group are still
+  shorter than its nodes need. Stop stepping when `layout.step()` returns true, as the loop above
+  does, or call `separate()` again. A view that draws on the layout's steps has to draw once
+  more after it (`view.invalidate()` in `modules/view`).
 
 Part of the [ngraph.forcelayout](../..) repository. Not published to npm yet.
