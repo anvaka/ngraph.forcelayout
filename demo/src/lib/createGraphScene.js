@@ -121,6 +121,7 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     // style module with the demo's options (look.js, drawing.js)
     drawing = attachDrawing(view, graph, {springLength: layoutSettings.springLength});
     if (prototypeControl && prototypeControl.nodeColor) view.setNodeColor(nodeColorOf());
+    showNodeSizes();
     // The camera keeps the whole drawing in view (modules/view fit), with room for labels when
     // the nodes have names (look.js decides, for the labels too)
     fitter = view.use(fitLayout, hasNames(graph) ? {} : {labelRoom: null});
@@ -171,6 +172,14 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
   function showLayout() {
     view.setLayout(layout);
     view.setNodeColor(nodeColorOf());
+    showNodeSizes();
+  }
+
+  // A prototype may give nodes a size, in layout units (the sizes module does). The view then
+  // draws every node at exactly that size. Read once per attach, as the colors are.
+  function showNodeSizes() {
+    let nodeSize = prototypeControl && prototypeControl.nodeSize;
+    drawing.setNodeSize(nodeSize ? node => nodeSize(node.id) : null);
   }
 
   // A prototype may color nodes, e.g. by the groups it found. Its colors are read once per
@@ -418,6 +427,9 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
           autoStopped = true;
           setRunning(false);
         }
+        // An idea may move nodes when the layout settles (the sizes module moves apart what still
+        // overlaps). Its listener runs after this one, and no step follows that would draw it.
+        Promise.resolve().then(() => { if (view && target === layout) view.invalidate(); });
       } else {
         settled = null;
         resumeIfSettled();
@@ -454,8 +466,16 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     if (gpu) {
       gpu.step(steps);
     } else {
-      // each step fires the layout's 'step' event, on which the view asks for a frame
-      for (let i = 0; i < steps; ++i) layout.step();
+      // each step fires the layout's 'step' event, on which the view asks for a frame. When the
+      // layout settles in the middle of a frame, the frame's other steps don't run: they would
+      // undo what an idea did to the settled drawing (the sizes module moves apart what overlaps)
+      for (let i = 0; i < steps; ++i) {
+        layout.step();
+        if (!isRunning) {
+          steps = i + 1;
+          break;
+        }
+      }
     }
     stats.record(performance.now() - start, steps);
     // The loop stops by itself when the layout settles: see the 'stable' listener above
