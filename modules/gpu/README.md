@@ -257,6 +257,7 @@ node modules/gpu/test/t4.js       # today's grid kernels, byte for byte (16 laws
 node modules/gpu/test/pyramid.js  # the pyramid's plans, refusals and WGSL
 node modules/gpu/test/pairs.js    # the pair lowering's plans and WGSL
 node modules/gpu/test/grid.js     # the grid field's plans and WGSL
+node modules/gpu/test/sizes.js    # the sizes module: its formulas run, its push over levels does not
 node modules/gpu/test/order.js    # the device's row order for large layouts
 node modules/gpu/test/t8.js <demo root>   # every idea of the demo: active and running, 2D and 3D
 ```

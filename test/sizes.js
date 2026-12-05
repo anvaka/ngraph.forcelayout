@@ -395,26 +395,8 @@ test('springs ease off where nodes are crowded', function (t) {
   });
 });
 
-test('the formulas run on other engines, the levels do not', function (t) {
-  return Promise.all([sizes, import('../modules/gpu/index.js')]).then(function (loaded) {
-    var addSizes = loaded[0], gpuCapabilities = loaded[1].gpuCapabilities;
-    var same = crowd(200, 100, function (i) { return i % 2 ? 6 : [7, 5]; });
-    addSizes(same.layout, { size: same.size });
-    var plan = same.layout.simulator.plan(gpuCapabilities());
-    t.ok(plan.runs, 'sizes that are about the same: ' + plan.reasons.join('; '));
-
-    var mixed = crowd(200, 100, function (i) { return i % 50 ? 6 : 60; });
-    addSizes(mixed.layout, { size: mixed.size });
-    plan = mixed.layout.simulator.plan(gpuCapabilities());
-    t.notOk(plan.runs, 'sizes that differ a lot');
-    t.ok(plan.reasons.some(function (reason) { return /sizePush/.test(reason); }), plan.reasons.join('; '));
-
-    // The pair formula can be asked for
-    var asked = crowd(200, 100, function (i) { return i % 50 ? 6 : 60; });
-    addSizes(asked.layout, { size: asked.size, pairs: 'grid' });
-    t.ok(asked.layout.simulator.plan(gpuCapabilities()).runs, 'pairs: grid');
-  });
-});
+// What the WebGPU planner says about these stages is in modules/gpu/test/sizes.js: loading the
+// GPU module here would count its files in the coverage of this run.
 
 test('sizes are checked', function (t) {
   return sizes.then(function (addSizes) {
