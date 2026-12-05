@@ -11,6 +11,7 @@ import createGraph from 'ngraph.graph';
 import {stepsForFrame} from './deviceDefaults';
 import look, {hasNames} from './look.js';
 import {viewOptions, labelOptions, attachDrawing} from './drawing.js';
+import drawBoxes from './boxes.js';
 
 const NODE_COLOR = 0x90f8fcff;
 const layoutProps = ['timeStep', 'springLength', 'springCoefficient', 'dimensions', 'dragCoefficient', 'gravity', 'theta', 'maxVelocity', 'integrator', 'nbody'];
@@ -23,6 +24,8 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
   let scene, view;
   // The drawing's rules on the view (drawing.js): link alpha and node sizes, the legend
   let drawing = null;
+  // Nodes that an idea draws as boxes with their names in them (boxes.js)
+  let boxes = null;
 
   // With WebGPU picked, the GPU runs the layout's own simulator whenever its plan says it can
   // (`gpu`); otherwise the layout stays on the CPU and `gpuReasons` says why.
@@ -89,6 +92,8 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     if (scene) {
       if (drawing) drawing.dispose();
       drawing = null;
+      if (boxes) boxes.dispose();
+      boxes = null;
       view.dispose();
       view = null;
       scene.dispose();
@@ -121,7 +126,7 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     // style module with the demo's options (look.js, drawing.js)
     drawing = attachDrawing(view, graph, {springLength: layoutSettings.springLength});
     if (prototypeControl && prototypeControl.nodeColor) view.setNodeColor(nodeColorOf());
-    showNodeSizes();
+    boxes = view.use(drawBoxes, {canvas, background: `rgb(${look.background.join(', ')})`});
     // The camera keeps the whole drawing in view (modules/view fit), with room for labels when
     // the nodes have names (look.js decides, for the labels too)
     fitter = view.use(fitLayout, hasNames(graph) ? {} : {labelRoom: null});
@@ -142,6 +147,7 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     // the focus color, as its ring)
     view.use(pulseNodes, {color: 0x7fe7efff});
     view.use(labelNodes, labelOptions(graph));
+    showNodeSizes();
     window.view = view;
 
     runLayout(true);
@@ -175,11 +181,27 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     showNodeSizes();
   }
 
-  // A prototype may give nodes a size, in layout units (the sizes module does). The view then
-  // draws every node at exactly that size. Read once per attach, as the colors are.
+  // A prototype may give nodes a size, in layout units (the sizes module does): a number is the
+  // diameter of a disc, [width, height] is a box with the node's name in it. Every node is then
+  // drawn at exactly that size. Read once per attach, as the colors are.
   function showNodeSizes() {
     let nodeSize = prototypeControl && prototypeControl.nodeSize;
-    drawing.setNodeSize(nodeSize ? node => nodeSize(node.id) : null);
+    // Under a box there is a disc as wide as the box is high: the view picks nodes by their discs
+    drawing.setNodeSize(nodeSize ? node => discOf(nodeSize(node.id)) : null);
+    let boxed = false;
+    if (nodeSize) graph.forEachNode(node => (boxed = Array.isArray(nodeSize(node.id))));
+    let color = nodeColorOf();
+    boxes.show(boxed ? {
+      sizeOf: node => nodeSize(node.id),
+      colorOf: node => (typeof color === 'function' ? color(node) : color) || NODE_COLOR
+    } : null);
+    // The names are in the boxes: the labels beside the nodes would say them twice
+    let labels = view.getModule('labels');
+    if (labels) labels.update({text: boxed ? () => '' : labelOptions(graph).text || null});
+  }
+
+  function discOf(size) {
+    return Array.isArray(size) ? Math.min(size[0], size[1]) : size;
   }
 
   // A prototype may color nodes, e.g. by the groups it found. Its colors are read once per
@@ -489,6 +511,7 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     gpu = null;
     detachPrototype();
     if (drawing) drawing.dispose();
+    if (boxes) boxes.dispose();
     if (view) view.dispose();
     scene.dispose();
     bus.off('load-graph', loadGraph);

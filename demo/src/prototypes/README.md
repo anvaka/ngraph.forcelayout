@@ -47,8 +47,10 @@ export default {
       // nothing for the default color. Read once per node when the idea attaches, and again
       // after finish(), not on every frame.
       nodeColor(nodeId) {},
-      // Optional: diameter of a node in layout units (the units of the spring length). Nodes are
-      // then drawn at exactly these sizes, also where they overlap. Read once per attach.
+      // Optional: the size of a node in layout units (the units of the spring length): a number
+      // is the diameter of a disc, [width, height] is a box that is drawn with the node's name in
+      // it. Nodes are then drawn at exactly these sizes, also where they overlap. Read once per
+      // attach.
       nodeSize(nodeId) {},
       // Optional: undo anything that outlives the layout, e.g. remove event listeners
       dispose() {},
