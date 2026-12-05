@@ -36,26 +36,49 @@
         <button @click='toggleLayoutRun' class='btn'>{{isRunning ? 'Pause' : 'Run'}}</button>
         <button @click='restart' class='btn restart' title='Start over from initial positions'>Reset</button>
       </div>
-      <div class='buttons idea-bar' v-if='prototype'>
-        <label class='graph-picker' title='Layout idea to try'>
+      <!-- Ideas: experimental changes to the layout (demo/src/prototypes). The picker is always
+           here, and what the picked idea can be set to is right under it -->
+      <div class='buttons idea-bar' v-if='prototypes.length'>
+        <label class='graph-picker' title='Layout ideas: experimental changes to the layout, not part of the library'>
+          <span class='visually-hidden'>Layout idea</span>
           <select v-model='prototypeId'>
             <option v-for='option in prototypeOptions' :key='option.value' :value='option.value' v-memo='[option.value, option.label]'>{{option.label}}</option>
           </select>
         </label>
-        <label class='idea-toggle' :class='{inactive: !prototype}'
-          title='Turn the idea off and on: the layout restarts from the same start, so you can compare'>
-          <input type='checkbox' v-model='prototypeOn' :disabled='!prototype'> on
-        </label>
-        <help-icon @show='aboutOpen = !aboutOpen' :class='{open: aboutOpen}'></help-icon>
+        <template v-if='prototype'>
+          <label class='idea-toggle'
+            title='Turn the idea off and on: the layout restarts from the same start, so you can compare'>
+            <input type='checkbox' v-model='prototypeOn'> on
+          </label>
+          <help-icon @show='aboutOpen = !aboutOpen' :class='{open: aboutOpen}'></help-icon>
+        </template>
       </div>
       <div class='about idea-about' v-if='aboutOpen && prototype'>
-        <div v-if='prototype' v-html='prototype.description'></div>
-        <template v-else>
-          Experimental changes to the layout, one per folder in <code>demo/src/prototypes</code>.
-          Picking an idea restarts the layout from the same start as <b>none</b>; the <b>on</b> box
-          turns it off and on again, so you can compare the two. Its parameters are under Settings;
-          changing one carries on from the current drawing, and Reset starts over.
+        <div v-html='prototype.description'></div>
+        <p class='idea-source'>An idea is an experiment, not part of the library:
+          <a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/prototypes'>demo/src/prototypes</a>.
+          Changing a value carries on from the current drawing, and Reset starts over.</p>
+      </div>
+      <div class='prototype idea-controls' v-if='prototype && prototypeOn && hasIdeaControls'>
+        <div v-if='prototype.tryGraphs' class='try'>
+          Try on:
+          <a href='#' v-for='name in prototype.tryGraphs' :key='name' :class='{current: name === selectedGraph}'
+            @click.prevent='selectedGraph = name'>{{shortGraphName(name)}}</a>
+        </div>
+        <template v-if='(prototype.params || []).length'>
+          <button type='button' class='idea-fold' v-if='!ideaOpen' @click='ideaOpen = true' aria-expanded='false'>Idea settings ▾</button>
+          <template v-else v-for='param in prototype.params' :key='param.key'>
+            <input-choice v-if='param.options' :label='param.label' :options='param.options' v-model='prototypeParams[param.key]'>
+              {{param.help}}
+            </input-choice>
+            <input-value v-else :label='param.label' :step='param.step || "0.1"' v-model='prototypeParams[param.key]'>
+              {{param.help}}
+            </input-value>
+          </template>
         </template>
+        <a href='#' v-if='stats && stats.canFinishPrototype' class='finish' @click.prevent='finishPrototype'>
+          {{prototype.finishLabel || 'Run final step'}}
+        </a>
       </div>
       <div class='stats stats-row'>
         <div v-if='loading' role='status'>Loading {{graphTitle(selectedGraph)}}…</div>
@@ -108,39 +131,6 @@
         :describe='describeProgram' :program-key='programKey'
         @set='setSetting' @reset='resetSettings' @speedups='useDeviceDefaults'></code-settings>
 
-      <template v-if='prototypes.length && !prototype'>
-        <div class='section'>
-          Layout ideas
-          <small><a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/prototypes'>experiments, not part of the library</a></small>
-        </div>
-        <input-select label='Try an idea' v-model='prototypeId' :options='prototypeOptions'>
-          Experimental changes to the layout, one per folder in <code>demo/src/prototypes</code>.
-          Picking an idea restarts the layout from the same start as <b>none</b>, and puts it at
-          the top of the panel; its <b>on</b> box turns it off and on again, so you can compare the two.
-        </input-select>
-      </template>
-
-      <template v-if='prototype'>
-        <div class='section'>
-          Idea settings
-          <small><a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/prototypes'>ideas to try, not part of the library</a></small>
-        </div>
-        <div class='prototype'>
-          <div v-if='!prototypeOn' class='off-note'>The idea is off: turn it on at the top to use these.</div>
-          <div v-else-if='stats && stats.gpuReasons' class='off-note'>Runs on the CPU: {{stats.gpuReasons}}.</div>
-          <div v-if='prototype.tryGraphs' class='try'>
-            Try on:
-            <a href='#' v-for='name in prototype.tryGraphs' :key='name' @click.prevent='selectedGraph = name'>{{shortGraphName(name)}}</a>
-          </div>
-          <input-value v-for='param in prototype.params || []' :key='param.key'
-            :label='param.label' :step='param.step || "0.1"' v-model='prototypeParams[param.key]'>
-            {{param.help}}
-          </input-value>
-          <a href='#' v-if='stats && stats.canFinishPrototype' class='finish' @click.prevent='finishPrototype'>
-            {{prototype.finishLabel || 'Run final step'}}
-          </a>
-        </div>
-      </template>
       <button type='button' class='settings-done' @click='settingsOpen = false'>Done</button>
     </div>
   </section>
@@ -158,7 +148,7 @@ import loadGraph from './lib/loadGraph';
 import bus from './lib/bus';
 import queryState from 'query-state';
 import InputValue from './components/InputValue.vue';
-import InputSelect from './components/InputSelect.vue';
+import InputChoice from './components/InputChoice.vue';
 import HelpIcon from './components/HelpIcon.vue';
 import LegendRow from './components/LegendRow.vue';
 import prototypes from './prototypes';
@@ -238,7 +228,7 @@ export default {
   name: 'app',
   components: {
     InputValue,
-    InputSelect,
+    InputChoice,
     CodeSettings,
     HelpIcon,
     LegendRow
@@ -331,7 +321,12 @@ export default {
       return this.prototypeOn ? this.prototype : null;
     },
     prototypeOptions() {
-      return [{value: 'none', label: 'none'}].concat(prototypes.map(p => ({value: p.id, label: p.title})));
+      return [{value: 'none', label: 'Layout idea: none'}].concat(prototypes.map(p => ({value: p.id, label: p.title})));
+    },
+    // Whether the picked idea has anything to show under its row
+    hasIdeaControls() {
+      let idea = this.prototype;
+      return !!idea && !!((idea.params || []).length || idea.tryGraphs || (this.stats && this.stats.canFinishPrototype));
     },
     // One value for the watcher, so picking an idea (which also resets its parameters) restarts once
     prototypeConfig() {
@@ -728,6 +723,9 @@ export default {
       prototypeParams: getPrototypeParams(findPrototype(appState.get('prototype')), true),
       prototypeOn: appState.get('ideaOff') !== true,
       aboutOpen: false,
+      // What the picked idea can be set to shows under its row; on a phone behind one button,
+      // so the panel does not cover the drawing
+      ideaOpen: !coarse && window.innerWidth > 500,
       gpuAvailable: typeof navigator !== 'undefined' && !!navigator.gpu,
       gpuMessage: '',
       stats: null

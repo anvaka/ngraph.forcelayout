@@ -6,7 +6,7 @@ and each one changes the layout only through the library's public API.
 
 Picking an idea restarts the layout from the same start as **none**, and the **on** box next to
 the picker turns the idea off and on again, so switching compares the two directly. Changing a
-parameter (under Settings) carries on from the current drawing: the demo makes a new layout at the
+parameter (under the picker) carries on from the current drawing: the demo makes a new layout at the
 current positions and attaches the idea again with the new values. Reset starts over.
 
 ## Adding one
@@ -23,7 +23,9 @@ export default {
   description: '<p>...</p>',
   // Graphs worth trying, as named in the graph picker (src/lib/getAvailableGraphs.js)
   tryGraphs: ['Benchmark: starOfStars', 'Benchmark: grid20'],
-  // Numbers the viewer can change. Each one shows up as an input; `help` is its help text.
+  // Numbers the viewer can change, under the picker. Each one shows up as an input; `help` is
+  // its help text. With `options: [{value: 0, label: 'off'}, {value: 1, label: 'on'}]` it is
+  // a row of buttons instead, one per value.
   params: [{ key: 'strength', label: 'Strength', value: 1, step: '0.1', help: '...' }],
   // Label of the final-step button, when attach() returns finish()
   finishLabel: 'Run final step',
@@ -47,6 +49,11 @@ export default {
       // nothing for the default color. Read once per node when the idea attaches, and again
       // after finish(), not on every frame.
       nodeColor(nodeId) {},
+      // Optional: the size of a node in layout units (the units of the spring length): a number
+      // is the diameter of a disc, [width, height] is a box that is drawn with the node's name in
+      // it. Nodes are then drawn at exactly these sizes, also where they overlap. Read once per
+      // attach.
+      nodeSize(nodeId) {},
       // Optional: undo anything that outlives the layout, e.g. remove event listeners
       dispose() {},
     };
