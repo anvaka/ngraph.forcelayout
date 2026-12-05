@@ -7,12 +7,10 @@
  *  - a larger node pushes the others harder, so that a layout of large nodes keeps the
  *    proportions that the same layout has with points;
  *  - two nodes that overlap push each other apart, the harder the deeper they overlap. The push
- *    is soft: while the layout untangles, nodes can still pass through each other;
- *  - a spring that pulls two nodes together eases off when they are pressed into other nodes.
- *    Without it the many links of a hub, or of a dense group, pull more nodes next to each
- *    other than fit there, and the push cannot hold against all of them;
+ *    is soft: while the layout untangles, nodes can still pass through each other, and in a
+ *    dense group, where many springs pull against it, nodes still overlap while the layout runs;
  *  - when the layout has settled, the nodes that still overlap are moved apart until none
- *    does (`separate()`);
+ *    does (`separate()`). This is what makes a drawing free of overlaps;
  *  - when the module is added and the nodes are closer together than they can ever be with
  *    their sizes, their positions are spread out about their center (`spread()`).
  *
@@ -26,11 +24,24 @@
  *
  * Sizes are in layout units, the units of `springLength`. A box has its sides along the axes.
  *
- * What was tried and did not work: moving nodes that overlap apart on every step, as hard
- * contact, from the start (nodes can no longer pass through each other, and the layout stays
- * tangled: four times the crossings on dense graphs), only between nodes that have slowed
- * down, or only after the layout has settled (one pass per step does not hold against the
- * springs of a dense group, the overlaps stay).
+ * What was tried and did not work:
+ *  - moving nodes that overlap apart on every step, as hard contact, from the start (nodes can
+ *    no longer pass through each other, and the layout stays tangled: four times the crossings
+ *    on dense graphs), only between nodes that have slowed down, or only after the layout has
+ *    settled (one pass per step does not hold against the springs of a dense group);
+ *  - a stiff push (ten spring coefficients): nodes that touch several others shake, about one
+ *    unit of length per step on dense graphs, and the layout never comes to rest. The
+ *    integrator takes a contact about as stiff as a spring, see STIFFNESS;
+ *  - springs that give way where their nodes are crowded. Weaker pulls by how deep the nodes
+ *    overlap (the first version of this module had it) leave a third of the overlaps of a
+ *    dense group, but one unit of overlap takes most of the pull of all springs of a hub away:
+ *    the neighbors fly out, the pull comes back, and they shake for good. With the overlap
+ *    averaged over a hundred steps the layout drifts instead of settling, and with an easing
+ *    that only grows the drawing gets three times as large. Springs that get longer slowly
+ *    while their nodes overlap blow the layout up: the nodes cannot move apart as fast as the
+ *    springs grow. The numbers are in the README;
+ *  - springs of a node as long as the ring that its neighbors need to stand side by side: a
+ *    tenth fewer overlaps on a graph with hubs, and a larger drawing that is no better.
  */
 export default function addSizes(layout, options = {}) {
   const simulator = layout.simulator;
@@ -41,8 +52,7 @@ export default function addSizes(layout, options = {}) {
   if (typeof sizeOf !== 'function') throw new Error('Sizes need a size(node) function');
   const margin = options.margin === undefined ? 1 : options.margin;
   if (!(margin >= 0)) throw new Error('The margin between nodes should not be negative');
-  const stiffness = options.stiffness === undefined ? 10 : options.stiffness;
-  const ease = options.ease === undefined ? 16 : options.ease;
+  const stiffness = options.stiffness === undefined ? STIFFNESS : options.stiffness;
   // How the push finds close pairs: 'grid' (the pair formula) or 'levels' (the JavaScript stage)
   const pairs = options.pairs === undefined ? 'auto' : options.pairs;
   if (pairs !== 'auto' && pairs !== 'grid' && pairs !== 'levels') throw new Error('pairs should be auto, grid or levels');
@@ -53,8 +63,6 @@ export default function addSizes(layout, options = {}) {
   store.define('sizeRound', Float64Array, 1, 0);
   store.define('sizeSide', Float64Array, 1, 0);
   store.define('sizeCharge', Float64Array, 1, 1);
-  // How deep a node is in the nodes it overlaps, in units of length, summed over them
-  store.define('sizeCrowd', Float64Array, 1, 0);
   // Two nodes can overlap only when their centers are closer than the sum of their extents.
   // `reach` is twice the largest extent: no two centers of nodes that overlap are farther apart.
   let extent = new Float64Array(0);
@@ -79,7 +87,7 @@ export default function addSizes(layout, options = {}) {
     stages.push('sizeCharge');
   }
   if (options.springs !== false) {
-    simulator.addLinkFormula('sizeSprings', { replace: 'springs', formula: springFormula(D), params: { tiny: TINY, ease } });
+    simulator.addLinkFormula('sizeSprings', { replace: 'springs', formula: springFormula(D), params: { tiny: TINY } });
     stages.push('sizeSprings');
   }
   simulator.applyEdits();
@@ -126,7 +134,7 @@ export default function addSizes(layout, options = {}) {
       stages.forEach(name => simulator.removeStage(name));
       if (pushes) simulator.removeStage('sizePush');
       if (options.charge !== false) simulator.repulsionCharge(chargeBefore);
-      ['sizeHalf', 'sizeRound', 'sizeSide', 'sizeCharge', 'sizeCrowd'].forEach(name => store.remove(name));
+      ['sizeHalf', 'sizeRound', 'sizeSide', 'sizeCharge'].forEach(name => store.remove(name));
     }
   };
 
@@ -185,7 +193,6 @@ export default function addSizes(layout, options = {}) {
       simulator.addPairFormula('sizePush', {
         radius: () => reach,
         params: { margin, hard: context => stiffness * context.springCoefficient(), tiny: TINY },
-        startAtZero: ['sizeCrowd'],
         formula: pushFormula(D)
       });
     } else {
@@ -205,9 +212,6 @@ export default function addSizes(layout, options = {}) {
     const half = store.sizeHalf;
     const round = store.sizeRound;
     const hard = stiffness * simulator.springCoefficient();
-    const crowd = store.sizeCrowd;
-    const unit = simulator.unit();
-    crowd.fill(0, 0, store.n);
     levels.build(pos, store.n);
     levels.forEachPair((i, j) => {
       const a = i * D;
@@ -230,8 +234,6 @@ export default function addSizes(layout, options = {}) {
       if (r === 0) return;
       const need = discs ? half[a] + half[b] + margin : r * ratio;
       if (!(need > r)) return;
-      crowd[i] += (need - r) / unit;
-      crowd[j] += (need - r) / unit;
       const s = hard * (need - r) / r;
       for (let k = 0; k < D; k++) {
         const f = s * (pos[b + k] - pos[a + k]);
@@ -508,6 +510,12 @@ export default function addSizes(layout, options = {}) {
 
 // A distance that stands for zero where a distance along an axis is divided by
 const TINY = 1e-12;
+// How hard two nodes that overlap push apart, in spring coefficients per unit of overlap. A node
+// in a crowd touches several others at once, and the integrator's step is as long as the springs
+// allow: with a push a few times stiffer than a spring, such nodes overshoot on every step and
+// shake. Measured on a dense graph (360 nodes in groups, 1,505 links) after 600 steps, nodes
+// move 0.04 units per step without sizes, 0.07 with this stiffness, 0.10 with 3 and 0.94 with 10.
+const STIFFNESS = 1;
 // The push over levels tests a node against this many partners at most
 const PARTNERS = 48;
 // spread() leaves the nodes this many times the room they take
@@ -539,9 +547,7 @@ function springFormula(D) {
     const box = least(axes.map(k => `${along(`sizeHalf_${end}`, k)} / a${k}`));
     lines.push(`reach${end} = sizeRound_${end} > 0.5 ? ${along(`sizeHalf_${end}`, 0)} : r * ${box}`);
   }
-  // A spring that pulls two nodes together pulls less when they are pressed into other nodes
-  lines.push('stretch = r - length - reachi - reachj');
-  lines.push('pull = coefficient * stretch / (stretch > 0 ? 1 + ease * (sizeCrowd_i + sizeCrowd_j) : 1)');
+  lines.push('pull = coefficient * (r - length - reachi - reachj)');
   return lines.join('; ');
 }
 
@@ -558,10 +564,7 @@ function pushFormula(D) {
   }
   const boxes = least(axes.map(k => `h${k} / a${k}`));
   lines.push(`need = (sizeRound_i > 0.5 && sizeRound_j > 0.5) ? h0 : r * ${boxes}`);
-  lines.push('deep = max(0, need - r)');
-  lines.push('sizeCrowd_i += deep / unit');
-  lines.push('sizeCrowd_j += deep / unit');
-  lines.push('push = hard * deep');
+  lines.push('push = hard * max(0, need - r)');
   return lines.join('; ');
 }
 

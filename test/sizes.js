@@ -154,16 +154,12 @@ test('the push is the same as a formula and over levels', function (t) {
         t.equal(added.pairs(), pairs);
         made.layout.step();
         var store = made.layout.simulator.store;
-        return { force: Array.from(store.force), crowd: Array.from(store.sizeCrowd), overlaps: added.overlaps(), layout: made.layout };
+        return { force: Array.from(store.force), overlaps: added.overlaps(), layout: made.layout };
       });
       t.ok(forces[0].overlaps > 100, 'the nodes are crowded: ' + forces[0].overlaps + ' pairs overlap');
       var worst = 0;
       forces[0].force.forEach(function (f, at) { worst = Math.max(worst, Math.abs(f - forces[1].force[at]) / (1 + Math.abs(f))); });
       t.ok(worst < 1e-9, dimensions + 'D forces differ by ' + worst);
-      worst = 0;
-      forces[0].crowd.forEach(function (c, at) { worst = Math.max(worst, Math.abs(c - forces[1].crowd[at])); });
-      t.ok(worst < 1e-9, dimensions + 'D crowding differs by ' + worst);
-      t.ok(Math.max.apply(null, forces[0].crowd) > 0, 'nodes that overlap are crowded');
     });
   });
 });
@@ -377,21 +373,41 @@ test('a layout with sizes settles without overlaps and keeps its shape', functio
   });
 });
 
-test('springs ease off where nodes are crowded', function (t) {
+test('nodes that touch several others come to rest', function (t) {
   return sizes.then(function (addSizes) {
-    // A hub with 100 neighbors that do not fit on one ring around it: 100 discs of 6 need a ring
-    // of 95 around, the springs want them 10 + 4 + 3 from the hub
-    var overlapping = function (ease) {
+    // Three dense groups of 20 names: every node touches a few others, and many springs pull
+    // them together. How far a node moves per step, between steps 500 and 600.
+    var moving = function (stiffness) {
+      var random = require('ngraph.random').random(5);
       var graph = createGraph();
-      for (var i = 0; i < 100; ++i) graph.addLink('hub', i);
+      for (var i = 0; i < 60; ++i) graph.addNode(i);
+      for (i = 0; i < 60; ++i) {
+        for (var j = i + 1; j < 60; ++j) {
+          var together = Math.floor(i / 20) === Math.floor(j / 20);
+          if (random.nextDouble() < (together ? 0.5 : 0.01)) graph.addLink(i, j);
+        }
+      }
       var layout = createLayout(graph);
-      var added = addSizes(layout, { size: function (node) { return node.id === 'hub' ? 8 : 6; }, ease: ease, separate: false });
-      settle(layout, 3000);
-      return added.overlaps();
+      addSizes(layout, { size: function () { return [14, 5]; }, stiffness: stiffness, separate: false });
+      var store = layout.simulator.store;
+      var before = null;
+      var moved = 0;
+      for (var step = 0; step < 600; ++step) {
+        layout.step();
+        if (step < 500) continue;
+        if (before) {
+          for (var row = 0; row < store.n; ++row) {
+            moved += Math.hypot(store.pos[2 * row] - before[2 * row], store.pos[2 * row + 1] - before[2 * row + 1]);
+          }
+        }
+        before = Array.from(store.pos);
+      }
+      return moved / (99 * store.n);
     };
-    var stiff = overlapping(0);
-    var eased = overlapping(16);
-    t.ok(eased < stiff * 0.75, 'pairs that overlap: ' + stiff + ' with stock springs, ' + eased + ' with springs that ease off');
+    var soft = moving(undefined);
+    var stiff = moving(10);
+    t.ok(soft < 0.1, 'a node moves ' + soft.toFixed(4) + ' of a unit per step');
+    t.ok(stiff > 4 * soft, 'ten times stiffer, the nodes shake: ' + stiff.toFixed(4) + ' per step');
   });
 });
 
