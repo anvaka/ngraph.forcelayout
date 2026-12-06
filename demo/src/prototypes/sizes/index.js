@@ -1,8 +1,9 @@
 // Nodes with a size: the sizes module (modules/sizes) on the demo's graphs. A node is a box
 // around its name when the graph has names, and a disc that grows with its number of links
-// otherwise, and the demo draws it at exactly that size.
+// otherwise. One function gives the size to the layout (modules/sizes) and to the drawing
+// (modules/view draws a box for [width, height] and writes the node's name in it).
 import addSizes from 'ngraph.forcelayout.sizes';
-import {nameOf, boxAround} from '../../lib/boxes.js';
+import {nameBox} from 'ngraph.forcelayout.view';
 import {hasNames} from '../../lib/look.js';
 
 export default {
@@ -53,7 +54,7 @@ ends.</p>`,
     // Names are read level, on a flat drawing: in 3D the nodes are discs
     const boxes = params.shape === 2 || (params.shape !== 1 && hasNames(graph) && graph.getNodesCount() <= MOST_NAMES);
     const named = boxes && layout.simulator.store.D === 2;
-    const box = node => boxAround(nameOf(node), unit);
+    const box = node => nameBox(nameOf(node), unit);
     const disc = node => unit * Math.sqrt(Math.max(1, linksOf(node)));
     // Read once per node: measuring a name is not free
     const sized = new Map();
@@ -75,8 +76,17 @@ ends.</p>`,
   }
 };
 
-// Every name is drawn on every frame (lib/boxes.js): larger graphs get discs unless boxes are asked for
+// A drawing of more boxes than this is read by its shape, not its names: larger graphs get
+// discs, unless names are asked for
 const MOST_NAMES = 5000;
+
+// The name a node shows: its label, its name, or its id (as the view's labels do)
+function nameOf(node) {
+  const data = node.data;
+  if (data && typeof data.label === 'string' && data.label) return data.label;
+  if (data && typeof data.name === 'string' && data.name) return data.name;
+  return String(node.id);
+}
 
 function linksOf(node) {
   const links = node.links;

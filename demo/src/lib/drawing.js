@@ -34,7 +34,8 @@ export function attachDrawing(view, graph, {springLength} = {}) {
     linkAlpha: style.linkAlpha,
     nodeMinSize: style.nodeMinSize,
     /**
-     * Sizes that an idea gives the nodes (`node => diameter` in layout units), drawn as they are:
+     * Sizes that an idea gives the nodes (`node => diameter`, or `node => [width, height]` for a
+     * box, in layout units), drawn as they are:
      * no least size in pixels and no shrinking where nodes crowd, so that nodes that overlap are
      * seen to overlap. Without a function the sizes are the style module's again.
      */
