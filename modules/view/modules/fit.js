@@ -25,7 +25,10 @@
 //   long side of what shows (`orient`), when that shows it clearly larger: a wide drawing on a
 //   tall phone screen stands up. Force layouts have no up, so turning the view loses nothing.
 //   Not while the visitor points at a node (hovered, focused, dragged or selected): the drawing
-//   doesn't turn under them.
+//   doesn't turn under them. And not while nodes are boxes (the view's `nodeSize` gives [width,
+//   height]): boxes lie along the layout's axes and their names read level, so the view stays
+//   level, and a turn this module made before the boxes came is taken back.
+// - Boxes are wide: the frame leaves room for half the widest and half the highest of them.
 
 import {HOVERED, SELECTED, DRAGGED, FOCUSED} from '../flags.js';
 
@@ -80,12 +83,14 @@ export default {
     // What shows can change without a frame (a panel opens): look again now and then while following
     let areaTimer = setInterval(checkArea, 400);
     let turning = 0;          // the animation frame of a turn
+    let turned = 0;           // how far orient() has turned the camera about the vertical, in all
     let gliding = 0;          // the animation frame of a glide to a node (zoomTo)
     let tracking = null;      // after zoomTo: () => where the camera looks to keep the node in place
     let held = false;         // a fit waits for a dragged node to be let go
 
     ctx.onFrame(change => {
       watch(ctx.layout);
+      if (turned && hasBoxes()) level();
       if (tracking && !gliding) {
         // After zoomTo: the camera stays on the node while the layout still moves it, until the
         // user moves the camera
@@ -199,6 +204,7 @@ export default {
     // while the visitor points at something (a resting pointer, focus, a drag, a selection): the
     // drawing doesn't turn under them, and the turn is skipped
     function orient() {
+      if (hasBoxes()) return;
       if (ctx.flags && ctx.flags.ids(HOVERED | FOCUSED | DRAGGED | SELECTED).length) return;
       let cam = controls();
       let store = ctx.layout && ctx.layout.simulator && ctx.layout.simulator.store;
@@ -249,12 +255,33 @@ export default {
         let next = total * eased;
         cam.rotateByAngle(next - applied, 0);
         cam.redraw();
+        turned += next - applied;
         applied = next;
         pending = true;
         fitNow(true);
         if (t < 1) turning = requestAnimationFrame(step);
       };
       step();
+    }
+
+    function hasBoxes() {
+      return !!(ctx.view.hasBoxes && ctx.view.hasBoxes());
+    }
+
+    // Takes back the turns of orient(): nodes became boxes, which are read level
+    function level() {
+      if (turning) cancelAnimationFrame(turning);
+      turning = 0;
+      let cam = controls();
+      let back = turned;
+      turned = 0;
+      if (!cam || !cam.rotateByAngle) return;
+      cam.rotateByAngle(-back, 0);
+      cam.redraw();
+      if (following) {
+        pending = true;
+        mine = null;
+      }
     }
 
     function checkArea() {
@@ -429,6 +456,14 @@ export default {
       if (!cam || !layout) return;
       let bounds = layoutBounds(layout, settings.bulk, settings.bulkSlack);
       if (!bounds) return;
+      if (hasBoxes()) {
+        // The bounds are of the nodes' middles: a box reaches half its sides past its own
+        let reach = ctx.view.nodeExtent();
+        bounds.minX -= reach.x;
+        bounds.maxX += reach.x;
+        bounds.minY -= reach.y;
+        bounds.maxY += reach.y;
+      }
       if (bounds.D > 2 && settings.tilt && tiltedFor !== layout) {
         // a 3D layout: lean the camera so depth shows, if it looks straight down
         tiltedFor = layout;
@@ -448,7 +483,8 @@ export default {
       let free = open || {x: 0, y: 0, width: rect.width, height: rect.height};
       usedFree = free;
       let labels = !!(ctx.view.getModule && ctx.view.getModule('labels'));
-      let room = labels && settings.labelRoom ? settings.labelRoom : {x: 0, y: 0};
+      // (names in boxes need none: the frame has room for the boxes themselves)
+      let room = labels && settings.labelRoom && !hasBoxes() ? settings.labelRoom : {x: 0, y: 0};
       // Room around the drawing, and beside it for labels, shrinks with a small screen
       let pad = Math.min(settings.padding, Math.max(8, 0.04 * Math.min(free.width, free.height)));
       let padX = Math.min(pad + Math.min(room.x, 0.08 * free.width), free.width / 4);

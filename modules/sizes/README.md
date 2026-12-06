@@ -37,6 +37,19 @@ Sizes are in layout units, the units of `springLength`, and so are the positions
 length is now the part of a link that shows: with names that are 80 wide and a `springLength` of
 30, two linked names side by side are 110 apart. A box has its sides along the axes.
 
+The module places nodes; it draws nothing. [modules/view](../view) draws them at the same
+sizes, when it gets the same function: a number is a disc there too, and `[width, height]` a
+box, with the node's name in it if you add its names module.
+
+``` js
+import createView, {nameNodes, nameBox} from 'ngraph.forcelayout.view';
+
+const size = node => nameBox(node.data.label, 4); // a box around the name, letters 4 units high
+addSizes(layout, {size});
+const view = createView(scene, {graph, layout, nodeSize: size});
+view.use(nameNodes);
+```
+
 Options:
 
 * `size(node)`: the size of a node, see above. It is read for every node when the module is

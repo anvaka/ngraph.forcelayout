@@ -24,6 +24,7 @@
 //   goes.
 // - A label's text is part of its node: the view's pick() takes a point on a label as its node
 //   (so the label you reach for is what you hover and tap).
+// - A node that is a box with its name in it (the names module) gets no label.
 // - Labels make way for what covers the canvas (a settings panel, a toolbar): the view measures
 //   what is visible (see visible.js and the view's `occlusion` option), and no label goes there.
 // - Labels fade in and out (300 ms) in the shader.
@@ -673,6 +674,9 @@ export default {
     }
 
     function textOf(node) {
+      // A node that has its name in its box (the names module) needs no label beside it
+      let names = ctx.get('names');
+      if (names && names.has(node)) return '';
       let text = settings.text ? settings.text(node) : ctx.labelOf(node);
       if (!text) return '';
       let max = settings.maxLength;
