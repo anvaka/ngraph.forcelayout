@@ -30,6 +30,7 @@ export default defineConfig({
     alias: {
       'ngraph.forcelayout.pivot': path.join(libraryRoot, 'modules/pivot/index.js'),
       'ngraph.forcelayout.gpu': path.join(libraryRoot, 'modules/gpu/index.js'),
+      'ngraph.forcelayout.sizes': path.join(libraryRoot, 'modules/sizes/index.js'),
       'ngraph.forcelayout.view': path.join(libraryRoot, 'modules/view/index.js')
     },
     // modules/view imports w-gl, which is installed here: resolve it from demo/, one copy for both

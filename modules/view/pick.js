@@ -10,6 +10,10 @@
 // of their size, as the node shader draws them), and no wider than its room where nodes crowd.
 // So the dot that shows is the dot that picks, at any zoom.
 //
+// A node may be a box (see `shapes` below): then a point inside the box picks it, and the reach
+// is measured from the box's border. In 2D that is exact, also in a view that is turned. With
+// depth a box is taken as it would show from straight ahead.
+//
 // In 2D the point becomes a point of the scene and the positions are scanned there, with no
 // projection (0.1 ms at 100k nodes, 0.9 ms at 1M on an M4 Max). Only the few nodes near it are
 // projected, to measure them in pixels. In 3D every node is projected (0.6 ms at 100k, 5 ms at 1M).
@@ -22,7 +26,10 @@ const planePoint = [0, 0, 0], stepX = [0, 0, 0], stepY = [0, 0, 0];
  * `state`:
  * - `pos`, `D`: the layout's `store.pos`, `D` numbers per row;
  * - `count`: rows to look at;
- * - `sizes`: diameter of each row's disc in scene units, and `maxSize` the largest of them;
+ * - `sizes`: diameter of each row's disc in scene units (of a box: its diagonal), and `maxSize`
+ *   the largest of them;
+ * - optional `shapes`: two numbers per row, a disc's diameter and 0 or a box's width and height
+ *   (as collectNodes() gives them). Without it every node is a disc;
  * - `projector`: the camera of this frame (see math.js);
  * - optional, as the view draws the discs: `minPixels` (the smallest drawn diameter in pixels),
  *   `baseSize` (the size drawn `minPixels` wide; larger sizes grow by the square root) and
@@ -34,7 +41,8 @@ const planePoint = [0, 0, 0], stepX = [0, 0, 0], stepY = [0, 0, 0];
  *
  * Returns {row, distance, inside, covers, x, y, radius, gap} or null: `distance` is in pixels
  * from the disc's edge (0 inside), `covers` how many discs the point is inside, `x`, `y` and
- * `radius` are the disc on the canvas, and `gap` is how many pixels farther the next nearest node
+ * `radius` are the disc on the canvas (for a box: its middle and half its shorter side), and
+ * `gap` is how many pixels farther the next nearest node
  * is (Infinity: none within reach + margin). The gap ignores the bonus: being hovered helps a
  * node win, not look clearly nearer, so a press decides the same for a mouse that hovers and a
  * finger that doesn't. It is negative when the bonus won over a nearer node.
@@ -68,9 +76,15 @@ export function nodesInRect(state, x0, y0, x1, y1) {
   let rows = [];
   for (let i = 0, j = 0; i < count; ++i, j += D) {
     if (!projector.toScreen(pos[j], D > 1 ? pos[j + 1] : 0, D > 2 ? pos[j + 2] : 0, onScreen)) continue;
-    let radius = discRadius(state, i, projector.pixelsPerUnit(onScreen.w));
+    let pixelsPerUnit = projector.pixelsPerUnit(onScreen.w);
     let dx = onScreen.x < left ? left - onScreen.x : (onScreen.x > right ? onScreen.x - right : 0);
     let dy = onScreen.y < top ? top - onScreen.y : (onScreen.y > bottom ? onScreen.y - bottom : 0);
+    if (isBoxRow(state, i)) {
+      boxHalf(state, i, pixelsPerUnit, half);
+      if (dx <= half.x && dy <= half.y) rows.push(i);
+      continue;
+    }
+    let radius = discRadius(state, i, pixelsPerUnit);
     if (dx * dx + dy * dy <= radius * radius) rows.push(i);
   }
   return rows;
@@ -78,8 +92,8 @@ export function nodesInRect(state, x0, y0, x1, y1) {
 
 /**
  * Every row's place on the canvas: {x, y, radius, onScreen, width, height}, with x and y in CSS
- * pixels (NaN behind the camera), the disc's radius in pixels, and onScreen 1 for rows in front of
- * the camera and inside the canvas.
+ * pixels (NaN behind the camera), the disc's radius in pixels (of a box: half its diagonal), and
+ * onScreen 1 for rows in front of the camera and inside the canvas.
  */
 export function projectAll(state) {
   let {pos, D, count, projector, sizes} = state;
@@ -114,8 +128,9 @@ function scanPlane(state, sx, sy, reach, around, sticky, bonus, best) {
   if (!Number.isFinite(unitsPerPixel)) return false;
 
   let near = around * unitsPerPixel;
-  // The widest a disc can be drawn here, in scene units (the room only makes discs smaller)
-  let limit = near + Math.max(state.maxSize, minDiameter(state, state.maxSize) * unitsPerPixel) * 0.5;
+  // The widest a node can be drawn here, in scene units (the room only makes discs smaller)
+  let least = Math.max(minDiameter(state, state.maxSize), state.shapes ? DIAGONAL * (state.minPixels || 0) : 0);
+  let limit = near + Math.max(state.maxSize, least * unitsPerPixel) * 0.5;
   let {pos, D, count, sizes} = state;
   let cx = planePoint[0], cy = planePoint[1];
   for (let i = 0, j = 0; i < count; ++i, j += D) {
@@ -124,10 +139,20 @@ function scanPlane(state, sx, sy, reach, around, sticky, bonus, best) {
     let y = D > 1 ? pos[j + 1] : 0;
     let dy = y - cy;
     if (dy > limit || dy < -limit) continue;
-    let within = near + Math.max(sizes[i], minDiameter(state, sizes[i]) * unitsPerPixel) * 0.5;
+    let box = isBoxRow(state, i);
+    let across = box ? DIAGONAL * (state.minPixels || 0) : minDiameter(state, sizes[i]);
+    let within = near + Math.max(sizes[i], across * unitsPerPixel) * 0.5;
     if (dx * dx + dy * dy > within * within) continue;
     if (!projector.toScreen(pos[j], y, 0, onScreen)) continue;
-    rank(best, i, discRadius(state, i, projector.pixelsPerUnit(onScreen.w)), sx, sy, reach, sticky, bonus, false);
+    let pixelsPerUnit = projector.pixelsPerUnit(onScreen.w);
+    if (box) {
+      // Along the layout's axes, as the box lies: right in a view that is turned too
+      boxHalf(state, i, pixelsPerUnit, half);
+      rank(best, i, boxDistance(dx * pixelsPerUnit, dy * pixelsPerUnit, half), Math.min(half.x, half.y), reach, sticky, bonus, false);
+    } else {
+      let radius = discRadius(state, i, pixelsPerUnit);
+      rank(best, i, Math.hypot(onScreen.x - sx, onScreen.y - sy) - radius, radius, reach, sticky, bonus, false);
+    }
   }
   return true;
 }
@@ -141,19 +166,28 @@ function scanAll(state, sx, sy, reach, around, sticky, bonus, best, depth) {
     let w = m[3] * x + m[7] * y + m[11] * z + m[15];
     if (!(w > 0)) continue;
     let px = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) * 0.5 * width;
-    let radius = discRadius(state, i, projector.pixelsPerUnit(w));
+    let pixelsPerUnit = projector.pixelsPerUnit(w);
+    let box = isBoxRow(state, i);
+    let radius;
+    if (box) {
+      boxHalf(state, i, pixelsPerUnit, half);
+      radius = Math.hypot(half.x, half.y);
+    } else {
+      radius = discRadius(state, i, pixelsPerUnit);
+    }
     let limit = far + radius;
     if (px - sx > limit || sx - px > limit) continue;
     let py = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * 0.5 * height;
     if (py - sy > limit || sy - py > limit) continue;
     onScreen.x = px; onScreen.y = py; onScreen.w = w;
-    rank(best, i, radius, sx, sy, reach, sticky, bonus, depth);
+    if (box) rank(best, i, boxDistance(px - sx, py - sy, half), Math.min(half.x, half.y), reach, sticky, bonus, depth);
+    else rank(best, i, Math.hypot(px - sx, py - sy) - radius, radius, reach, sticky, bonus, depth);
   }
 }
 
-// Keeps the better of `best` and the row at `onScreen`
-function rank(best, row, radius, sx, sy, reach, sticky, bonus, depth) {
-  let distance = Math.hypot(onScreen.x - sx, onScreen.y - sy) - radius;
+// Keeps the better of `best` and the row at `onScreen`, whose border is `distance` pixels from
+// the point (below 0: the point is inside the node)
+function rank(best, row, distance, radius, reach, sticky, bonus, depth) {
   let edge = Math.max(distance, 0);
   let own = edge - (row === sticky ? bonus : 0);
   if (edge < best.near1) {
@@ -201,6 +235,32 @@ export function discRadius(state, row, pixelsPerUnit) {
   let rooms = state.rooms;
   if (rooms && rooms[row] > 0) diameter = Math.min(diameter, rooms[row] * pixelsPerUnit);
   return diameter * 0.5;
+}
+
+// A box is at least `minPixels` on each side: across its corners that is this many times as much
+const DIAGONAL = Math.SQRT2;
+const half = {x: 0, y: 0};
+
+function isBoxRow(state, row) {
+  return !!state.shapes && state.shapes[2 * row + 1] > 0;
+}
+
+/**
+ * Half the sides in pixels of row `row`'s box as drawn, `pixelsPerUnit` where it is: each side at
+ * least the smallest drawn size (the node shader's rule). Written to `out` ({x, y}).
+ */
+export function boxHalf(state, row, pixelsPerUnit, out) {
+  let shapes = state.shapes, min = state.minPixels || 0;
+  out.x = Math.max(shapes[2 * row] * pixelsPerUnit, min) * 0.5;
+  out.y = Math.max(shapes[2 * row + 1] * pixelsPerUnit, min) * 0.5;
+  return out;
+}
+
+// Pixels from the border of a box with half sides `box` to a point `dx`, `dy` from its middle
+// (below 0 inside the box)
+function boxDistance(dx, dy, box) {
+  let qx = Math.abs(dx) - box.x, qy = Math.abs(dy) - box.y;
+  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
 }
 
 // The smallest diameter in pixels the view draws a node of `size` at (the node shader's rule)

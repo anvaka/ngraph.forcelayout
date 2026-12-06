@@ -6,7 +6,7 @@ import findLargestComponent from './findLargestComponent';
 // Add-ons from modules/ in this repository (see vite.config.js), not part of ngraph.forcelayout
 import placeNodes from 'ngraph.forcelayout.pivot';
 import {createWebGPUBackend, runOnGpu} from 'ngraph.forcelayout.gpu';
-import createView, {hoverNodes, dragNodes, selectNodes, inspectNodes, navigateNodes, searchNodes, labelNodes, fitLayout, pulseNodes} from 'ngraph.forcelayout.view';
+import createView, {hoverNodes, dragNodes, selectNodes, inspectNodes, navigateNodes, searchNodes, labelNodes, nameNodes, fitLayout, pulseNodes} from 'ngraph.forcelayout.view';
 import createGraph from 'ngraph.graph';
 import {stepsForFrame} from './deviceDefaults';
 import look, {hasNames} from './look.js';
@@ -141,6 +141,9 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     // the focus color, as its ring)
     view.use(pulseNodes, {color: 0x7fe7efff});
     view.use(labelNodes, labelOptions(graph));
+    // A node that an idea makes a box gets its name in it (the view draws the boxes itself)
+    view.use(nameNodes);
+    showNodeSizes();
     window.view = view;
 
     runLayout(true);
@@ -171,6 +174,16 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
   function showLayout() {
     view.setLayout(layout);
     view.setNodeColor(nodeColorOf());
+    showNodeSizes();
+  }
+
+  // A prototype may give nodes a size, in layout units (the sizes module does): a number is the
+  // diameter of a disc, [width, height] is a box. Every node is then drawn at exactly that size:
+  // the view draws discs and boxes alike, and its names module writes a box's name in it. Read
+  // once per attach, as the colors are.
+  function showNodeSizes() {
+    let nodeSize = prototypeControl && prototypeControl.nodeSize;
+    drawing.setNodeSize(nodeSize ? node => nodeSize(node.id) : null);
   }
 
   // A prototype may color nodes, e.g. by the groups it found. Its colors are read once per
@@ -418,6 +431,9 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
           autoStopped = true;
           setRunning(false);
         }
+        // An idea may move nodes when the layout settles (the sizes module moves apart what still
+        // overlaps). Its listener runs after this one, and no step follows that would draw it.
+        Promise.resolve().then(() => { if (view && target === layout) view.invalidate(); });
       } else {
         settled = null;
         resumeIfSettled();
@@ -454,8 +470,16 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     if (gpu) {
       gpu.step(steps);
     } else {
-      // each step fires the layout's 'step' event, on which the view asks for a frame
-      for (let i = 0; i < steps; ++i) layout.step();
+      // each step fires the layout's 'step' event, on which the view asks for a frame. When the
+      // layout settles in the middle of a frame, the frame's other steps don't run: they would
+      // undo what an idea did to the settled drawing (the sizes module moves apart what overlaps)
+      for (let i = 0; i < steps; ++i) {
+        layout.step();
+        if (!isRunning) {
+          steps = i + 1;
+          break;
+        }
+      }
     }
     stats.record(performance.now() - start, steps);
     // The loop stops by itself when the layout settles: see the 'stable' listener above

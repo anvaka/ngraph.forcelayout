@@ -14,9 +14,12 @@
 //   {width, height, background, theme, linkWidth, font,
 //    links:  [{x1, y1, x2, y2, color, opacity, link}],
 //    nodes:  [{x, y, radius, color, opacity, node}],
+//    names:  [{x, y, text, size, weight, color, node}],
 //    labels: [{x, y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}
 //
-// Colors are '#rrggbb'. A label's x, y is where its text starts ('start'), ends ('end') or is
+// Colors are '#rrggbb'. A node that is a box (its size is [width, height]) has `width`, `height`
+// and `corner` (the radius of its corners) instead of `radius`, and its name in `names`: centered
+// at x, on the baseline y. A label's x, y is where its text starts ('start'), ends ('end') or is
 // centered ('middle'), on the text's baseline; `box` is the room it takes. `pictureToSVG(picture)`
 // writes it as SVG, and `toSVG(graph, layout, options)` does both.
 //
@@ -32,7 +35,10 @@
 // - `style`: options of the style module (`colorBy`, `palette`, `linkColors`, `color`,
 //   `background`, `unit`, `ink`, `alpha`, `crossLinks`, `minSize`, `room`, `linkWidth`).
 // - `nodeColor`, `linkColor` (0xRRGGBBAA or a function of the node or link), `nodeSize`
-//   (`node => diameter` in layout units): instead of the style's.
+//   (`node => diameter` in layout units, or `node => [width, height]` for a box): instead of
+//   the style's. `nodeCorner` (0.25): how round a box's corners are, as in the view.
+// - `names` (true): the names in the boxes, as the names module writes them; or its options
+//   (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). false: boxes without names.
 // - `background`: false leaves the picture see-through (the colors still suit the style's
 //   background).
 // - `labels` (false): true, or options of the labels module (`importance`, `max`, `tiers`,
@@ -46,6 +52,8 @@ import {labelSettings, maxLabels, paddingFor, spacingFor} from '../labels/rules.
 import {computeImportance, rankRows, tiersOf} from '../labels/importance.js';
 import {placeLabels} from '../labels/place.js';
 import {computeRooms} from '../room.js';
+import {isBox} from '../positions.js';
+import {measureFor, fitText, FONT, WEIGHT} from '../names/text.js';
 import {THEMES, themeOf} from '../theme.js';
 import {pictureToSVG} from './svg.js';
 import {estimateWidth} from './measure.js';
@@ -62,6 +70,8 @@ const DEFAULTS = {
   nodeColor: undefined,
   linkColor: undefined,
   nodeSize: undefined,
+  nodeCorner: 0.25,
+  names: true,
   background: undefined,
   labels: false,
   nodeLabel: node => {
@@ -103,8 +113,8 @@ export function createPicture(graph, layout, options = {}) {
     background: settings.background === false ? null : background,
     theme: themeName,
     linkWidth: style.linkWidth,
-    font: null,
-    links: [], nodes: [], labels: []
+    font: null, nameFont: null,
+    links: [], nodes: [], names: [], labels: []
   };
 
   // Nodes that have a position, in the graph's order
@@ -147,15 +157,43 @@ export function createPicture(graph, layout, options = {}) {
 
   let sizeOf = settings.nodeSize || sizeByLinks(style.unit);
   let sizes = new Float32Array(n);
+  // Width and height of the nodes that are boxes (null: every node is a disc)
+  let boxes = null;
   let base = Infinity;
   for (let i = 0; i < n; ++i) {
-    let size = +sizeOf(nodes[i]);
+    let own = sizeOf(nodes[i]);
+    if (isBox(own)) {
+      let w = +own[0], h = +own[1];
+      if (!(w > 0) || !(h > 0)) continue;
+      if (!boxes) boxes = new Float32Array(2 * n);
+      boxes[2 * i] = w;
+      boxes[2 * i + 1] = h;
+      // Among discs a box counts as the circle around it
+      sizes[i] = Math.hypot(w, h);
+      continue;
+    }
+    let size = +own;
     sizes[i] = size > 0 ? size : 0;
     if (sizes[i] > 0 && sizes[i] < base) base = sizes[i];
   }
   if (!(base < Infinity)) base = 1;
+  if (boxes) {
+    // A box has its size in the layout's units: the drawing reaches as far as its boxes do
+    for (let i = 0; i < n; ++i) {
+      if (!(scale[i] > 0) || !(boxes[2 * i + 1] > 0)) continue;
+      let rx = boxes[2 * i] * scale[i] / 2, ry = boxes[2 * i + 1] * scale[i] / 2;
+      if (px[i] - rx < minX) minX = px[i] - rx;
+      if (px[i] + rx > maxX) maxX = px[i] + rx;
+      if (py[i] - ry < minY) minY = py[i] - ry;
+      if (py[i] + ry > maxY) maxY = py[i] + ry;
+    }
+  }
 
+  // In pixels: a disc's radius, or half a box's diagonal; and half the sides of the boxes
   let radius = new Float64Array(n);
+  let halfWidth = boxes ? new Float64Array(n) : null, halfHeight = boxes ? new Float64Array(n) : null;
+  // Rows of the boxes that have their name in them
+  let named = new Set();
   if (settings.fit) {
     // Twice: the first pass finds how wide the discs are, the second makes room for them
     let padding = Math.max(0, +settings.padding || 0);
@@ -164,6 +202,8 @@ export function createPicture(graph, layout, options = {}) {
     let overX = 0, overY = 0;
     for (let i = 0; i < n; ++i) {
       if (!(scale[i] > 0)) continue;
+      // (the boxes are inside already: the drawing's box holds them)
+      if (boxes && boxes[2 * i + 1] > 0) continue;
       overX = Math.max(overX, padding + radius[i] - px[i], px[i] + radius[i] - (width - padding));
       overY = Math.max(overY, padding + radius[i] - py[i], py[i] + radius[i] - (height - padding));
     }
@@ -221,6 +261,13 @@ export function createPicture(graph, layout, options = {}) {
     }
     if (share > 0) computeRooms(data, n, sizes, reach, depth, rooms);
     for (let i = 0; i < n; ++i) {
+      if (boxes && boxes[2 * i + 1] > 0) {
+        // A box keeps its sides (at least the smallest size on each), where nodes crowd too
+        halfWidth[i] = Math.max(boxes[2 * i] * scale[i], minPixels) / 2;
+        halfHeight[i] = Math.max(boxes[2 * i + 1] * scale[i], minPixels) / 2;
+        radius[i] = scale[i] > 0 ? Math.hypot(halfWidth[i], halfHeight[i]) : 0;
+        continue;
+      }
       let d = diameter[i];
       if (rooms[i] > 0) d = Math.min(d, rooms[i] * share);
       radius[i] = d * scale[i] / 2;
@@ -271,10 +318,33 @@ export function createPicture(graph, layout, options = {}) {
     let order = [];
     for (let i = 0; i < n; ++i) if (inside[i] && radius[i] > 0) order.push(i);
     if (depth) order.sort((a, b) => scale[a] - scale[b] || a - b);
+    let names = settings.names === false ? null : Object.assign({font: FONT, weight: WEIGHT, dark: 0x0e1624ff, light: 0xffffffff},
+      settings.names === true ? null : settings.names);
+    let measure = names ? measureFor(names.font, names.weight) : null;
     order.forEach(i => {
       let color = colorFn(nodes[i]) >>> 0;
       if (!(color & 0xff)) return;
-      picture.nodes.push({x: px[i], y: py[i], radius: radius[i], color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]});
+      if (!boxes || !(boxes[2 * i + 1] > 0)) {
+        picture.nodes.push({x: px[i], y: py[i], radius: radius[i], color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]});
+        return;
+      }
+      let w = 2 * halfWidth[i], h = 2 * halfHeight[i];
+      let corner = Math.min(Math.max(+settings.nodeCorner || 0, 0), 0.5) * Math.min(w, h);
+      picture.nodes.push({x: px[i], y: py[i], width: w, height: h, corner, color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]});
+      if (!names) return;
+      let text = names.text ? names.text(nodes[i]) : settings.nodeLabel(nodes[i]);
+      if (text === undefined || text === null || text === '') return;
+      let fit = fitText(String(text), w, h, measure, names);
+      if (!(fit.letters > 0)) return;
+      let luminance = (0.299 * (color >>> 24) + 0.587 * ((color >>> 16) & 255) + 0.114 * ((color >>> 8) & 255)) / 255;
+      picture.nameFont = names.font;
+      named.add(i);
+      picture.names.push({
+        // Capitals stand in the middle of the box
+        x: px[i], y: py[i] + 0.5 * measure.capHeight * fit.letters,
+        text: String(text), size: fit.letters, weight: names.weight,
+        color: hexOf((luminance < 0.55 ? names.light : names.dark) >>> 0), node: nodes[i]
+      });
     });
   }
 
@@ -297,6 +367,8 @@ export function createPicture(graph, layout, options = {}) {
       let row = order[i];
       if (!inside[row]) continue;
       looked += 1;
+      // Its name is in its box
+      if (named.has(row)) continue;
       let text = textOf(nodes[row]);
       if (!text) continue;
       let t = look.tiers[tier[row]] || look.tiers[look.tiers.length - 1];

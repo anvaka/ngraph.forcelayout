@@ -41,24 +41,53 @@ export function packPositions(pos, D, n, out) {
 
 /**
  * Node colors and sizes in body order. `color(node)` and `size(node)` give each node's values;
- * a color of 0 (or none) means `defaultColor`. Returns {colors: Uint32Array, sizes: Float32Array,
- * nodes, maxSize} with one entry per body: `nodes[row]` is the graph's node of that row, and
- * `maxSize` the largest size.
+ * a color of 0 (or none) means `defaultColor`. A size is a number, the diameter of a disc, or
+ * `[width, height]`, the sides of a box.
+ *
+ * Returns {colors: Uint32Array, sizes: Float32Array, shapes: Float32Array, nodes, maxSize, boxed,
+ * extent} with one entry per body: `nodes[row]` is the graph's node of that row. `shapes` has two
+ * numbers per row: a disc's diameter and 0, or a box's width and height. `sizes[row]` is the
+ * diameter of the circle that holds the node (a disc's own, a box's diagonal), `maxSize` the
+ * largest of them, `boxed` how many nodes are boxes, and `extent` the largest half width and half
+ * height of any node.
  */
 export function collectNodes(graph, layout, color, size, defaultColor) {
   let count = layout.simulator.store.n;
   let colors = new Uint32Array(count);
   let sizes = new Float32Array(count);
+  let shapes = new Float32Array(2 * count);
   let nodes = new Array(count);
-  let maxSize = 0;
+  let maxSize = 0, boxed = 0, extentX = 0, extentY = 0;
   graph.forEachNode(node => {
     let row = layout.getBody(node.id).index;
     colors[row] = (color && color(node)) || defaultColor;
-    sizes[row] = size(node);
+    let own = size(node);
+    let width, height;
+    if (isBox(own)) {
+      width = Math.max(+own[0] || 0, 0);
+      height = Math.max(+own[1] || 0, 0);
+      shapes[2 * row] = width;
+      shapes[2 * row + 1] = height;
+      sizes[row] = Math.hypot(width, height);
+      // A box with no height is not drawn, and is no disc either
+      if (height > 0) boxed += 1;
+      else shapes[2 * row] = 0;
+    } else {
+      width = height = Math.max(+own || 0, 0);
+      shapes[2 * row] = width;
+      sizes[row] = width;
+    }
     nodes[row] = node;
     if (sizes[row] > maxSize) maxSize = sizes[row];
+    if (width > 2 * extentX) extentX = width / 2;
+    if (height > 2 * extentY) extentY = height / 2;
   });
-  return {colors, sizes, nodes, maxSize};
+  return {colors, sizes, shapes, nodes, maxSize, boxed, extent: {x: extentX, y: extentY}};
+}
+
+/** Whether a node's size is a box, `[width, height]`, and not the diameter of a disc */
+export function isBox(size) {
+  return Array.isArray(size) || (ArrayBuffer.isView(size) && size.length >= 2);
 }
 
 /**
