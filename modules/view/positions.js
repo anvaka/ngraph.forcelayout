@@ -2,6 +2,8 @@
 // of `simulator.store`), so positions go to the GPU in one pass over `store.pos`, and an edge is
 // just the two rows it joins.
 
+import {kindOf} from './shapes.js';
+
 // Positions live in a float texture this many texels wide (a power of two, so the shaders can
 // turn a row number into texture coordinates exactly); it grows by rows.
 export const TEXTURE_WIDTH = 2048;
@@ -40,29 +42,33 @@ export function packPositions(pos, D, n, out) {
 }
 
 /**
- * Node colors and sizes in body order. `color(node)` and `size(node)` give each node's values;
- * a color of 0 (or none) means `defaultColor`. A size is a number, the diameter of a disc, or
- * `[width, height]`, the sides of a box.
+ * Node colors, sizes and shapes in body order. `color(node)`, `size(node)` and `shape(node)`
+ * give each node's values; a color of 0 (or none) means `defaultColor`. A size is a number, the
+ * diameter of a dot, or `[width, height]`, the sides of the box a node takes. A shape is one of
+ * the names in shapes.js; without one a number is a disc and a pair is a box.
  *
- * Returns {colors: Uint32Array, sizes: Float32Array, shapes: Float32Array, nodes, maxSize, boxed,
- * extent} with one entry per body: `nodes[row]` is the graph's node of that row. `shapes` has two
- * numbers per row: a disc's diameter and 0, or a box's width and height. `sizes[row]` is the
- * diameter of the circle that holds the node (a disc's own, a box's diagonal), `maxSize` the
- * largest of them, `boxed` how many nodes are boxes, and `extent` the largest half width and half
- * height of any node.
+ * Returns {colors: Uint32Array, sizes: Float32Array, shapes: Float32Array, kinds: Float32Array,
+ * nodes, maxSize, boxed, extent} with one entry per body: `nodes[row]` is the graph's node of
+ * that row. `shapes` has two numbers per row: a dot's diameter and 0, or a box's width and
+ * height. `kinds[row]` is the outline drawn there (KINDS of shapes.js). `sizes[row]` is the
+ * diameter of the circle that holds the node (a dot's own, a box's diagonal), `maxSize` the
+ * largest of them, `boxed` how many nodes have a width and a height, `cornered` how many dots
+ * are not discs, and `extent` the largest half width and half height of any node.
  */
-export function collectNodes(graph, layout, color, size, defaultColor) {
+export function collectNodes(graph, layout, color, size, defaultColor, shape) {
   let count = layout.simulator.store.n;
   let colors = new Uint32Array(count);
   let sizes = new Float32Array(count);
   let shapes = new Float32Array(2 * count);
+  let kinds = new Float32Array(count);
   let nodes = new Array(count);
-  let maxSize = 0, boxed = 0, extentX = 0, extentY = 0;
+  let maxSize = 0, boxed = 0, cornered = 0, extentX = 0, extentY = 0;
   graph.forEachNode(node => {
     let row = layout.getBody(node.id).index;
     colors[row] = (color && color(node)) || defaultColor;
     let own = size(node);
     let width, height;
+    kinds[row] = kindOf(shape ? shape(node) : undefined, isBox(own));
     if (isBox(own)) {
       width = Math.max(+own[0] || 0, 0);
       height = Math.max(+own[1] || 0, 0);
@@ -76,16 +82,18 @@ export function collectNodes(graph, layout, color, size, defaultColor) {
       width = height = Math.max(+own || 0, 0);
       shapes[2 * row] = width;
       sizes[row] = width;
+      // A dot that is not a disc has a way up too
+      if (kinds[row] > 0 && width > 0) cornered += 1;
     }
     nodes[row] = node;
     if (sizes[row] > maxSize) maxSize = sizes[row];
     if (width > 2 * extentX) extentX = width / 2;
     if (height > 2 * extentY) extentY = height / 2;
   });
-  return {colors, sizes, shapes, nodes, maxSize, boxed, extent: {x: extentX, y: extentY}};
+  return {colors, sizes, shapes, kinds, nodes, maxSize, boxed, cornered, extent: {x: extentX, y: extentY}};
 }
 
-/** Whether a node's size is a box, `[width, height]`, and not the diameter of a disc */
+/** Whether a node's size is a box, `[width, height]`, and not the diameter of a dot */
 export function isBox(size) {
   return Array.isArray(size) || (ArrayBuffer.isView(size) && size.length >= 2);
 }

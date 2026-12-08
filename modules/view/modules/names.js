@@ -32,7 +32,7 @@
 // dispose().
 import {createGlyphAtlas} from '../names/atlas.js';
 import {createNameProgram, STRIDE} from '../names/program.js';
-import {measureFor, fitText, FONT, WEIGHT, PAD, LINE, RASTER} from '../names/text.js';
+import {measureFor, fitText, roomFor, FONT, WEIGHT, PAD, LINE, RASTER} from '../names/text.js';
 
 const DEFAULTS = {
   text: null,
@@ -133,7 +133,7 @@ export default {
     // The boxes that get a name: [{row, fit, light}]
     function collect(drawn) {
       let measure = measureFor(settings.font, settings.weight);
-      let {nodes, shapes, colors} = drawn;
+      let {nodes, shapes, kinds, colors} = drawn;
       let items = [];
       for (let row = 0; row < nodes.length; ++row) {
         let width = shapes[2 * row], height = shapes[2 * row + 1];
@@ -141,11 +141,13 @@ export default {
         if (!node || !(height > 0)) continue;
         let text = settings.text ? settings.text(node) : ctx.labelOf(node);
         if (!text) continue;
-        let fit = fitText(text, width, height, measure, settings);
+        // The part of the node its outline leaves for a name (all of a box, the middle of a diamond)
+        let room = roomFor(kinds ? kinds[row] : 1, width, height);
+        let fit = fitText(text, room.width, room.height, measure, settings);
         if (!(fit.letters > 0)) continue;
         let color = colors[row] >>> 0;
         let luminance = (0.299 * (color >>> 24) + 0.587 * ((color >>> 16) & 255) + 0.114 * ((color >>> 8) & 255)) / 255;
-        items.push({row, fit, light: luminance < 0.55 ? 1 : 0});
+        items.push({row, fit, lift: room.lift, light: luminance < 0.55 ? 1 : 0});
         named.add(node.id);
       }
       return items;
@@ -157,12 +159,12 @@ export default {
       let measure = measureFor(settings.font, settings.weight);
       let count = 0, size = atlas.size;
       for (let i = 0; i < items.length; ++i) {
-        let {row, fit, light} = items[i];
+        let {row, fit, lift, light} = items[i];
         // Scene units per em, and per texel of a glyph's image
         let em = fit.letters, texel = em / RASTER;
         let pen = -0.5 * fit.total * em;
         // Capitals stand in the middle of the box
-        let baseline = -0.5 * measure.capHeight * em;
+        let baseline = lift - 0.5 * measure.capHeight * em;
         for (let k = 0; k < fit.parts.length; ++k) {
           let glyph = atlas.glyph(fit.parts[k]);
           if (!glyph && !partly) return -1;

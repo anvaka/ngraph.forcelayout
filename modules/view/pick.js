@@ -10,14 +10,17 @@
 // of their size, as the node shader draws them), and no wider than its room where nodes crowd.
 // So the dot that shows is the dot that picks, at any zoom.
 //
-// A node may be a box (see `shapes` below): then a point inside the box picks it, and the reach
-// is measured from the box's border. In 2D that is exact, also in a view that is turned. With
-// depth a box is taken as it would show from straight ahead.
+// A node may have a width and a height (see `shapes` below): then a point inside its outline
+// picks it (a box, an ellipse, a diamond: `kinds`), and the reach is measured from its border.
+// In 2D that is exact, also in a view that is turned. With depth such a node is taken as it
+// would show from straight ahead. A dot (a size that is one number) is picked as a disc,
+// whatever its outline.
 //
 // In 2D the point becomes a point of the scene and the positions are scanned there, with no
 // projection (0.1 ms at 100k nodes, 0.9 ms at 1M on an M4 Max). Only the few nodes near it are
 // projected, to measure them in pixels. In 3D every node is projected (0.6 ms at 100k, 5 ms at 1M).
 import {ORIGIN, Z_NORMAL} from './math.js';
+import {KINDS, shapeDistance, cornerRadius} from './shapes.js';
 
 const onScreen = {x: 0, y: 0, w: 0};
 const planePoint = [0, 0, 0], stepX = [0, 0, 0], stepY = [0, 0, 0];
@@ -30,6 +33,8 @@ const planePoint = [0, 0, 0], stepX = [0, 0, 0], stepY = [0, 0, 0];
  *   the largest of them;
  * - optional `shapes`: two numbers per row, a disc's diameter and 0 or a box's width and height
  *   (as collectNodes() gives them). Without it every node is a disc;
+ * - optional `kinds`: the outline of each row (KINDS of shapes.js; without it a node with sides
+ *   is a box), and `corner`, the view's `nodeCorner` (without it boxes have square corners);
  * - `projector`: the camera of this frame (see math.js);
  * - optional, as the view draws the discs: `minPixels` (the smallest drawn diameter in pixels),
  *   `baseSize` (the size drawn `minPixels` wide; larger sizes grow by the square root) and
@@ -133,6 +138,9 @@ function scanPlane(state, sx, sy, reach, around, sticky, bonus, best) {
   let limit = near + Math.max(state.maxSize, least * unitsPerPixel) * 0.5;
   let {pos, D, count, sizes} = state;
   let cx = planePoint[0], cy = planePoint[1];
+  // -1 when the view mirrors the scene: a triangle points up on the screen (as the shader draws it)
+  let m = projector.mvp;
+  let upright = m && m[0] * m[5] - m[4] * m[1] < 0 ? -1 : 1;
   for (let i = 0, j = 0; i < count; ++i, j += D) {
     let dx = pos[j] - cx;
     if (dx > limit || dx < -limit) continue;
@@ -148,7 +156,8 @@ function scanPlane(state, sx, sy, reach, around, sticky, bonus, best) {
     if (box) {
       // Along the layout's axes, as the box lies: right in a view that is turned too
       boxHalf(state, i, pixelsPerUnit, half);
-      rank(best, i, boxDistance(dx * pixelsPerUnit, dy * pixelsPerUnit, half), Math.min(half.x, half.y), reach, sticky, bonus, false);
+      // The point from the node's middle: dx and dy run the other way
+      rank(best, i, boxDistance(state, i, -dx * pixelsPerUnit, -dy * pixelsPerUnit * upright, half), Math.min(half.x, half.y), reach, sticky, bonus, false);
     } else {
       let radius = discRadius(state, i, pixelsPerUnit);
       rank(best, i, Math.hypot(onScreen.x - sx, onScreen.y - sy) - radius, radius, reach, sticky, bonus, false);
@@ -180,7 +189,7 @@ function scanAll(state, sx, sy, reach, around, sticky, bonus, best, depth) {
     let py = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * 0.5 * height;
     if (py - sy > limit || sy - py > limit) continue;
     onScreen.x = px; onScreen.y = py; onScreen.w = w;
-    if (box) rank(best, i, boxDistance(px - sx, py - sy, half), Math.min(half.x, half.y), reach, sticky, bonus, depth);
+    if (box) rank(best, i, boxDistance(state, i, sx - px, py - sy, half), Math.min(half.x, half.y), reach, sticky, bonus, depth);
     else rank(best, i, Math.hypot(px - sx, py - sy) - radius, radius, reach, sticky, bonus, depth);
   }
 }
@@ -256,11 +265,11 @@ export function boxHalf(state, row, pixelsPerUnit, out) {
   return out;
 }
 
-// Pixels from the border of a box with half sides `box` to a point `dx`, `dy` from its middle
-// (below 0 inside the box)
-function boxDistance(dx, dy, box) {
-  let qx = Math.abs(dx) - box.x, qy = Math.abs(dy) - box.y;
-  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0);
+// Pixels from the border of row `row`'s outline, with half sides `box`, to a point `x`, `y` from
+// its middle, y up (below 0 inside it)
+function boxDistance(state, row, x, y, box) {
+  let kind = state.kinds ? state.kinds[row] : KINDS.rect;
+  return shapeDistance(kind, x, y, box.x, box.y, cornerRadius(kind, box.x, box.y, state.corner));
 }
 
 // The smallest diameter in pixels the view draws a node of `size` at (the node shader's rule)

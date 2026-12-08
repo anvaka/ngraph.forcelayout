@@ -47,8 +47,15 @@ export function pictureToSVG(picture, options = {}) {
         out.push(`<g fill="${node.color}"${opacity('fill-opacity', node.opacity)}>`);
         open = key;
       }
-      if (node.width !== undefined) {
-        out.push(`<rect x="${f(node.x - node.width / 2)}" y="${f(node.y - node.height / 2)}" width="${f(node.width)}" height="${f(node.height)}" rx="${f(node.corner || 0)}"/>`);
+      // Half the sides of the node's room: a dot's is the square around it
+      let hx = node.width !== undefined ? node.width / 2 : node.radius;
+      let hy = node.height !== undefined ? node.height / 2 : node.radius;
+      if (node.points) {
+        out.push(`<polygon points="${node.points.map(f).join(' ')}"/>`);
+      } else if (node.shape === 'ellipse') {
+        out.push(`<ellipse cx="${f(node.x)}" cy="${f(node.y)}" rx="${f(hx)}" ry="${f(hy)}"/>`);
+      } else if (node.width !== undefined || (node.shape && node.shape !== 'disc')) {
+        out.push(`<rect x="${f(node.x - hx)}" y="${f(node.y - hy)}" width="${f(2 * hx)}" height="${f(2 * hy)}" rx="${f(node.corner || 0)}"/>`);
       } else {
         out.push(`<circle cx="${f(node.x)}" cy="${f(node.y)}" r="${f(Math.max(node.radius, 0.05))}"/>`);
       }

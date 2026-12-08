@@ -10,6 +10,8 @@
 // layout computed there has boxes of about the right size.
 
 /** A box is this many times as high as its letters */
+import {kindOf, nameRoom} from '../shapes.js';
+
 export const LINE = 1.6;
 /** Room at each end of a name in its box, in letter heights */
 export const PAD = 0.6;
@@ -105,7 +107,9 @@ export function textWidth(text, options = {}) {
 /**
  * The box around a name: `[width, height]` for letters `letters` high (1 by default), in the
  * units of `letters`. A box is `line` (1.6) letters high and has `pad` (0.6) letters of room at
- * each end. `options`: `font`, `weight`, `pad`, `line`, as the names module takes them.
+ * each end. `options`: `font`, `weight`, `pad`, `line`, as the names module takes them, and
+ * `shape`: the node's shape when it is not a box ('ellipse', 'diamond', 'hexagon'...). A name
+ * takes only a part of such a shape, so its box is larger.
  *
  * Give the same function to the layout and to the view, and the names fit their boxes:
  *
@@ -116,7 +120,17 @@ export function textWidth(text, options = {}) {
 export function nameBox(text, letters = 1, options = {}) {
   let pad = options.pad === undefined ? PAD : options.pad;
   let line = options.line === undefined ? LINE : options.line;
-  return [(textWidth(text, options) + 2 * pad) * letters, line * letters];
+  let room = nameRoom(kindOf(options.shape, true));
+  return [(textWidth(text, options) + 2 * pad) * letters / room[0], line * letters / room[1]];
+}
+
+/**
+ * The room a name has in a node `width` by `height` of `kind` (KINDS of shapes.js):
+ * {width, height, lift}, with `lift` how far above the node's middle the name stands
+ */
+export function roomFor(kind, width, height) {
+  let room = nameRoom(kind);
+  return {width: width * room[0], height: height * room[1], lift: height * room[2]};
 }
 
 /**

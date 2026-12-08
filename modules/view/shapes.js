@@ -1,0 +1,176 @@
+// The outlines a node can have. A node's size says how much room it takes (a number: the
+// diameter of a dot; [width, height]: the box the layout makes room for), and its shape says
+// what is drawn in that room. The two are chosen apart: `nodeSize` and `nodeShape`.
+//
+// A shape is one function: the distance from a point to its border, below 0 inside it. The
+// node shader draws with it (SHAPE_DISTANCE, in GLSL), picking measures with it
+// (shapeDistance(), the same in JS), and a picture writes its outline (shapePoints()). So a ring
+// follows the border of any shape, and the shape that shows is the shape that picks.
+//
+// To add a shape: give it a number in KINDS, its distance in both functions, its points for a
+// picture, and the part of its box a name may take (NAME_ROOM).
+
+/** The number the shader knows each shape by */
+export const KINDS = {
+  disc: 0,      // corners as round as half the shorter side: a circle, or a pill when it is wider
+  pill: 0,
+  box: 1,       // corners round by `nodeCorner`
+  rect: 2,      // square corners
+  ellipse: 3,
+  diamond: 4,
+  hexagon: 5,   // points at its left and right
+  triangle: 6   // points up
+};
+
+const ALIASES = {circle: 'disc', square: 'rect', rectangle: 'rect', rhombus: 'diamond'};
+
+/** The names `nodeShape` takes */
+export const SHAPES = ['disc', 'pill', 'box', 'rect', 'ellipse', 'diamond', 'hexagon', 'triangle'];
+
+const NAMES = ['disc', 'box', 'rect', 'ellipse', 'diamond', 'hexagon', 'triangle'];
+
+/**
+ * The kind of a node whose shape is `name` and whose size is a pair (`paired`) or a number.
+ * Without a name (or with one that is not known) a number is a disc and a pair is a box. A
+ * disc that has a width and a height is an ellipse.
+ */
+export function kindOf(name, paired) {
+  let known = typeof name === 'string' ? (ALIASES[name] || name) : '';
+  if (!Object.prototype.hasOwnProperty.call(KINDS, known)) return paired ? KINDS.box : KINDS.disc;
+  if (known === 'disc' && paired) return KINDS.ellipse;
+  if (known === 'ellipse' && !paired) return KINDS.disc;
+  return KINDS[known];
+}
+
+/** The name of a kind ('disc' for a pill too: the same outline) */
+export function shapeName(kind, paired) {
+  if (kind === KINDS.disc) return paired ? 'pill' : 'disc';
+  return NAMES[kind] || 'disc';
+}
+
+/**
+ * The radius of the corners of a node of `kind` with half sides `hx`, `hy`; `corner` is the
+ * view's `nodeCorner`, the radius of a box's corners as a share of its shorter side
+ */
+export function cornerRadius(kind, hx, hy, corner) {
+  let least = 2 * Math.min(hx, hy);
+  if (kind === KINDS.disc) return 0.5 * least;
+  if (kind === KINDS.box) return Math.min(Math.max(+corner || 0, 0), 0.5) * least;
+  return 0;
+}
+
+/**
+ * The distance from the point `x`, `y` (from the node's middle, `y` up) to the border of a node
+ * of `kind` with half sides `hx`, `hy` and corners of `radius`. Below 0 inside the node.
+ */
+export function shapeDistance(kind, x, y, hx, hy, radius = 0) {
+  if (kind <= KINDS.rect) {
+    let qx = Math.abs(x) - hx + radius, qy = Math.abs(y) - hy + radius;
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius;
+  }
+  if (kind === KINDS.ellipse) {
+    // Close to the border this is the distance, and it is exact for a circle
+    let k0 = Math.hypot(x / hx, y / hy), k1 = Math.hypot(x / (hx * hx), y / (hy * hy));
+    return k1 > 0 ? k0 * (k0 - 1) / k1 : -Math.min(hx, hy);
+  }
+  let px = Math.abs(x), py = Math.abs(y), d, inside;
+  if (kind === KINDS.diamond) {
+    d = toSegment(px, py, hx, 0, 0, hy);
+    inside = side(px, py, hx, 0, 0, hy) > 0;
+  } else if (kind === KINDS.hexagon) {
+    d = Math.min(toSegment(px, py, hx, 0, 0.5 * hx, hy), toSegment(px, py, 0.5 * hx, hy, 0, hy));
+    inside = py < hy && side(px, py, hx, 0, 0.5 * hx, hy) > 0;
+  } else {
+    d = Math.min(toSegment(px, y, hx, -hy, 0, hy), toSegment(px, y, 0, -hy, hx, -hy));
+    inside = y > -hy && side(px, y, hx, -hy, 0, hy) > 0;
+  }
+  return inside ? -d : d;
+}
+
+function toSegment(px, py, ax, ay, bx, by) {
+  let ex = bx - ax, ey = by - ay, wx = px - ax, wy = py - ay;
+  let t = Math.min(Math.max((wx * ex + wy * ey) / (ex * ex + ey * ey), 0), 1);
+  return Math.hypot(wx - ex * t, wy - ey * t);
+}
+
+// Above 0 when the point is on the left of the line from a to b
+function side(px, py, ax, ay, bx, by) {
+  return (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+}
+
+/**
+ * The corners of a shape that has them, for a picture: [x, y, x, y, ...] around the middle
+ * `cx`, `cy` of a drawing whose y runs down. null for the shapes a picture draws as a circle,
+ * an ellipse or a rectangle.
+ */
+export function shapePoints(kind, cx, cy, hx, hy) {
+  if (kind === KINDS.diamond) return [cx + hx, cy, cx, cy - hy, cx - hx, cy, cx, cy + hy];
+  if (kind === KINDS.hexagon) {
+    return [cx + hx, cy, cx + 0.5 * hx, cy - hy, cx - 0.5 * hx, cy - hy, cx - hx, cy, cx - 0.5 * hx, cy + hy, cx + 0.5 * hx, cy + hy];
+  }
+  if (kind === KINDS.triangle) return [cx, cy - hy, cx + hx, cy + hy, cx - hx, cy + hy];
+  return null;
+}
+
+// The part of a node's box that its name may take: a share of its width, a share of its height,
+// and how far above its middle the name stands (a share of its height). A name's line is
+// higher than its letters, so these are wider than the largest rectangle inside the shape.
+const NAME_ROOM = [
+  [1, 1, 0],         // disc, pill
+  [1, 1, 0],         // box
+  [1, 1, 0],         // rect
+  [0.85, 0.7, 0],    // ellipse
+  [0.7, 0.5, 0],     // diamond
+  [0.8, 0.75, 0],    // hexagon
+  [0.55, 0.5, -0.2]  // triangle: in its wide lower half
+];
+
+/** [share of the width, share of the height, lift] a name gets in a node of `kind` */
+export function nameRoom(kind) {
+  return NAME_ROOM[kind] || NAME_ROOM[0];
+}
+
+/**
+ * The same distance for the node shader: `point` from the node's middle (y toward the top of a
+ * triangle), `shape` the half sides and the radius of the corners, in the same units.
+ */
+export const SHAPE_DISTANCE = `
+  float toSegment(vec2 p, vec2 a, vec2 b) {
+    vec2 e = b - a, w = p - a;
+    return length(w - e * clamp(dot(w, e) / dot(e, e), 0.0, 1.0));
+  }
+  float sideOf(vec2 p, vec2 a, vec2 b) {
+    vec2 e = b - a, w = p - a;
+    return e.x * w.y - e.y * w.x;
+  }
+  float shapeDistance(float kind, vec2 point, vec3 shape) {
+    vec2 h = shape.xy;
+    if (kind < 2.5) {
+      // A box with round corners. A disc is one: as wide as high, its corners half its side
+      vec2 q = abs(point) - h + shape.z;
+      return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - shape.z;
+    }
+    if (kind < 3.5) {
+      float k0 = length(point / h);
+      float k1 = length(point / (h * h));
+      return k1 > 0.0 ? k0 * (k0 - 1.0) / k1 : -min(h.x, h.y);
+    }
+    vec2 p = abs(point);
+    float d;
+    bool inside;
+    if (kind < 4.5) {
+      d = toSegment(p, vec2(h.x, 0.0), vec2(0.0, h.y));
+      inside = sideOf(p, vec2(h.x, 0.0), vec2(0.0, h.y)) > 0.0;
+    } else if (kind < 5.5) {
+      vec2 a = vec2(h.x, 0.0), b = vec2(0.5 * h.x, h.y);
+      d = min(toSegment(p, a, b), toSegment(p, b, vec2(0.0, h.y)));
+      inside = p.y < h.y && sideOf(p, a, b) > 0.0;
+    } else {
+      p.y = point.y;
+      vec2 a = vec2(h.x, -h.y), b = vec2(0.0, h.y);
+      d = min(toSegment(p, a, b), toSegment(p, vec2(0.0, -h.y), a));
+      inside = p.y > -h.y && sideOf(p, a, b) > 0.0;
+    }
+    return inside ? -d : d;
+  }
+`;

@@ -39,7 +39,9 @@ length is now the part of a link that shows: with names that are 80 wide and a `
 
 The module places nodes; it draws nothing. [modules/view](../view) draws them at the same
 sizes, when it gets the same function: a number is a disc there too, and `[width, height]` a
-box, with the node's name in it if you add its names module.
+box, with the node's name in it if you add its names module. What the view draws in that room
+is its own choice (`nodeShape`: a box, a pill, an ellipse, a diamond...); the layout makes room
+for the disc or the box, whatever the outline.
 
 ``` js
 import createView, {nameNodes, nameBox} from 'ngraph.forcelayout.view';

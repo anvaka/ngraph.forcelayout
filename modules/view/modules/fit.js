@@ -90,7 +90,7 @@ export default {
 
     ctx.onFrame(change => {
       watch(ctx.layout);
-      if (turned && hasBoxes()) level();
+      if (turned && staysLevel()) level();
       if (tracking && !gliding) {
         // After zoomTo: the camera stays on the node while the layout still moves it, until the
         // user moves the camera
@@ -204,7 +204,7 @@ export default {
     // while the visitor points at something (a resting pointer, focus, a drag, a selection): the
     // drawing doesn't turn under them, and the turn is skipped
     function orient() {
-      if (hasBoxes()) return;
+      if (staysLevel()) return;
       if (ctx.flags && ctx.flags.ids(HOVERED | FOCUSED | DRAGGED | SELECTED).length) return;
       let cam = controls();
       let store = ctx.layout && ctx.layout.simulator && ctx.layout.simulator.store;
@@ -268,7 +268,12 @@ export default {
       return !!(ctx.view.hasBoxes && ctx.view.hasBoxes());
     }
 
-    // Takes back the turns of orient(): nodes became boxes, which are read level
+    // Boxes, and dots that are not discs: their outlines have a way up
+    function staysLevel() {
+      return ctx.view.staysLevel ? ctx.view.staysLevel() : hasBoxes();
+    }
+
+    // Takes back the turns of orient(): nodes became boxes or other shapes, which are read level
     function level() {
       if (turning) cancelAnimationFrame(turning);
       turning = 0;

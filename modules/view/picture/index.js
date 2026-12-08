@@ -17,9 +17,10 @@
 //    names:  [{x, y, text, size, weight, color, node}],
 //    labels: [{x, y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}
 //
-// Colors are '#rrggbb'. A node that is a box (its size is [width, height]) has `width`, `height`
-// and `corner` (the radius of its corners) instead of `radius`, and its name in `names`: centered
-// at x, on the baseline y. A label's x, y is where its text starts ('start'), ends ('end') or is
+// Colors are '#rrggbb'. A node that has sides (its size is [width, height]) has `width`, `height`,
+// `shape` and `corner` (the radius of its corners) instead of `radius`, and its name in `names`:
+// centered at x, on the baseline y. A node that is not a disc, a pill, a box or an ellipse has
+// `points` too, the corners of its outline: [x, y, x, y, ...]. A label's x, y is where its text starts ('start'), ends ('end') or is
 // centered ('middle'), on the text's baseline; `box` is the room it takes. `pictureToSVG(picture)`
 // writes it as SVG, and `toSVG(graph, layout, options)` does both.
 //
@@ -36,7 +37,9 @@
 //   `background`, `unit`, `ink`, `alpha`, `crossLinks`, `minSize`, `room`, `linkWidth`).
 // - `nodeColor`, `linkColor` (0xRRGGBBAA or a function of the node or link), `nodeSize`
 //   (`node => diameter` in layout units, or `node => [width, height]` for a box): instead of
-//   the style's. `nodeCorner` (0.25): how round a box's corners are, as in the view.
+//   the style's. `nodeShape` (a name or `node => name`: 'disc', 'pill', 'box', 'rect',
+//   'ellipse', 'diamond', 'hexagon', 'triangle') and `nodeCorner` (0.25, how round a box's
+//   corners are), as in the view.
 // - `names` (true): the names in the boxes, as the names module writes them; or its options
 //   (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). false: boxes without names.
 // - `background`: false leaves the picture see-through (the colors still suit the style's
@@ -53,7 +56,8 @@ import {computeImportance, rankRows, tiersOf} from '../labels/importance.js';
 import {placeLabels} from '../labels/place.js';
 import {computeRooms} from '../room.js';
 import {isBox} from '../positions.js';
-import {measureFor, fitText, FONT, WEIGHT} from '../names/text.js';
+import {measureFor, fitText, roomFor, FONT, WEIGHT} from '../names/text.js';
+import {KINDS, kindOf, shapeName, cornerRadius, shapePoints} from '../shapes.js';
 import {THEMES, themeOf} from '../theme.js';
 import {pictureToSVG} from './svg.js';
 import {estimateWidth} from './measure.js';
@@ -71,6 +75,7 @@ const DEFAULTS = {
   linkColor: undefined,
   nodeSize: undefined,
   nodeCorner: 0.25,
+  nodeShape: undefined,
   names: true,
   background: undefined,
   labels: false,
@@ -318,30 +323,39 @@ export function createPicture(graph, layout, options = {}) {
     let order = [];
     for (let i = 0; i < n; ++i) if (inside[i] && radius[i] > 0) order.push(i);
     if (depth) order.sort((a, b) => scale[a] - scale[b] || a - b);
+    let shape = settings.nodeShape;
+    let shapeOf = typeof shape === 'function' ? shape : shape ? () => shape : null;
     let names = settings.names === false ? null : Object.assign({font: FONT, weight: WEIGHT, dark: 0x0e1624ff, light: 0xffffffff},
       settings.names === true ? null : settings.names);
     let measure = names ? measureFor(names.font, names.weight) : null;
     order.forEach(i => {
       let color = colorFn(nodes[i]) >>> 0;
       if (!(color & 0xff)) return;
-      if (!boxes || !(boxes[2 * i + 1] > 0)) {
-        picture.nodes.push({x: px[i], y: py[i], radius: radius[i], color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]});
+      let sided = !!boxes && boxes[2 * i + 1] > 0;
+      let kind = kindOf(shapeOf ? shapeOf(nodes[i]) : undefined, sided);
+      if (!sided) {
+        let dot = {x: px[i], y: py[i], radius: radius[i], color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]};
+        // A dot that is not a disc: its outline in the square around it
+        if (kind !== KINDS.disc) outline(dot, kind, radius[i], radius[i], settings.nodeCorner);
+        picture.nodes.push(dot);
         return;
       }
       let w = 2 * halfWidth[i], h = 2 * halfHeight[i];
-      let corner = Math.min(Math.max(+settings.nodeCorner || 0, 0), 0.5) * Math.min(w, h);
-      picture.nodes.push({x: px[i], y: py[i], width: w, height: h, corner, color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]});
+      let item = {x: px[i], y: py[i], width: w, height: h, corner: 0, color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]};
+      outline(item, kind, w / 2, h / 2, settings.nodeCorner);
+      picture.nodes.push(item);
       if (!names) return;
       let text = names.text ? names.text(nodes[i]) : settings.nodeLabel(nodes[i]);
       if (text === undefined || text === null || text === '') return;
-      let fit = fitText(String(text), w, h, measure, names);
+      let room = roomFor(kind, w, h);
+      let fit = fitText(String(text), room.width, room.height, measure, names);
       if (!(fit.letters > 0)) return;
       let luminance = (0.299 * (color >>> 24) + 0.587 * ((color >>> 16) & 255) + 0.114 * ((color >>> 8) & 255)) / 255;
       picture.nameFont = names.font;
       named.add(i);
       picture.names.push({
-        // Capitals stand in the middle of the box
-        x: px[i], y: py[i] + 0.5 * measure.capHeight * fit.letters,
+        // Capitals stand in the middle of the name's room (y runs down here)
+        x: px[i], y: py[i] - room.lift + 0.5 * measure.capHeight * fit.letters,
         text: String(text), size: fit.letters, weight: names.weight,
         color: hexOf((luminance < 0.55 ? names.light : names.dark) >>> 0), node: nodes[i]
       });
@@ -418,4 +432,13 @@ function mix(a, b, t) {
     return Math.round(from + (to - from) * t).toString(16).padStart(2, '0');
   };
   return '#' + channel(24) + channel(16) + channel(8);
+}
+
+// What a picture needs to draw a node of `kind` with half sides `hx`, `hy`: its shape's name,
+// the radius of its corners, and the corners of a shape that is drawn as a polygon
+function outline(item, kind, hx, hy, corner) {
+  item.shape = shapeName(kind, item.width !== undefined);
+  item.corner = cornerRadius(kind, hx, hy, corner);
+  let points = shapePoints(kind, item.x, item.y, hx, hy);
+  if (points) item.points = points;
 }
