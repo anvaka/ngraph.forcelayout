@@ -37,7 +37,7 @@
         <button @click='restart' class='btn restart' title='Start over from initial positions'>Reset</button>
       </div>
       <!-- Ideas: experimental changes to the layout (demo/src/prototypes). The picker is always
-           here, and what the picked idea can be set to is right under it -->
+           here; what the picked idea can be set to is in Settings, with every other value -->
       <div class='buttons idea-bar' v-if='prototypes.length'>
         <label class='graph-picker' title='Layout ideas: experimental changes to the layout, not part of the library'>
           <span class='visually-hidden'>Layout idea</span>
@@ -57,28 +57,14 @@
         <div v-html='prototype.description'></div>
         <p class='idea-source'>An idea is an experiment, not part of the library:
           <a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/prototypes'>demo/src/prototypes</a>.
-          Changing a value carries on from the current drawing, and Reset starts over.</p>
-      </div>
-      <div class='prototype idea-controls' v-if='prototype && prototypeOn && hasIdeaControls'>
-        <div v-if='prototype.tryGraphs' class='try'>
-          Try on:
-          <a href='#' v-for='name in prototype.tryGraphs' :key='name' :class='{current: name === selectedGraph}'
-            @click.prevent='selectedGraph = name'>{{shortGraphName(name)}}</a>
+          Its values are in Settings; changing one carries on from the current drawing, and Reset starts over.</p>
+        <div v-if='prototype.tryGraphs' class='prototype'>
+          <div class='try'>
+            Try on:
+            <a href='#' v-for='name in prototype.tryGraphs' :key='name' :class='{current: name === selectedGraph}'
+              @click.prevent='selectedGraph = name'>{{shortGraphName(name)}}</a>
+          </div>
         </div>
-        <template v-if='(prototype.params || []).length'>
-          <button type='button' class='idea-fold' v-if='!ideaOpen' @click='ideaOpen = true' aria-expanded='false'>Idea settings ▾</button>
-          <template v-else v-for='param in prototype.params' :key='param.key'>
-            <input-choice v-if='param.options' :label='param.label' :options='param.options' v-model='prototypeParams[param.key]'>
-              {{param.help}}
-            </input-choice>
-            <input-value v-else :label='param.label' :step='param.step || "0.1"' v-model='prototypeParams[param.key]'>
-              {{param.help}}
-            </input-value>
-          </template>
-        </template>
-        <a href='#' v-if='stats && stats.canFinishPrototype' class='finish' @click.prevent='finishPrototype'>
-          {{prototype.finishLabel || 'Run final step'}}
-        </a>
       </div>
       <div class='stats stats-row'>
         <div v-if='loading' role='status'>Loading {{graphTitle(selectedGraph)}}…</div>
@@ -125,6 +111,27 @@
       <span class='grip' aria-hidden='true'></span>
     </button>
     <div class='content sheet' id='settings' v-if='settingsOpen' ref='sheet' @focusin='onSettingsFocus'>
+      <!-- The picked idea's values: first, so they are not under the code -->
+      <template v-if='prototype && ((prototype.params || []).length || (stats && stats.canFinishPrototype))'>
+        <div class='section'>
+          {{prototype.title}}
+          <small><a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/prototypes'>an idea to try, not part of the library</a></small>
+        </div>
+        <div class='prototype'>
+          <div v-if='!prototypeOn' class='off-note'>The idea is off: turn it on at the top to use these.</div>
+          <template v-for='param in prototype.params || []' :key='param.key'>
+            <input-select v-if='param.options' :label='param.label' :options='param.options' v-model='prototypeParams[param.key]'>
+              {{param.help}}
+            </input-select>
+            <input-value v-else :label='param.label' :step='param.step || "0.1"' v-model='prototypeParams[param.key]'>
+              {{param.help}}
+            </input-value>
+          </template>
+          <a href='#' v-if='stats && stats.canFinishPrototype' class='finish' @click.prevent='finishPrototype'>
+            {{prototype.finishLabel || 'Run final step'}}
+          </a>
+        </div>
+      </template>
       <code-settings :settings='layoutSettings' :steps-per-frame='stepsPerFrame' :auto-now='stats ? stats.stepsPerFrame : 0'
         :frame-budget='device.frameBudget' :placement='placement' :backend='backend' :gpu-available='gpuAvailable !== false'
         :gpu-message='gpuMessage' :install-line='installLine' :install-note='installNote' :library-default-label='libraryDefaultLabel'
@@ -148,7 +155,7 @@ import loadGraph from './lib/loadGraph';
 import bus from './lib/bus';
 import queryState from 'query-state';
 import InputValue from './components/InputValue.vue';
-import InputChoice from './components/InputChoice.vue';
+import InputSelect from './components/InputSelect.vue';
 import HelpIcon from './components/HelpIcon.vue';
 import LegendRow from './components/LegendRow.vue';
 import prototypes from './prototypes';
@@ -228,7 +235,7 @@ export default {
   name: 'app',
   components: {
     InputValue,
-    InputChoice,
+    InputSelect,
     CodeSettings,
     HelpIcon,
     LegendRow
@@ -322,11 +329,6 @@ export default {
     },
     prototypeOptions() {
       return [{value: 'none', label: 'Layout idea: none'}].concat(prototypes.map(p => ({value: p.id, label: p.title})));
-    },
-    // Whether the picked idea has anything to show under its row
-    hasIdeaControls() {
-      let idea = this.prototype;
-      return !!idea && !!((idea.params || []).length || idea.tryGraphs || (this.stats && this.stats.canFinishPrototype));
     },
     // One value for the watcher, so picking an idea (which also resets its parameters) restarts once
     prototypeConfig() {
@@ -723,9 +725,6 @@ export default {
       prototypeParams: getPrototypeParams(findPrototype(appState.get('prototype')), true),
       prototypeOn: appState.get('ideaOff') !== true,
       aboutOpen: false,
-      // What the picked idea can be set to shows under its row; on a phone behind one button,
-      // so the panel does not cover the drawing
-      ideaOpen: !coarse && window.innerWidth > 500,
       gpuAvailable: typeof navigator !== 'undefined' && !!navigator.gpu,
       gpuMessage: '',
       stats: null
