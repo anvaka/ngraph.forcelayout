@@ -174,6 +174,8 @@ test('the push picks its form by the sizes', function (t) {
     added.refresh();
     t.equal(added.pairs(), 'levels', 'one node is eight times larger: levels');
     t.ok(made.layout.simulator.stages().indexOf('sizePush') >= 0);
+    var described = made.layout.simulator.program().stages.filter(function (stage) { return stage.name === 'sizePush'; })[0];
+    t.equal(described.shape, 'pair', 'to other engines the push is still a pair formula');
     big = false;
     added.refresh();
     t.equal(added.pairs(), 'grid');

@@ -662,3 +662,32 @@ test('a link formula that only sets its coefficient does not read it', function 
   t.ok(stageOf(program, 'setThenRead').reads.some(function (read) { return read.column === 'coefficient'; }), 'a read after it counts');
   t.end();
 });
+
+test('a pair formula can have a faster way of its own on the CPU', function (t) {
+  var plain = makeSimulator({ dimensions: 2 }, 12);
+  plain.addPairFormula('touch', { radius: 5, formula: 'push = 1' });
+
+  var calls = 0;
+  var own = makeSimulator({ dimensions: 2 }, 12);
+  own.addPairFormula('touch', {
+    radius: 5,
+    formula: 'push = 1',
+    run: function (store, simulator) {
+      calls += 1;
+      t.equal(store, own.store, 'it gets the store');
+      t.equal(simulator, own, 'and the simulator');
+    }
+  });
+  own.step();
+  t.equal(calls, 1, 'the CPU runs the function');
+
+  // To every other engine it is the formula: the description is the same
+  t.same(stageOf(own.program(), 'touch'), stageOf(plain.program(), 'touch'), 'described as the formula');
+  t.equal(stageOf(own.program(), 'touch').shape, 'pair');
+  t.same(own.stageValues('touch', own.stepContext(3)), plain.stageValues('touch', plain.stepContext(3)), 'with the formula\'s values');
+
+  t.throws(function () {
+    makeSimulator({ dimensions: 2 }, 4).addPairFormula('bad', { radius: 1, formula: 'push = 1', run: 'fast' });
+  }, /run should be a function/);
+  t.end();
+});

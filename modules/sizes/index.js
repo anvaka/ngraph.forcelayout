@@ -16,11 +16,12 @@
  *
  * The springs and the charges are formulas of the simulator (a link formula in place of the
  * springs, a node formula that sets the charges), so they work in any number of dimensions and
- * on every engine that runs formulas. The push has two forms. While all nodes are about the
- * same size it is a pair formula too. When some nodes are more than twice as large as others,
- * one grid would need cells as large as the largest node, with most of the small nodes in a
- * few cells: the push is then a JavaScript stage that sorts nodes into levels by their size
- * (see createLevels() below). `separate()` is JavaScript and always uses the levels.
+ * on every engine that runs formulas. The push is a pair formula too, and the CPU has two ways
+ * to find its pairs. While all nodes are about the same size it uses the simulator's grid, as
+ * any pair formula. When some nodes are more than twice as large as others, one grid would
+ * need cells as large as the largest node, with most of the small nodes in a few cells: the
+ * CPU then sorts nodes into levels by their size (see createLevels() below), and other engines
+ * still run the formula. `separate()` is JavaScript and always uses the levels.
  *
  * Sizes are in layout units, the units of `springLength`. A box has its sides along the axes.
  *
@@ -53,7 +54,7 @@ export default function addSizes(layout, options = {}) {
   const margin = options.margin === undefined ? 1 : options.margin;
   if (!(margin >= 0)) throw new Error('The margin between nodes should not be negative');
   const stiffness = options.stiffness === undefined ? STIFFNESS : options.stiffness;
-  // How the push finds close pairs: 'grid' (the pair formula) or 'levels' (the JavaScript stage)
+  // How the CPU finds the close pairs of the push: 'grid' (the simulator's) or 'levels' (by size)
   const pairs = options.pairs === undefined ? 'auto' : options.pairs;
   if (pairs !== 'auto' && pairs !== 'grid' && pairs !== 'levels') throw new Error('pairs should be auto, grid or levels');
 
@@ -124,7 +125,7 @@ export default function addSizes(layout, options = {}) {
      */
     spread,
 
-    /** 'grid' or 'levels': how the push finds close pairs now; null when there is no push */
+    /** 'grid' or 'levels': how the CPU finds the close pairs of the push now; null when there is no push */
     pairs: () => pushes,
 
     /** Takes the module out of the layout: its stages, its columns and its listeners */
@@ -189,15 +190,15 @@ export default function addSizes(layout, options = {}) {
     if (pushes === form) return;
     if (pushes) simulator.removeStage('sizePush');
     pushes = form;
-    if (form === 'grid') {
-      simulator.addPairFormula('sizePush', {
-        radius: () => reach,
-        params: { margin, hard: context => stiffness * context.springCoefficient(), tiny: TINY },
-        formula: pushFormula(D)
-      });
-    } else {
-      simulator.addStage('sizePush', pushOverLevels);
-    }
+    // One formula in both forms. With levels the CPU finds the pairs its own way (`run`), and
+    // an engine that runs formulas (WebGPU) still runs the formula over one grid, which is fast
+    // there: the layout stays on that engine whatever the sizes are
+    simulator.addPairFormula('sizePush', {
+      radius: () => reach,
+      params: { margin, hard: context => stiffness * context.springCoefficient(), tiny: TINY },
+      formula: pushFormula(D),
+      run: form === 'levels' ? pushOverLevels : undefined
+    });
   }
 
   // What pushFormula() says, for the pairs that the levels find.

@@ -67,13 +67,14 @@ Options:
   half of the room. A layout of points that gets sizes starts from the right scale then.
 * `springs`, `charge` (true): `false` leaves out the springs between borders (1 above), or the
   larger charges (2).
-* `pairs` (`'auto'`): how the push finds nodes that are close.
-  * `'grid'`: a pair formula over the simulator's grid, with cells as large as the largest
-    node. It runs on every engine that runs formulas.
-  * `'levels'`: a JavaScript stage that sorts nodes into levels by their size, each level with
-    a grid of its own. A small node next to a large one then costs a look into a few cells,
-    not a walk over all small nodes around the large one. Only the CPU runs it. A node is pushed
-    by 48 partners at most, so the cost stays bounded where nodes are on top of each other.
+* `pairs` (`'auto'`): how the CPU finds the nodes that are close, for the push. The push is a
+  pair formula either way, so another engine (WebGPU) runs it whatever this says, and the
+  layout stays on that engine.
+  * `'grid'`: the simulator's grid, with cells as large as the largest node.
+  * `'levels'`: nodes are sorted into levels by their size, each level with a grid of its own.
+    A small node next to a large one then costs a look into a few cells, not a walk over all
+    small nodes around the large one. A node is pushed by 48 partners at most, so the cost
+    stays bounded where nodes are on top of each other.
   * `'auto'`: the grid while no node is more than twice as large as another, the levels
     otherwise.
 
@@ -129,6 +130,10 @@ Measured in 2D on the CPU, with the dual tree (`nbody: 'dualtree'`), on an Apple
 | 10,000 nodes with hubs | names | 2.0 ms | 9.6 ms | 85,523 | 1,000 sweeps, 3.2 s, 4,723 pairs left |
 | Grid, 100,000 nodes | names | 15 ms | 46 ms | 22,064 | 975 sweeps, 24 s |
 | 100,000 nodes with hubs | boxes by degree | 22 ms | 81 ms | 541,968 | 237 sweeps, 8.2 s |
+
+On WebGPU (`modules/gpu`) the whole step runs on the GPU, the push included. WordNet's 74,241
+nouns, as discs that grow with their links, run 600 steps a second there (the demo's cap) and
+settle in 17 s; the CPU does 33 steps a second on the same graph.
 
 The graph with hubs has two links per new node, attached by the number of links (a few nodes
 get hundreds). The layouts of 10,000 nodes were stopped after 1,500 steps and those of 100,000

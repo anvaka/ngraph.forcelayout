@@ -1,6 +1,7 @@
 // plan() verdicts for the sizes module (modules/sizes) without a device: its springs between
-// borders, its charges and its push over one grid are formulas that WebGPU runs; its push over
-// levels of sizes is a JavaScript stage, and the plan says so.
+// borders, its charges and its push are formulas that WebGPU runs, whatever the sizes are. On
+// the CPU the push finds its pairs over levels of sizes when they differ; that is the CPU's
+// way to run the same formula, and no reason to leave the GPU.
 //
 //   node modules/gpu/test/sizes.js
 import test from 'node:test';
@@ -35,11 +36,12 @@ test('sizes that are about the same run on WebGPU', () => {
   assert.ok(plan.runs, plan.reasons.join('; '));
 });
 
-test('sizes that differ a lot do not: the push over levels is JavaScript', () => {
+test('sizes that differ a lot run too: the levels are only how the CPU finds the pairs', () => {
   const { plan, sizes } = planOf(200, 100, i => (i % 50 ? 6 : 60));
   assert.equal(sizes.pairs(), 'levels');
-  assert.equal(plan.runs, false);
-  assert.ok(plan.reasons.some(reason => /sizePush/.test(reason)), plan.reasons.join('; '));
+  assert.ok(plan.runs, plan.reasons.join('; '));
+  const push = plan.stages.find(stage => stage.stage === 'sizePush');
+  assert.ok(push && push.runs, 'the push is a pair formula to the GPU');
 });
 
 test('the push over one grid can be asked for, and runs', () => {
