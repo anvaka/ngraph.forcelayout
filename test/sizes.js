@@ -429,6 +429,10 @@ test('sizes are checked', function (t) {
     t.throws(function () { addSizes(layoutOf(), { size: function () { return 'big'; } }); }, /number, or an array/);
     t.throws(function () { addSizes(layoutOf(), { size: function () { return [5, 5, 5]; } }); }, /2 sides, not 3/);
     t.throws(function () { addSizes(layoutOf(), { size: function () { return [5, -1]; } }); }, /not negative/);
+    // A size without end is refused too: it used to run the layout out of memory
+    t.throws(function () { addSizes(layoutOf(), { size: function () { return Infinity; } }); }, /finite number, or an array/);
+    t.throws(function () { addSizes(layoutOf(), { size: function () { return [5, Infinity]; } }); }, /finite number/);
+    t.throws(function () { addSizes(layoutOf(), { size: function () { return 5; }, margin: Infinity }); }, /margin/);
 
     // The parts can be left out one by one
     var bare = layoutOf();

@@ -92,7 +92,7 @@ It returns:
 
 ## How it works
 
-The springs, the charges and (with `pairs: 'grid'`) the push are formulas of the simulator:
+The springs, the charges and the push are formulas of the simulator:
 
 * `sizeSprings` replaces `springs`. The stock spring is `pull = coefficient * (r - length)`; here
   `r` is shortened by the way from each center to its border along the link. For a disc that is
@@ -117,6 +117,38 @@ sides has room after 5 sweeps, in the same order. Pairs that are left part by th
 half of it each. That leaves a long tail of pairs that overlap by very little (every move makes
 another pair touch), so when no pair has to be more than 3% farther apart, the whole layout grows
 by that, which makes no new overlaps and ends it.
+
+## How small and how large a node can be
+
+The module sets no limit of its own: a size is any finite number that is not negative, and
+anything else throws. What limits sizes is how the layout moves nodes. The numbers below are
+from a grid of 900 nodes and a random tree of 900 nodes on the CPU, with the default settings
+(a spring length of 10), unless they say otherwise.
+
+* **Small.** A size of 0, or no size, is a point that still keeps the margin. Discs of 0.000001
+  lay out as points do.
+* **Large against the spring length.** A node moves at most `timeStep * maxVelocity` units in a
+  step (2 by default), so larger nodes need more steps: the grid settles in 1,701 steps with
+  discs of 4, in 2,801 with discs of 40 and in 13,101 with discs of 400.
+* **A drawing wider than about 100,000 units stops before it is laid out.** The layout counts
+  as settled when its nodes move less than 0.2% of the drawing's width in 100 steps, and a node
+  moves at most 200 units in 100 steps. With discs of 4,000 the grid is 256,000 wide, and the
+  layout fires `'stable'` after 201 steps with the nodes where they started. Nothing warns
+  about it. Sizes in the hundreds are safe on graphs of this size; divide larger ones by a
+  constant and multiply the positions back.
+* **One node much larger than the others.** It works, and it needs more steps: the grid with a
+  corner node of 400 among nodes of 4 settles in 1,601 steps, with one of 4,000 in 3,801 and
+  with one of 40,000 in 28,501, without overlaps. Sizes spread evenly between 1 and 1,000 on
+  the tree settle in 8,301 steps without overlaps.
+  * On the CPU a step costs the same whatever the largest node is (the levels): a tree of 20,000
+    nodes runs 33 to 35 steps a second with a root of 4, of 400 or of 4,000.
+  * On WebGPU the push runs over one grid with cells as large as the largest node, so one large
+    node slows every step. The tree of 20,000 nodes runs 1,202 steps a second with a root of 4,
+    943 with a root of 400 and 116 with a root of 4,000. A tree of 74,000 nodes runs 28 steps a
+    second with a root of 400 and 13 with a root of 4,000, where the CPU does 7 (first 12
+    seconds from random positions, Apple M4 Max).
+* **Boxes far from square.** Boxes of 1,000 by 1 on the tree settle in 25,101 steps without
+  overlaps.
 
 ## What it costs
 

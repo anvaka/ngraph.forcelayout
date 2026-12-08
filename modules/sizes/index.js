@@ -52,7 +52,7 @@ export default function addSizes(layout, options = {}) {
   const sizeOf = options.size;
   if (typeof sizeOf !== 'function') throw new Error('Sizes need a size(node) function');
   const margin = options.margin === undefined ? 1 : options.margin;
-  if (!(margin >= 0)) throw new Error('The margin between nodes should not be negative');
+  if (!(margin >= 0 && margin < Infinity)) throw new Error('The margin between nodes should be a finite number that is not negative');
   const stiffness = options.stiffness === undefined ? STIFFNESS : options.stiffness;
   // How the CPU finds the close pairs of the push: 'grid' (the simulator's) or 'levels' (by size)
   const pairs = options.pairs === undefined ? 'auto' : options.pairs;
@@ -156,7 +156,7 @@ export default function addSizes(layout, options = {}) {
       if (Array.isArray(size)) {
         if (size.length !== D) throw new Error(`A box in ${D} dimensions has ${D} sides, not ${size.length}`);
         for (let k = 0; k < D; k++) {
-          if (!(size[k] >= 0)) throw new Error('A side of a node should be a number that is not negative');
+          if (!(size[k] >= 0 && size[k] < Infinity)) throw new Error('A side of a node should be a finite number that is not negative');
           half[row * D + k] = size[k] / 2;
           sum += size[k];
           diagonal += size[k] * size[k] / 4;
@@ -167,7 +167,7 @@ export default function addSizes(layout, options = {}) {
       } else {
         // A number is the diameter of a disc, and nothing is a point
         const diameter = size === undefined || size === null ? 0 : size;
-        if (!(diameter >= 0)) throw new Error('The size of a node should be a number, or an array of its sides');
+        if (!(diameter >= 0 && diameter < Infinity)) throw new Error('The size of a node should be a finite number, or an array of its sides');
         for (let k = 0; k < D; k++) half[row * D + k] = diameter / 2;
         round[row] = 1;
         sum = diameter * D;
