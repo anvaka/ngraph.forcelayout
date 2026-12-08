@@ -183,7 +183,8 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
   // once per attach, as the colors are.
   function showNodeSizes() {
     let nodeSize = prototypeControl && prototypeControl.nodeSize;
-    drawing.setNodeSize(nodeSize ? node => nodeSize(node.id) : null);
+    let nodeShape = prototypeControl && prototypeControl.nodeShape;
+    drawing.setNodeSize(nodeSize ? node => nodeSize(node.id) : null, nodeShape ? node => nodeShape(node.id) : null);
   }
 
   // A prototype may color nodes, e.g. by the groups it found. Its colors are read once per

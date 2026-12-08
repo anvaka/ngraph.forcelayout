@@ -54,6 +54,10 @@ export default {
       // it. Nodes are then drawn at exactly these sizes, also where they overlap. Read once per
       // attach.
       nodeSize(nodeId) {},
+      // Optional: what is drawn in that room, by name: 'disc', 'pill', 'box', 'rect', 'ellipse',
+      // 'diamond', 'hexagon' or 'triangle' (the view's nodeShape). Without it a number is a disc
+      // and a pair is a box.
+      nodeShape(nodeId) {},
       // Optional: undo anything that outlives the layout, e.g. remove event listeners
       dispose() {},
     };
