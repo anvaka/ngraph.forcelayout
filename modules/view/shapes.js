@@ -4,8 +4,9 @@
 //
 // A shape is one function: the distance from a point to its border, below 0 inside it. The
 // node shader draws with it (SHAPE_DISTANCE, in GLSL), picking measures with it
-// (shapeDistance(), the same in JS), and a picture writes its outline (shapePoints()). So a ring
-// follows the border of any shape, and the shape that shows is the shape that picks.
+// (shapeDistance(), the same in JS), a link finds where it meets the node with it
+// (borderAlong()), and a picture writes its outline (shapePoints()). So a ring follows the
+// border of any shape, the shape that shows is the shape that picks, and an arrow ends at it.
 //
 // To add a shape: give it a number in KINDS, its distance in both functions, its points for a
 // picture, and the part of its box a name may take (NAME_ROOM).
@@ -86,6 +87,28 @@ export function shapeDistance(kind, x, y, hx, hy, radius = 0) {
   }
   return inside ? -d : d;
 }
+
+/**
+ * How far the border of a node of `kind` is from its middle, towards `dx`, `dy` (a direction of
+ * any length, y up): where a link that comes from there meets the node. Every shape is convex
+ * and holds its middle, so the border is crossed once on the way out, inside the circle around
+ * the node's box: halving the way finds it with nothing but the shape's distance.
+ */
+export function borderAlong(kind, dx, dy, hx, hy, radius = 0) {
+  let length = Math.hypot(dx, dy);
+  if (!(length > 0) || !(hx > 0) || !(hy > 0)) return 0;
+  let ux = dx / length, uy = dy / length;
+  let near = 0, far = Math.hypot(hx, hy);
+  for (let i = 0; i < BORDER_STEPS; ++i) {
+    let middle = 0.5 * (near + far);
+    if (shapeDistance(kind, ux * middle, uy * middle, hx, hy, radius) < 0) near = middle;
+    else far = middle;
+  }
+  return 0.5 * (near + far);
+}
+
+// Halvings in borderAlong(): the border is found to 1/65536 of the node's size
+const BORDER_STEPS = 16;
 
 function toSegment(px, py, ax, ay, bx, by) {
   let ex = bx - ax, ey = by - ay, wx = px - ax, wy = py - ay;
@@ -172,5 +195,22 @@ export const SHAPE_DISTANCE = `
       inside = p.y > -h.y && sideOf(p, a, b) > 0.0;
     }
     return inside ? -d : d;
+  }
+`;
+
+/**
+ * borderAlong() for a shader that has shapeDistance(): `toward` is a unit vector, `shape` the
+ * half sides and the radius of the corners.
+ */
+export const BORDER_ALONG = `
+  float borderAlong(float kind, vec2 toward, vec3 shape) {
+    float near = 0.0, far = length(shape.xy);
+    if (min(shape.x, shape.y) <= 0.0) return 0.0;
+    for (int i = 0; i < ${BORDER_STEPS}; i++) {
+      float middle = 0.5 * (near + far);
+      if (shapeDistance(kind, toward * middle, shape) < 0.0) near = middle;
+      else far = middle;
+    }
+    return 0.5 * (near + far);
   }
 `;

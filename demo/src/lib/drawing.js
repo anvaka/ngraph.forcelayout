@@ -3,9 +3,19 @@
 import {styleNodes} from 'ngraph.forcelayout.view';
 import look, {hasNames, styleOptions} from './look.js';
 
-/** Options for createView(): the style module (attachDrawing) sets colors and sizes */
+/**
+ * Options for createView(): the style module (attachDrawing) sets colors and sizes. A graph
+ * whose data says its links have a direction gets arrow heads.
+ */
 export function viewOptions(graph, layout) {
-  return {options: {graph, layout}};
+  let options = {graph, layout};
+  if (isDirected(graph)) options.linkArrow = true;
+  return {options};
+}
+
+/** Whether the graph's data says that a link points from its first node to its second */
+export function isDirected(graph) {
+  return !!(graph && graph.meta && graph.meta.directed);
 }
 
 /** Options for the labels module: names only, the look's typography */

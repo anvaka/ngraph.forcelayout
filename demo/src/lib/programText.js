@@ -6,6 +6,7 @@
 // Each part is {packages: [npm names], addons: [modules/ folder names], imports: [lines],
 // lines: [lines], helpers: [lines]}: `helpers` go at the end of the program.
 import {hasNames, styleOptions} from './look.js';
+import {isDirected} from './drawing.js';
 import {labelledGraphs} from './loadLabelledGraph.js';
 import {COMMIT} from './release.js';
 
@@ -189,7 +190,7 @@ export function drawingProgram(graph, state) {
     `const canvas = document.body.appendChild(document.createElement('canvas'));`,
     `canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';`,
     `const scene = createScene(canvas, {wglContextOptions: {antialias: false}});`,
-    `const view = createView(scene, {graph, layout});`,
+    isDirected(graph) ? `const view = createView(scene, {graph, layout, linkArrow: true}); // the links have a direction` : `const view = createView(scene, {graph, layout});`,
     `view.use(styleNodes, ${styleText}); // colour by category, size by links, links by their ink`,
     `view.use(fitLayout); // the whole drawing in view, until you move the camera`
   );
