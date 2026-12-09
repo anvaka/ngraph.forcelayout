@@ -19,6 +19,7 @@ import {Element} from 'w-gl';
 import {getCapabilities, setBufferData, createFloatTexture} from './gl.js';
 import {createNodeProgram, createEdgeProgram} from './programs.js';
 import {TEXTURE_WIDTH, textureRows, packPositions, collectNodes, collectEdges} from './positions.js';
+import {shapeName} from './shapes.js';
 import {createProjector, ORIGIN, Z_NORMAL} from './math.js';
 import {pickNode, nodesInRect, projectAll} from './pick.js';
 import {createFlags, layoutFlags, SELECTED} from './flags.js';
@@ -46,8 +47,13 @@ const DEFAULTS = {
   nodeColor: undefined,
   linkColor: undefined,
   linkWidth: 2,
-  // Size of a node's dot in scene units
+  // Size of a node in scene units: a number is the diameter of a disc, [width, height] a box
   nodeSize: node => (node.data && node.data.size) || 1,
+  // How round a box's corners are: their radius as a share of its shorter side (0 to 0.5)
+  nodeCorner: 0.25,
+  // The outline of a node: a name of shapes.js, or node => name. Nothing: a disc, or a box when
+  // the node's size has a width and a height
+  nodeShape: undefined,
   // Smallest diameter of the smallest node in CSS pixels, at any zoom (0: nodes shrink with the
   // zoom). Bigger nodes keep their order: four times the size is at least twice as wide
   nodeMinSize: 0,
@@ -103,7 +109,15 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  * - `layout`: the ngraph.forcelayout layout of that graph that gives the positions.
  * - `nodeColor`: 0xRRGGBBAA, or `node => color` (0 or nothing means the default color).
  * - `linkColor`: 0xRRGGBBAA, or `link => color`.
- * - `nodeSize`: a number, or `node => size` in scene units (default: `node.data.size` or 1).
+ * - `nodeSize`: a size, or `node => size`, in scene units (default: `node.data.size` or 1). A
+ *   number is the diameter of a dot. `[width, height]` is the box a node takes, drawn, picked
+ *   and ringed by its outline. It is what the sizes module takes (modules/sizes), so one function
+ *   can give the layout and the drawing the same sizes. The names module (nameNodes) writes a
+ *   node's name in its box.
+ * - `nodeShape`: the outline drawn in that room, a name or `node => name`: 'disc', 'pill', 'box',
+ *   'rect', 'ellipse', 'diamond', 'hexagon' or 'triangle' (shapes.js). Without one a number is
+ *   a disc and a pair is a box with round corners (`nodeCorner`: their radius as a share of the
+ *   shorter side, 0.25).
  * - `linkWidth`: width of links in pixels.
  * - `nodeLabel`: `node => text` that stands for a node in tooltips, search and announcements
  *   (default: `data.label`, `data.name`, or the id).
@@ -129,7 +143,7 @@ export default function createView(scene, options = {}) {
   let canvas = scene.getDrawContext().canvas;
 
   let settings = {...DEFAULTS};
-  ['theme', 'nodeColor', 'linkColor', 'linkWidth', 'nodeSize', 'nodeLabel', 'nodeMinSize', 'nodeRoom', 'blend', 'fog'].forEach(name => {
+  ['theme', 'nodeColor', 'linkColor', 'linkWidth', 'nodeSize', 'nodeShape', 'nodeCorner', 'nodeLabel', 'nodeMinSize', 'nodeRoom', 'blend', 'fog'].forEach(name => {
     if (options[name] !== undefined) settings[name] = options[name];
   });
   let theme = themeValues(settings.theme);
@@ -142,7 +156,7 @@ export default function createView(scene, options = {}) {
     selectedColor: new Float32Array(4), selectedSize: new Float32Array(2),
     pointedRing: new Float32Array(4), selectedRing: new Float32Array(4), focusedRing: new Float32Array(4), ringHalo: new Float32Array(4),
     ringSize: new Float32Array(2),
-    litAlpha: 1, litColor: new Float32Array(4), dimAlpha: 1, minSize: 0, fog: new Float32Array([0, 1, 1])
+    litAlpha: 1, litColor: new Float32Array(4), dimAlpha: 1, minSize: 0, corner: 0.25, fog: new Float32Array([0, 1, 1])
   };
 
   let nodeProgram = createNodeProgram(gl, instancing);
@@ -150,7 +164,7 @@ export default function createView(scene, options = {}) {
   // `hasDepth`: the layout has a third axis, so nodes are drawn with depth (see programs.js)
   let positions = {texture: null, width: TEXTURE_WIDTH, rows: 0, data: null, hasDepth: false};
   // `rooms` is set while `roomBuffer` holds a room for every node
-  let nodes = {count: 0, rows: gl.createBuffer(), sizes: gl.createBuffer(), colors: gl.createBuffer(), rooms: null, rowCount: 0};
+  let nodes = {count: 0, rows: gl.createBuffer(), shapes: gl.createBuffer(), kinds: gl.createBuffer(), colors: gl.createBuffer(), rooms: null, rowCount: 0};
   let roomBuffer = gl.createBuffer();
   // Rooms of the nodes (room.js), when they were measured, what that took, and a timer for the
   // measure after the drawing stopped moving
@@ -160,11 +174,14 @@ export default function createView(scene, options = {}) {
   let edges = {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), width: settings.linkWidth};
   // Nodes and links drawn again on top (see flags.js)
   let top = {
-    nodes: {count: 0, rows: gl.createBuffer(), sizes: gl.createBuffer(), colors: gl.createBuffer()},
+    nodes: {count: 0, rows: gl.createBuffer(), shapes: gl.createBuffer(), kinds: gl.createBuffer(), colors: gl.createBuffer()},
     edges: {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), width: settings.linkWidth}
   };
-  // What the last build read: the node of each row, sizes and colors
-  let nodeData = {nodes: [], sizes: new Float32Array(0), colors: new Uint32Array(0), maxSize: 0};
+  // What the last build read: the node of each row, sizes, shapes and colors (see collectNodes)
+  let nodeData = {nodes: [], sizes: new Float32Array(0), shapes: new Float32Array(0), kinds: new Float32Array(0), colors: new Uint32Array(0),
+    maxSize: 0, boxed: 0, cornered: 0, extent: {x: 0, y: 0}};
+  // Counts the builds of the nodes, for modules that draw something per node (names)
+  let nodesBuilt = 0;
 
   // What the next frame has to bring up to date
   let structureDirty = true, nodesDirty = true, edgesDirty = true, positionsDirty = true;
@@ -251,6 +268,24 @@ export default function createView(scene, options = {}) {
     visibleArea,
     toScreen,
     getLayout: () => layout,
+    /** Whether a node has a width and a height (its `nodeSize` is [width, height]), whatever its shape */
+    hasBoxes() {
+      if (layout) build();
+      return nodeData.boxed > 0;
+    },
+    /**
+     * Whether a node's outline has a way up: a node with sides, or a dot that is not a disc. The
+     * fit module does not turn such a drawing.
+     */
+    staysLevel() {
+      if (layout) build();
+      return nodeData.boxed > 0 || nodeData.cornered > 0;
+    },
+    /** The largest half width and half height of any node, in scene units: {x, y} */
+    nodeExtent() {
+      if (layout) build();
+      return {x: nodeData.extent.x, y: nodeData.extent.y};
+    },
     getCamera: () => camera && camera.controls,
     /** The camera's input options now (see camera.js); null when the view takes no input */
     getCameraOptions: () => camera && camera.getOptions(),
@@ -278,14 +313,15 @@ export default function createView(scene, options = {}) {
   }
 
   /**
-   * New drawing settings, any of `nodeSize`, `linkWidth`, `nodeRoom`, `fog`, `blend` (as in the
-   * options): what they change is built again at the next frame
+   * New drawing settings, any of `nodeSize`, `nodeShape`, `nodeCorner`, `linkWidth`, `nodeRoom`,
+   * `fog`, `blend` (as in the options): what they change is built again at the next frame.
+   * `nodeShape: null` takes the shapes back to discs and boxes.
    */
   function setDrawing(drawing) {
-    ['nodeSize', 'linkWidth', 'nodeRoom', 'fog', 'blend'].forEach(name => {
+    ['nodeSize', 'nodeShape', 'nodeCorner', 'linkWidth', 'nodeRoom', 'fog', 'blend'].forEach(name => {
       if (drawing[name] !== undefined) settings[name] = drawing[name];
     });
-    if (drawing.nodeSize !== undefined) nodesDirty = true;
+    if (drawing.nodeSize !== undefined || drawing.nodeShape !== undefined) nodesDirty = true;
     if (drawing.linkWidth !== undefined) edgesDirty = true;
     rooms.stale = true;
     scene.renderFrame();
@@ -436,7 +472,8 @@ export default function createView(scene, options = {}) {
       /**
        * Where `nodes` are drawn now, for a few of them (one read of the camera for all):
        * [{x, y, radius} or null], in CSS pixels; `radius` is the disc's as sized (not as flags
-       * enlarge it). Null behind the camera or for nodes that have no row.
+       * enlarge it). A box has `width` and `height` too, and its radius is half its diagonal.
+       * Null behind the camera or for nodes that have no row.
        */
       discsOf(list) {
         updateProjector();
@@ -447,8 +484,27 @@ export default function createView(scene, options = {}) {
           let pos = layout.getNodePosition(node.id);
           if (!pos || !projector.toScreen(pos.x, pos.y || 0, pos.z || 0, out)) return null;
           let size = row < nodeData.sizes.length ? nodeData.sizes[row] : 1;
-          return {x: out.x, y: out.y, radius: size * 0.5 * projector.pixelsPerUnit(out.w)};
+          let scale = projector.pixelsPerUnit(out.w);
+          let disc = {x: out.x, y: out.y, radius: size * 0.5 * scale};
+          // A node with sides: those in pixels too (its radius is that of the circle around it)
+          let sided = nodeData.shapes[2 * row + 1] > 0;
+          if (sided) {
+            disc.width = nodeData.shapes[2 * row] * scale;
+            disc.height = nodeData.shapes[2 * row + 1] * scale;
+          }
+          disc.shape = shapeName(nodeData.kinds[row], sided);
+          return disc;
         });
+      },
+      /**
+       * The nodes as the view draws them: {nodes, shapes, kinds, colors, boxed, version}. Per
+       * row, `shapes` has a dot's diameter and 0, or a node's width and height (scene units),
+       * `kinds` its outline (KINDS of shapes.js) and `colors` the node's 0xRRGGBBAA. `version` changes whenever they were read again (a frame
+       * hook's `change.nodes` says so too).
+       */
+      nodeShapes() {
+        if (layout) build();
+        return {nodes: nodeData.nodes, shapes: nodeData.shapes, kinds: nodeData.kinds, colors: nodeData.colors, boxed: nodeData.boxed, version: nodesBuilt};
       },
       /** An event for the app's listeners (returned, so the module can check defaultPrevented) */
       emit(name, fields) {
@@ -462,7 +518,8 @@ export default function createView(scene, options = {}) {
       },
       /**
        * `fn(change)` runs inside every frame, before flags and positions go to the GPU, so what
-       * it flags shows in this frame. `change`: {positions, camera, structure} tells what moved.
+       * it flags shows in this frame. `change`: {positions, camera, structure, nodes} tells what
+       * moved (`nodes`: sizes and colors were read again).
        */
       onFrame(fn) {
         frameHooks.add(fn);
@@ -487,7 +544,8 @@ export default function createView(scene, options = {}) {
       /**
        * Draws `layer.draw(frame)` after the nodes, in `layer.order` (default 0). `frame` has gl,
        * instancing, positions (the texture, see positions.js), mvp, drawContext, style and time.
-       * `layer.dispose()` runs when the module goes.
+       * A layer with `top: true` is drawn after the highlighted nodes, which are drawn over the
+       * other layers. `layer.dispose()` runs when the module goes.
        */
       addLayer(layer) {
         if (layer.order === undefined) layer.order = 0;
@@ -578,6 +636,8 @@ export default function createView(scene, options = {}) {
     return {
       pos: store.pos, D: store.D, count: Math.min(store.n, nodes.count),
       sizes: nodeData.sizes, maxSize: nodeData.maxSize, projector,
+      shapes: nodeData.boxed ? nodeData.shapes : null,
+      kinds: nodeData.kinds, corner: settings.nodeCorner,
       // Discs as drawn: at least nodeMinSize pixels wide, at most their room (see pick.js)
       minPixels: settings.nodeMinSize || 0, baseSize: nodeData.minSize || 1,
       rooms: settings.nodeRoom > 0 && nodes.rooms ? rooms.data : null
@@ -704,7 +764,7 @@ export default function createView(scene, options = {}) {
    * Where every node is on the canvas: {nodes, x, y, radius, onScreen, width, height, sizes}. `x`,
    * `y` (CSS pixels) and `radius` (of the disc, pixels) are per row; `onScreen[row]` is 1 when the
    * node is in front of the camera and inside the canvas; `sizes` are the nodes' diameters in
-   * scene units. One pass over the nodes (about 0.6 ms at 100k).
+   * scene units (of a box: its diagonal). One pass over the nodes (about 0.6 ms at 100k).
    */
   function screenPositions() {
     let state = pickState();
@@ -784,15 +844,18 @@ export default function createView(scene, options = {}) {
     edgeProgram.draw(edges, positions, mvp, drawContext, style, 0);
     // Nodes cover the links under them, also in additive light (no spokes inside a disc)
     if (add) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    nodeProgram.draw(nodes, positions, mvp, drawContext, style, 0);
     top.edges.width = edges.width;
-    edgeProgram.draw(top.edges, positions, mvp, drawContext, style, 1);
-    if (layers.length) {
-      let frame = {gl, instancing, positions, mvp, drawContext, style, time: performance.now()};
-      layers.forEach(layer => layer.draw(frame));
-    }
+    // The links of highlighted nodes go over the other nodes, so a dot on their way doesn't cut
+    // them. Boxes are read, not passed over: with boxes they stay under every node
+    if (nodeData.boxed) edgeProgram.draw(top.edges, positions, mvp, drawContext, style, 1);
+    nodeProgram.draw(nodes, positions, mvp, drawContext, style, 0);
+    if (!nodeData.boxed) edgeProgram.draw(top.edges, positions, mvp, drawContext, style, 1);
+    let frame = layers.length ? {gl, instancing, positions, mvp, drawContext, style, time: performance.now()} : null;
+    layers.forEach(layer => { if (!layer.top) layer.draw(frame); });
     // Highlighted nodes last, over the labels too: a found or selected node is never under a label
     nodeProgram.draw(top.nodes, positions, mvp, drawContext, style, 1);
+    // ...and what belongs on them (a name in a highlighted box)
+    layers.forEach(layer => { if (layer.top) layer.draw(frame); });
     // A frame hook (or an app listener it called) changed something after it was read, or a
     // layer animates: the scene ignores renderFrame() inside a frame, so ask again once it's over
     if (structureDirty || nodesDirty || edgesDirty || positionsDirty || flagsDirty || cameraMoved || animating) {
@@ -803,9 +866,10 @@ export default function createView(scene, options = {}) {
 
   function prepare() {
     let structureChanged = structureDirty;
+    let builtBefore = nodesBuilt;
     build();
     if (edgesDirty) buildEdges();
-    let change = {positions: positionsDirty, camera: cameraMoved, structure: structureChanged};
+    let change = {positions: positionsDirty, camera: cameraMoved, structure: structureChanged, nodes: nodesBuilt !== builtBefore};
     let moved = cameraMoved;
     // A hook may move the camera (a fit that follows the layout): that move belongs to the next
     // frame, so it is cleared before the hooks run, not after
@@ -847,7 +911,9 @@ export default function createView(scene, options = {}) {
     let color = settings.nodeColor === undefined ? theme.nodeColor : settings.nodeColor;
     let colorOf = typeof color === 'function' ? color : null;
     let defaultColor = colorOf ? theme.nodeColor : color;
-    let built = collectNodes(graph, layout, colorOf, sizeOf, defaultColor);
+    let shape = settings.nodeShape;
+    let shapeOf = typeof shape === 'function' ? shape : shape ? () => shape : null;
+    let built = collectNodes(graph, layout, colorOf, sizeOf, defaultColor, shapeOf);
     let count = built.sizes.length;
 
     if (count > nodes.rowCount) {
@@ -857,12 +923,17 @@ export default function createView(scene, options = {}) {
       setBufferData(gl, nodes.rows, rows);
       nodes.rowCount = count;
     }
-    setBufferData(gl, nodes.sizes, built.sizes);
+    setBufferData(gl, nodes.shapes, built.shapes);
+    setBufferData(gl, nodes.kinds, built.kinds);
     setBufferData(gl, nodes.colors, built.colors);
     nodes.count = count;
+    nodesBuilt += 1;
     nodes.rooms = null;
     let smallest = Infinity;
-    for (let i = 0; i < count; ++i) if (built.sizes[i] > 0 && built.sizes[i] < smallest) smallest = built.sizes[i];
+    // The smallest disc: the one drawn nodeMinSize pixels wide (boxes have their own rule)
+    for (let i = 0; i < count; ++i) {
+      if (built.sizes[i] > 0 && built.sizes[i] < smallest && !(built.shapes[2 * i + 1] > 0)) smallest = built.sizes[i];
+    }
     built.minSize = Number.isFinite(smallest) ? smallest : 1;
     rooms.stale = true;
     nodeData = built;
@@ -986,15 +1057,19 @@ export default function createView(scene, options = {}) {
 
     let topRows = laid.topNodes;
     let rows = new Float32Array(topRows.length);
-    let sizes = new Float32Array(topRows.length);
+    let shapes = new Float32Array(2 * topRows.length);
     let colors = new Uint32Array(topRows.length);
+    let kinds = new Float32Array(topRows.length);
     for (let i = 0; i < topRows.length; ++i) {
       rows[i] = topRows[i];
-      sizes[i] = nodeData.sizes[topRows[i]];
+      kinds[i] = nodeData.kinds[topRows[i]];
+      shapes[2 * i] = nodeData.shapes[2 * topRows[i]];
+      shapes[2 * i + 1] = nodeData.shapes[2 * topRows[i] + 1];
       colors[i] = nodeData.colors[topRows[i]];
     }
     setBufferData(gl, top.nodes.rows, rows);
-    setBufferData(gl, top.nodes.sizes, sizes);
+    setBufferData(gl, top.nodes.shapes, shapes);
+    setBufferData(gl, top.nodes.kinds, kinds);
     setBufferData(gl, top.nodes.colors, colors);
     top.nodes.count = topRows.length;
 
@@ -1036,6 +1111,7 @@ export default function createView(scene, options = {}) {
     style.selectedSize[1] = styles.selectedMinSize * ratio;
     style.minSize = (settings.nodeMinSize || 0) * ratio;
     style.baseSize = nodeData.minSize || 1;
+    style.corner = settings.nodeCorner;
     style.litAlpha = styles.litLinkAlpha;
     toRGBA(styles.litLinkColor || 0, style.litColor);
     toRGBA(styles.pointedRing || 0, style.pointedRing);
@@ -1052,8 +1128,8 @@ export default function createView(scene, options = {}) {
     nodeProgram.dispose();
     edgeProgram.dispose();
     clearTimeout(rooms.timer);
-    [nodes.rows, nodes.sizes, nodes.colors, roomBuffer, edges.ends, edges.colors,
-      top.nodes.rows, top.nodes.sizes, top.nodes.colors, top.edges.ends, top.edges.colors
+    [nodes.rows, nodes.shapes, nodes.kinds, nodes.colors, roomBuffer, edges.ends, edges.colors,
+      top.nodes.rows, top.nodes.shapes, top.nodes.kinds, top.nodes.colors, top.edges.ends, top.edges.colors
     ].forEach(buffer => gl.deleteBuffer(buffer));
     if (positions.texture) gl.deleteTexture(positions.texture);
     positions.texture = null;
@@ -1112,7 +1188,8 @@ function createEmitter() {
   };
 }
 
-export {packPositions, collectNodes, collectEdges, textureRows, TEXTURE_WIDTH} from './positions.js';
+export {packPositions, collectNodes, collectEdges, isBox, textureRows, TEXTURE_WIDTH} from './positions.js';
+export {SHAPES, KINDS, kindOf, shapeDistance} from './shapes.js';
 export {FLAGS};
 export {HOVERED, SELECTED, DRAGGED, FOCUSED, NEIGHBOR, CUSTOM_1, CUSTOM_2} from './flags.js';
 export {default as hoverNodes} from './modules/hover.js';
@@ -1122,6 +1199,8 @@ export {default as inspectNodes, describeNode} from './modules/inspect.js';
 export {default as navigateNodes, nearestInDirection, neighboursOf} from './modules/navigate.js';
 export {default as searchNodes, buildSearchIndex, findNodes} from './modules/search.js';
 export {default as labelNodes} from './modules/labels.js';
+export {default as nameNodes} from './modules/names.js';
+export {nameBox} from './names/text.js';
 export {default as pulseNodes} from './modules/pulse.js';
 export {default as styleNodes, PALETTE, OTHER, colorsOf, sizeByLinks, linkCrowding, readable, parseColor} from './modules/style.js';
 export {default as fitLayout, layoutBounds} from './modules/fit.js';

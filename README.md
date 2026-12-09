@@ -392,6 +392,9 @@ bodies (`pos` is read only; `integrate` and host steps move them).
   `push`. With `symmetric: false` it runs for `(i, j)` and `(j, i)` and pushes only `i`. Bodies on
   the same spot have no direction to push along: such a pair pushes nothing and adds nothing up.
   It replaces a pair rule and is faster: the pass takes about 0.7x the time of the same pair rule.
+  The CPU finds the pairs with one grid of cells `radius` wide; a module that knows a faster way
+  for its pairs gives it as `run(store, simulator)`. The CPU then runs that function and every
+  other engine runs the formula, so the two have to compute the same forces.
 * Link and pair formulas can add into body columns (`crowd_i += ...`, `force_j += ...`); they add
   onto what the column holds. A column listed in the stage's `startAtZero` (never `pos`,
   `velocity` or `force`) starts each pass at 0 instead, so later formulas read what this pass

@@ -27,7 +27,7 @@ export default {
   emits: ['update:modelValue'],
   props: {
     label: String,
-    modelValue: String,
+    modelValue: [String, Number],
     disabled: Boolean,
     // short line shown under the select, e.g. why it is disabled
     note: String,

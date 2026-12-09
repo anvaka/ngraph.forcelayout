@@ -1,4 +1,5 @@
-// The two programs of the view: nodes as round points, edges as lines of a fixed width on screen.
+// The two programs of the view: nodes as discs or boxes with round corners, edges as lines of a
+// fixed width on screen.
 // Both read node positions from the positions texture (see positions.js), so the CPU never touches
 // an edge after it is built. The texture's fourth float holds the node's flags (see flags.js):
 // nodes and links read their style from it with the same fetch.
@@ -6,13 +7,19 @@
 // Edges smooth their own sides: the quad is half a pixel wider on each side than the line, and
 // the fragment shader scales alpha by how much of the pixel the line covers. Multisampling (the
 // WebGL default) is not needed, and should be off: with it, every blended edge fragment is written
-// to every sample, which made edges the most expensive part of a frame. Nodes smooth their round
-// edge the same way, over one pixel (with OES_standard_derivatives; without it the edge is hard).
+// to every sample, which made edges the most expensive part of a frame. Nodes smooth their
+// border the same way, over one pixel (with OES_standard_derivatives; without it the border is
+// hard).
+//
+// A node's fragment measures its distance to the border of the node's shape (shapes.js has one
+// distance function per shape; a disc is a box with corners as round as half its side). So one
+// shader draws every shape, and a ring follows the border of any of them.
 //
 // Each program draws in two passes. The first (`pass` 0) skips nodes flagged ON_TOP and the links
 // that touch them; the second (`pass` 1) draws only those, from short lists, after everything
 // else, so a highlight is never buried under faint links.
 import {createProgram, createBuffer, bindAttribute, unbindAttribute} from './gl.js';
+import {SHAPE_DISTANCE} from './shapes.js';
 
 // Row `i` of the positions texture: xyz, and the node's flags in w. Layers of modules (labels)
 // read positions the same way.
@@ -73,19 +80,28 @@ const NODE_VERTEX = `
   // a node size/baseSize times as big is at least sqrt of that times minSize wide
   uniform float minSize;
   uniform float baseSize;
+  // How round a box's corners are: their radius as a share of the box's shorter side
+  uniform float corner;
   ${FOG}
   ${POSITION_OF}
   attribute vec2 point; // corner of the quad, per vertex
   attribute float row;  // per node
-  attribute float size;
-  // Widest diameter the node's neighbourhood leaves it, in scene units (0: no cap; see room.js)
+  // A dot: its diameter and 0. A node with sides: its width and height. In scene units
+  attribute vec2 shape;
+  // The outline drawn in that room (KINDS of shapes.js)
+  attribute float kind;
+  // Widest diameter a disc's neighbourhood leaves it, in scene units (0: no cap; see room.js)
   attribute float room;
   attribute vec4 color; // 0xRRGGBBAA as four bytes
 
   varying vec4 vColor;
+  // In scene units: the fragment's place from the node's middle, and the node's half width, half
+  // height and the radius of its corners
   varying vec2 vPoint;
-  // Radii in units of the quad: where the node's disc ends and where its halo ends (the ring runs
-  // from there to the quad's edge); 0.5 for nodes without a ring
+  varying vec3 vShape;
+  varying float vKind;
+  // Scene units from the node's border to where its halo ends and to where its ring ends (both 0
+  // for nodes without a ring)
   varying vec2 vRadii;
   varying vec4 vRing;
   varying vec4 vHalo;
@@ -98,27 +114,30 @@ const NODE_VERTEX = `
     }
     vec4 c = color.abgr;
     vec4 ring = vec4(0.0);
-    float diameter = size;
+    bool box = shape.y > 0.0;
+    vec2 sides = box ? shape : vec2(shape.x);
     float scale = 1.0;
     if (flags > 0.0 || minSize > 0.0) {
       vec4 center = modelViewProjection * vec4(position.xyz, 1.0);
       // pixels per unit of the scene here
       scale = 0.5 * resolution.y * length(vec3(modelViewProjection[0][1], modelViewProjection[1][1], modelViewProjection[2][1])) / max(center.w, 1e-6);
-      // Every node is at least minSize pixels wide, so a node's color shows at any zoom
-      diameter = max(diameter, minSize * sqrt(max(size / baseSize, 1.0)) / scale);
+      // Every node is at least minSize pixels wide, so a node's color shows at any zoom (a disc
+      // wider by the square root of its size; a box at least that on each side)
+      sides = max(sides, vec2(minSize * (box ? 1.0 : sqrt(max(shape.x / baseSize, 1.0))) / scale));
     }
-    // ...but no wider than its room, where nodes crowd (highlighted nodes keep their size)
-    if (room > 0.0 && flags == 0.0) diameter = min(diameter, room);
+    // ...but a disc is no wider than its room, where nodes crowd (highlighted nodes keep their size)
+    if (room > 0.0 && flags == 0.0 && !box) sides = min(sides, vec2(room));
     if (flags > 0.0) {
       float pointed = isPointed(flags);
       float selected = hasFlag(flags, 2.0);
+      // A flagged disc grows. A box doesn't: its size is the one the layout made room for
       if (selected > 0.5) {
         if (selectedColor.a > 0.0) c = selectedColor;
-        diameter = max(diameter * selectedSize.x, selectedSize.y / scale);
+        sides = max(box ? sides : sides * selectedSize.x, vec2(selectedSize.y / scale));
       }
       if (pointed > 0.5) {
         if (pointedColor.a > 0.0) c = pointedColor;
-        diameter = max(diameter * pointedSize.x, pointedSize.y / scale);
+        sides = max(box ? sides : sides * pointedSize.x, vec2(pointedSize.y / scale));
       }
       if (pointed + selected + hasFlag(flags, 16.0) < 0.5) c.a *= dimAlpha;
       // A pointer on the node wins, then focus, then selection
@@ -131,19 +150,23 @@ const NODE_VERTEX = `
     } else {
       c.a *= dimAlpha;
     }
-    float quad = diameter;
-    vRadii = vec2(0.5);
+    vec2 quad = sides;
+    vRadii = vec2(0.0);
     if (ring.a > 0.0) {
       // The quad grows by the halo and the ring, which keep their width in pixels at any zoom
-      quad = diameter + 2.0 * (ringSize.x + ringSize.y) / scale;
-      vRadii = vec2(0.5 * diameter / quad, 0.5 * (diameter + 2.0 * ringSize.x / scale) / quad);
+      vRadii = vec2(ringSize.x, ringSize.x + ringSize.y) / scale;
+      quad = sides + 2.0 * vRadii.y;
     }
     gl_Position = modelViewProjection * vec4(position.xyz + vec3(point * quad, 0.), 1.0);
     if (flags == 0.0) c.a *= fogOf(gl_Position.w);
     vColor = c;
     vRing = ring;
     vHalo = vec4(ringHalo.rgb, ringHalo.a * c.a);
-    vPoint = point;
+    vPoint = point * quad;
+    float least = min(sides.x, sides.y);
+    // Corners: a disc's are half its side, a box's are set by the view, the others have none
+    vShape = vec3(0.5 * sides, (kind < 0.5 ? 0.5 : kind < 1.5 ? clamp(corner, 0.0, 0.5) : 0.0) * least);
+    vKind = kind;
   }`;
 
 const NODE_FRAGMENT = `
@@ -151,29 +174,35 @@ const NODE_FRAGMENT = `
   precision highp float;
   // 0: the whole node; 1: only its solid inside; 2: only its smoothed edge
   uniform float part;
+  // -1 when the view mirrors the scene: a triangle points up on the screen
+  uniform float upright;
   varying vec4 vColor;
   varying vec2 vPoint;
+  varying vec3 vShape;
+  varying float vKind;
   varying vec2 vRadii;
   varying vec4 vRing;
   varying vec4 vHalo;
+  ${SHAPE_DISTANCE}
   void main() {
-    float dist = length(vPoint);
+    // The distance to the border of the node's shape, below 0 inside it
+    float dist = shapeDistance(vKind, vec2(vPoint.x, vPoint.y * upright), vShape);
   #ifdef GL_OES_standard_derivatives
-    // one pixel, in units of the quad
-    float pixel = fwidth(dist);
-    float coverage = clamp((0.5 - dist) / pixel + 0.5, 0.0, 1.0);
+    // one pixel, in scene units
+    float pixel = max(fwidth(dist), 1e-12);
+    float coverage = clamp((vRadii.y - dist) / pixel + 0.5, 0.0, 1.0);
     if (coverage <= 0.0 || (part == 1.0 && coverage < 1.0) || (part == 2.0 && coverage >= 1.0)) {discard;}
     vec4 c = vColor;
     if (vRing.a > 0.0) {
-      // disc, then halo, then ring, each edge smoothed over a pixel
-      c = mix(c, vHalo, clamp((dist - vRadii.x) / pixel + 0.5, 0.0, 1.0));
-      c = mix(c, vRing, clamp((dist - vRadii.y) / pixel + 0.5, 0.0, 1.0));
+      // node, then halo, then ring, each border smoothed over a pixel
+      c = mix(c, vHalo, clamp(dist / pixel + 0.5, 0.0, 1.0));
+      c = mix(c, vRing, clamp((dist - vRadii.x) / pixel + 0.5, 0.0, 1.0));
     }
     gl_FragColor = vec4(c.rgb, c.a * coverage);
   #else
-    if (dist >= 0.5) {discard;}
+    if (dist >= vRadii.y) {discard;}
     vec4 c = vColor;
-    if (vRing.a > 0.0) c = dist < vRadii.x ? vColor : dist < vRadii.y ? vHalo : vRing;
+    if (vRing.a > 0.0) c = dist < 0.0 ? vColor : dist < vRadii.x ? vHalo : vRing;
     gl_FragColor = c;
   #endif
   }`;
@@ -252,8 +281,10 @@ const NODE_QUAD = new Float32Array([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0
 const EDGE_QUAD = new Float32Array([-0.5, 0, -0.5, 1, 0.5, 1, -0.5, 0, 0.5, 1, 0.5, 0]);
 
 /**
- * Draws `nodes.count` nodes: buffers `nodes.rows`, `nodes.sizes`, `nodes.colors`, one entry each.
- * `style` holds the uniforms of flagged nodes (see index.js), `pass` is 0 or 1 (see above).
+ * Draws `nodes.count` nodes: buffers `nodes.rows`, `nodes.shapes` (two floats: a dot's diameter
+ * and 0, or a node's width and height), `nodes.kinds` (the outline, see shapes.js) and
+ * `nodes.colors`, one entry each. `style` holds the
+ * uniforms of flagged nodes (see index.js), `pass` is 0 or 1 (see above).
  *
  * With depth (`positions.hasDepth`, a layout in 3D or more) nodes are drawn in two passes: first
  * their solid insides, which write depth, then their smoothed edges, which are tested against
@@ -262,8 +293,8 @@ const EDGE_QUAD = new Float32Array([-0.5, 0, -0.5, 1, 0.5, 1, -0.5, 0, 0.5, 1, 0
  * them in order.
  */
 export function createNodeProgram(gl, instancing) {
-  let info = createProgram(gl, NODE_VERTEX, NODE_FRAGMENT, ['point', 'row', 'size', 'color', 'room'], POSITION_UNIFORMS.concat([
-    'part', 'pass', 'resolution', 'pointedColor', 'pointedSize', 'selectedColor', 'selectedSize', 'dimAlpha', 'minSize', 'baseSize', 'fog', 'pointedRing', 'selectedRing', 'focusedRing', 'ringHalo', 'ringSize'
+  let info = createProgram(gl, NODE_VERTEX, NODE_FRAGMENT, ['point', 'row', 'shape', 'kind', 'color', 'room'], POSITION_UNIFORMS.concat([
+    'part', 'pass', 'resolution', 'corner', 'upright', 'pointedColor', 'pointedSize', 'selectedColor', 'selectedSize', 'dimAlpha', 'minSize', 'baseSize', 'fog', 'pointedRing', 'selectedRing', 'focusedRing', 'ringHalo', 'ringSize'
   ]));
   let quad = createBuffer(gl, NODE_QUAD);
   let a = info.attributes, u = info.uniforms;
@@ -287,10 +318,19 @@ export function createNodeProgram(gl, instancing) {
       gl.uniform4fv(u.ringHalo, style.ringHalo);
       gl.uniform2fv(u.ringSize, style.ringSize);
       gl.uniform1f(u.baseSize, style.baseSize || 1);
+      gl.uniform1f(u.corner, style.corner === undefined ? 0.25 : style.corner);
+      let m = modelViewProjection;
+      gl.uniform1f(u.upright, m[0] * m[5] - m[4] * m[1] < 0 ? -1 : 1);
       gl.uniform3fv(u.fog, style.fog);
       bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
       bindAttribute(gl, instancing, a.row, nodes.rows, 1, gl.FLOAT, false, 1);
-      bindAttribute(gl, instancing, a.size, nodes.sizes, 1, gl.FLOAT, false, 1);
+      bindAttribute(gl, instancing, a.shape, nodes.shapes, 2, gl.FLOAT, false, 1);
+      // Without kinds a node is a disc, or a box when it has sides
+      if (nodes.kinds) bindAttribute(gl, instancing, a.kind, nodes.kinds, 1, gl.FLOAT, false, 1);
+      else {
+        gl.disableVertexAttribArray(a.kind);
+        gl.vertexAttrib1f(a.kind, 0);
+      }
       bindAttribute(gl, instancing, a.color, nodes.colors, 4, gl.UNSIGNED_BYTE, true, 1);
       // Nodes without a room buffer (those drawn on top) have no cap: one value for all
       if (nodes.rooms) bindAttribute(gl, instancing, a.room, nodes.rooms, 1, gl.FLOAT, false, 1);
@@ -312,8 +352,9 @@ export function createNodeProgram(gl, instancing) {
         instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, nodes.count);
       }
       gl.disable(gl.DEPTH_TEST);
-      [a.point, a.row, a.size, a.color].forEach(location => unbindAttribute(gl, instancing, location));
+      [a.point, a.row, a.shape, a.color].forEach(location => unbindAttribute(gl, instancing, location));
       if (nodes.rooms) unbindAttribute(gl, instancing, a.room);
+      if (nodes.kinds) unbindAttribute(gl, instancing, a.kind);
     },
     dispose() {
       gl.deleteBuffer(quad);

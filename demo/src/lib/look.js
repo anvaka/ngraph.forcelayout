@@ -14,6 +14,7 @@ const LOOK = {
   // The style module's defaults, for code that reads them before it runs
   linkAlpha: [0.05 / 255, 0.5],
   nodeMinSize: 3.5,
+  nodeRoom: 0.7,
   // Labels: the page's text color, a halo of the canvas wide enough to knock lines out under them
   labels: {
     color: 0xe6ebf2ff,

@@ -472,8 +472,10 @@ input[type='checkbox'] { accent-color: var(--accent); margin: 0; }
 
 .prototype { font-size: 13px; }
 .prototype .off-note { margin: 6px 0; color: var(--text-3); }
-.prototype .try { margin: 6px 0; color: var(--text-2); }
-.prototype .try a { margin-left: 6px; }
+.prototype .try { display: flex; flex-wrap: wrap; gap: 2px 10px; margin: 6px 0; color: var(--text-2); }
+.prototype .try a { white-space: nowrap; }
+.prototype .try a.current { color: var(--text); font-weight: 600; }
+.idea-about .idea-source { color: var(--text-3); }
 .prototype .finish {
   display: block;
   margin-top: 8px;

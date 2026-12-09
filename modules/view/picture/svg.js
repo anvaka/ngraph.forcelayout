@@ -1,6 +1,7 @@
 // A picture (see index.js) as SVG text. Links are one path each, grouped by color and opacity, so
-// crossing links add up as they do on the canvas. Nodes are circles, labels are text with a
-// stroke under the fill for their halo (`paint-order`).
+// crossing links add up as they do on the canvas. Nodes are circles, or rectangles with round
+// corners and their names over them; labels are text with a stroke under the fill for their halo
+// (`paint-order`).
 
 /**
  * `options`: `precision` (1: decimals of coordinates), `title` (the document's <title>).
@@ -46,9 +47,32 @@ export function pictureToSVG(picture, options = {}) {
         out.push(`<g fill="${node.color}"${opacity('fill-opacity', node.opacity)}>`);
         open = key;
       }
-      out.push(`<circle cx="${f(node.x)}" cy="${f(node.y)}" r="${f(Math.max(node.radius, 0.05))}"/>`);
+      // Half the sides of the node's room: a dot's is the square around it
+      let hx = node.width !== undefined ? node.width / 2 : node.radius;
+      let hy = node.height !== undefined ? node.height / 2 : node.radius;
+      if (node.points) {
+        out.push(`<polygon points="${node.points.map(f).join(' ')}"/>`);
+      } else if (node.shape === 'ellipse') {
+        out.push(`<ellipse cx="${f(node.x)}" cy="${f(node.y)}" rx="${f(hx)}" ry="${f(hy)}"/>`);
+      } else if (node.width !== undefined || (node.shape && node.shape !== 'disc')) {
+        out.push(`<rect x="${f(node.x - hx)}" y="${f(node.y - hy)}" width="${f(2 * hx)}" height="${f(2 * hy)}" rx="${f(node.corner || 0)}"/>`);
+      } else {
+        out.push(`<circle cx="${f(node.x)}" cy="${f(node.y)}" r="${f(Math.max(node.radius, 0.05))}"/>`);
+      }
     });
     out.push('</g>');
+    out.push('</g>');
+  }
+
+  if (picture.names && picture.names.length) {
+    let first = picture.names[0];
+    out.push(`<g font-family="${escapeAttribute(picture.nameFont || 'sans-serif')}" text-anchor="middle" font-weight="${first.weight}" fill="${first.color}">`);
+    picture.names.forEach(name => {
+      let own = '';
+      if (name.weight !== first.weight) own += ` font-weight="${name.weight}"`;
+      if (name.color !== first.color) own += ` fill="${name.color}"`;
+      out.push(`<text x="${f(name.x)}" y="${f(name.y)}" font-size="${f(name.size)}"${own}>${escapeText(name.text)}</text>`);
+    });
     out.push('</g>');
   }
 

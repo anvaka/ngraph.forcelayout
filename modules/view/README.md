@@ -62,7 +62,14 @@ Options:
 * `theme` (`'dark'`): `'dark'` or `'light'`, for the background the canvas has. The colors nobody
   set follow it: nodes, links and highlights here, label text, and the panels modules put on the
   page (see [Light and dark](#light-and-dark)).
-* `nodeSize`: a number, or `node => size` in scene units. Default: `node.data.size`, or 1.
+* `nodeSize`: a size, or `node => size`, in scene units. Default: `node.data.size`, or 1. A
+  number is the diameter of a dot. `[width, height]` is the box a node takes, see
+  [Boxes](#boxes).
+* `nodeShape`: what is drawn in that room, a name or `node => name`: `'disc'`, `'pill'`,
+  `'box'`, `'rect'`, `'ellipse'`, `'diamond'`, `'hexagon'` or `'triangle'`, see
+  [Shapes](#shapes). Default: a number is a disc, and a pair is a box with round corners.
+* `nodeCorner` (0.25): how round the corners of a `'box'` are, their radius as a share of its
+  shorter side (0: square, 0.5: a pill).
 * `nodeMinSize` (0): the smallest diameter of the smallest node in CSS pixels, at any zoom, so
   nodes (and their colors) stay visible when a big graph is zoomed out. Bigger nodes keep their
   order: a node four times the size of the smallest is at least twice as wide. Picking still uses
@@ -95,7 +102,11 @@ Methods:
   dimensions.
 * `setNodeColor(color)`, `setLinkColor(color)`: new colors (a value or a function).
 * `setNodeMinSize(pixels)`: a new `nodeMinSize`.
-* `setDrawing({nodeSize, linkWidth, nodeRoom, fog, blend})`: new drawing options.
+* `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, nodeRoom, fog, blend})`: new drawing
+  options. `nodeShape: null` takes the shapes back to discs and boxes.
+* `hasBoxes()`: whether a node has a width and a height. `staysLevel()`: whether a node's
+  outline has a way up (a node with sides, or a dot that is not a disc). `nodeExtent()`: the
+  largest half width and half height of any node, `{x, y}` in scene units.
 * `getStyles()`: the current `styles`.
 * `setTheme(name)`, `getTheme()`: the theme, `'dark'` or `'light'` (see
   [Light and dark](#light-and-dark)).
@@ -126,6 +137,103 @@ Only x, y and z are drawn; a layout in more dimensions shows its first three axe
 
 The first `getContext()` call on a canvas fixes its options. If you check for WebGL before
 creating the scene (e.g. with w-gl's `isWebGLEnabled()`), check on a separate canvas.
+
+## Boxes
+
+A node whose `nodeSize` is `[width, height]` is a box: a rectangle with round corners, with its
+sides along the layout's axes and its size in scene units, like a disc's diameter. The sizes
+module ([modules/sizes](../sizes)) takes the same function, so one function tells the layout how
+much room a node needs and the view how large to draw it:
+
+``` js
+import createLayout from 'ngraph.forcelayout';
+import addSizes from 'ngraph.forcelayout.sizes';
+import createView, {nameNodes, nameBox} from 'ngraph.forcelayout.view';
+
+// A box around the node's name, for letters 4 units high
+const size = node => nameBox(node.data.label, 4);
+
+const layout = createLayout(graph);
+addSizes(layout, {size, margin: 1});                 // the layout makes room for the boxes
+const view = createView(scene, {graph, layout, nodeSize: size});
+view.use(nameNodes);                                 // and the view writes the names in them
+```
+
+A graph may mix discs and boxes: the function answers per node. A box need not be drawn as
+a rectangle: [`nodeShape`](#shapes) says what is drawn in its room. What holds for a box:
+
+* **One shader.** A node's fragment measures its distance to the border of its shape, and a
+  disc is a box with corners as round as half its side. Boxes cost what discs cost, and rings,
+  halos and smoothed borders follow the border of any shape.
+* **Picked as a box.** A point inside the box picks it, and the reach is measured from its
+  border (see [Picking](#picking)). In 2D that is exact, in a turned view too. In 3D a box is
+  taken as it would show from straight ahead.
+* **It keeps its size.** A hovered or selected disc grows; a box doesn't, because its size is
+  the one the layout made room for. It gets its ring. `nodeMinSize` makes a box at least that
+  many pixels on each side, and `nodeRoom` leaves boxes alone.
+* **Links run under boxes.** The lit links of a highlighted node go over discs on their way, so
+  a dot doesn't cut them. With boxes in the drawing they stay under every node, since a box is
+  read.
+* **Level.** Boxes lie along the layout's axes, so the [fit](#fit) module doesn't turn a view
+  that has boxes (or dots that are not discs), takes back a turn it made before they came, and leaves room in the frame for
+  half the widest and half the highest box.
+* **In pictures too.** `createPicture()` and `toSVG()` take the same `nodeSize` and draw boxes
+  with their names (see [Pictures without WebGL](#pictures-without-webgl)).
+
+`nameBox(text, letters, {font, weight, pad, line, shape})` gives `[width, height]` of a box
+around a name whose letters are `letters` high: `line` (1.6) letters high, with `pad` (0.6)
+letters of room at each end. It measures with a canvas, and estimates where there is none
+(Node), so a layout computed on a server has boxes of about the right size. With `shape` the
+box is the one that shape needs for the name (see below).
+
+## Shapes
+
+The size of a node and its shape are chosen apart. `nodeSize` says how much room the node
+takes, which is what the layout needs to know. `nodeShape` says what is drawn in that room:
+
+``` js
+const view = createView(scene, {
+  graph, layout,
+  nodeSize: node => node.data.size,            // 3, or [40, 12]
+  nodeShape: node => node.data.kind === 'decision' ? 'diamond' : 'box'
+});
+view.setDrawing({nodeShape: 'ellipse'});       // one name for every node, at any time
+```
+
+| Name | Drawn in a room `[width, height]` | For a size that is one number |
+|---|---|---|
+| `'disc'` (`'circle'`) | an ellipse | a disc (the default) |
+| `'pill'` | a box with ends as round as half its height | a disc |
+| `'box'` | a box with corners round by `nodeCorner` (the default) | a square with round corners |
+| `'rect'` (`'square'`, `'rectangle'`) | a rectangle | a square |
+| `'ellipse'` | an ellipse | a disc |
+| `'diamond'` (`'rhombus'`) | a diamond, its points in the middle of the sides | the same, in a square |
+| `'hexagon'` | a hexagon with a point at its left and right | the same, in a square |
+| `'triangle'` | a triangle that points up | the same, in a square |
+
+A name that is not in the table leaves the default.
+
+* **The size decides how a node behaves, the shape only how it looks.** A size that is one
+  number is a dot: at least `nodeMinSize` pixels wide, no wider than its room where nodes
+  crowd, larger when hovered, and picked as a disc. That holds for a dot of any shape, so a
+  graph can show a category by shape (discs, diamonds, triangles) and lose nothing. A size
+  with a width and a height is a box, as above, whatever is drawn in it.
+* **The layout sees the room.** The sizes module makes room for a disc or for the box, not for
+  the outline in it: a diamond is laid out as its box. For a dot that is not a disc, give the
+  layout `[size, size]` when the corners must not touch a neighbour.
+* **Picked by its outline.** A point in the corner of a diamond's box is not in the diamond.
+  The reach is measured from the outline, and rings follow it.
+* **A name takes a part of the shape.** In an ellipse, a diamond, a hexagon or a triangle the
+  [names module](#names) writes the name where the shape is wide enough (low in a triangle).
+  `nameBox(text, letters, {shape})` gives the larger box such a shape needs, so the letters
+  are as high as in a plain box.
+* **In pictures too.** `createPicture()` and `toSVG()` take the same `nodeShape` and write
+  ellipses and polygons.
+
+A shape is one function, the distance from a point to its border. `shapes.js` has it twice,
+for the shader and for picking, with the shape's corners for a picture and the part of it a
+name may take. A new shape is added there. Shapes are not registered at run time: the shader
+is compiled once, with the shapes it knows.
 
 ## Input
 
@@ -259,7 +367,8 @@ also have `scene` (the point of the scene on the plane z = 0), `button` and `hit
 
 `view.pick(x, y, {pointerType, width, reach, sticky, labels})` returns the node under a canvas
 point, or null, as `{node, row, distance, inside, clear, gap, x, y, radius, label}`: `distance` in
-pixels from the disc's edge (0 inside it), and the disc on the canvas. `clear` says the pick is
+pixels from the disc's edge (0 inside it), and the disc on the canvas (for a [box](#boxes): the
+distance from its border, its middle, and half its shorter side). `clear` says the pick is
 unambiguous: the point is on the disc, or the next nearest node is at least half the reach farther
 (`gap` pixels).
 
@@ -396,6 +505,33 @@ fade, so the eye finds it in a big drawing. By default the node search goes to p
 (`duration`), 300 ms apart, out to 64 px (`radius`). With `prefers-reduced-motion` nothing moves:
 the node's ring (see Flags) shows where it is. `color` is by default the focused node's ring
 color (without one: white on a dark theme, near black on a light one).
+
+### names
+
+`view.use(nameNodes, {text, font, weight, pad, line, dark, light, minPixels, fullPixels})`: the
+name of a node, written in its box. Every node that is a [box](#boxes) gets its name in it
+(in the part of it that its [shape](#shapes) leaves), as high as the box allows and lower when
+the name is too wide, in dark or light ink (`dark`,
+`light`), whichever reads on the node's color (on the highlight's color, when a style gives
+flagged nodes one). Discs get no name here; the labels module names them, and leaves the nodes
+named here alone.
+
+* **Part of the node.** A name is placed in scene units from its node's middle, so it moves and
+  grows with the node and the camera. The shader reads the node's position from the positions
+  texture, as the nodes do, and nothing is computed per frame on the CPU.
+* **Names come with the zoom.** Letters lower than `minPixels` (5) CSS pixels are not drawn, and
+  the boxes alone show; they are at full strength from `fullPixels` (7).
+* **One glyph atlas.** Each glyph is drawn once with the canvas 2D API, as a distance field, and
+  serves every name at every size, sharp. The 269 station names of the London Underground need
+  58 glyphs, and 20,000 numbered nodes need 10; the atlas starts at
+  1024 x 1024 texels and doubles up to 4096 when an alphabet needs more.
+* **No shaping.** A name is drawn glyph by glyph (a letter with its accents, or an emoji, is one
+  glyph), with no kerning. Scripts that join their letters (Arabic, Devanagari) show them apart.
+  `nameBox()` measures names the same way, so its boxes fit.
+
+`text` is `node => string` (default: the view's `labelOf`); `''` leaves a box without a name.
+`font`, `weight`, `pad` and `line` are what `nameBox()` takes. API: `update(options)`,
+`refresh()` (read the names again), `count()`, `has(node)`, `stats()` (`{names, glyphs, ms}`).
 
 ### labels
 
@@ -542,7 +678,8 @@ the camera keeps the whole drawing in view, inside the part of the canvas that n
 (see [What the user sees](#what-the-user-sees)), until the user moves it. The drawing's bulk is
 framed (a few far pieces don't shrink the rest), labels get room at the sides, a 3D layout is
 tilted once, and a settled 2D drawing turns to the screen's long side (not while the visitor
-points at a node: it doesn't turn under a resting pointer, a focus or a selection). A free area smaller than
+points at a node: it doesn't turn under a resting pointer, a focus or a selection; and not
+while nodes are [boxes](#boxes), which stay level). A free area smaller than
 `minRoom` (120 px) each way, such as the strip above a soft keyboard, doesn't move the camera, and
 neither does a free area that grows a little without making the drawing bigger (a line of a
 phone's panel folding away), so the labels stay where they are. While a node is dragged the
@@ -617,7 +754,8 @@ let svg = toSVG(graph, layout, {
 The picture follows the view's rules, so it looks like the view's drawing: colors, node sizes
 and link opacity as the [style module](#style) sets them (light and dark), nodes that give way
 where they crowd, and [labels](#labels) ranked by importance and placed beside their nodes
-without overlap. It has no highlights and no fog, and links add up where they cross, as on the
+without overlap. Nodes that are [boxes](#boxes) are rectangles with their names in them, and the
+frame holds them. It has no highlights and no fog, and links add up where they cross, as on the
 canvas (each is its own path).
 
 `layout` is anything with `getNodePosition(id)`, or a function `node => {x, y, z}`.
@@ -628,7 +766,10 @@ canvas (each is its own path).
 | `fit` | `true` | The whole drawing, scaled to the picture with `padding` (24) pixels around it. `false`: as `project` puts it; what falls outside is left out |
 | `project` | from above | `(x, y, z) => {x, y, scale}` or null: where a point of the layout is in the picture, and how many pixels a unit is there. With a view, its camera: `(x, y, z) => view.toScreen(x, y, z)` |
 | `style` | `{}` | Options of the style module: `colorBy`, `palette`, `linkColors`, `color`, `background`, `unit`, `ink`, `alpha`, `crossLinks`, `minSize`, `room`, `linkWidth` |
-| `nodeColor`, `linkColor`, `nodeSize` | the style's | `0xRRGGBBAA` or a function of the node or link; `nodeSize` is `node => diameter` in layout units |
+| `nodeColor`, `linkColor`, `nodeSize` | the style's | `0xRRGGBBAA` or a function of the node or link; `nodeSize` is `node => diameter` in layout units, or `node => [width, height]` for a [box](#boxes) |
+| `nodeShape` | | The shape of each node, a name or `node => name`, as in the [view](#shapes) |
+| `nodeCorner` | 0.25 | How round a box's corners are, as in the view |
+| `names` | `true` | The names in the boxes, as the [names module](#names) writes them, or its options (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). `false`: boxes without names |
 | `background` | the style's | `false`: a see-through picture (colors still suit the style's background) |
 | `labels` | `false` | `true`, or options of the labels module: `importance`, `max`, `tiers`, `text`, `font`, `padding`, `spacing`, `gap`, `haloWidth`, `maxLength` |
 | `nodeLabel` | label, name or id | `node => text` |
@@ -656,7 +797,9 @@ use the same copy of w-gl (the demo's `vite.config.js` dedupes it).
 
 ## Not done yet
 
-Group (cluster) labels over the node labels, zoom ranges fixed once the layout settles (so
+Names on more than one line and shaped text (Arabic, Devanagari) in boxes, links that end at a
+node's border, shapes of your own at run time, icons and images in nodes, a shape that turns
+with the view, group (cluster) labels over the node labels, zoom ranges fixed once the layout settles (so
 zooming in never removes a label), clicking on label text, picking links, cooperative gestures
 for graphs embedded in a scrolling page, and a 2D canvas drawer for pictures (the fallback where
 WebGL is missing; `createPicture()` already gives it what to draw).

@@ -36,26 +36,35 @@
         <button @click='toggleLayoutRun' class='btn'>{{isRunning ? 'Pause' : 'Run'}}</button>
         <button @click='restart' class='btn restart' title='Start over from initial positions'>Reset</button>
       </div>
-      <div class='buttons idea-bar' v-if='prototype'>
-        <label class='graph-picker' title='Layout idea to try'>
+      <!-- Ideas: experimental changes to the layout (demo/src/prototypes). The picker is always
+           here; what the picked idea can be set to is in Settings, with every other value -->
+      <div class='buttons idea-bar' v-if='prototypes.length'>
+        <label class='graph-picker' title='Layout ideas: experimental changes to the layout, not part of the library'>
+          <span class='visually-hidden'>Layout idea</span>
           <select v-model='prototypeId'>
             <option v-for='option in prototypeOptions' :key='option.value' :value='option.value' v-memo='[option.value, option.label]'>{{option.label}}</option>
           </select>
         </label>
-        <label class='idea-toggle' :class='{inactive: !prototype}'
-          title='Turn the idea off and on: the layout restarts from the same start, so you can compare'>
-          <input type='checkbox' v-model='prototypeOn' :disabled='!prototype'> on
-        </label>
-        <help-icon @show='aboutOpen = !aboutOpen' :class='{open: aboutOpen}'></help-icon>
+        <template v-if='prototype'>
+          <label class='idea-toggle'
+            title='Turn the idea off and on: the layout restarts from the same start, so you can compare'>
+            <input type='checkbox' v-model='prototypeOn'> on
+          </label>
+          <help-icon @show='aboutOpen = !aboutOpen' :class='{open: aboutOpen}'></help-icon>
+        </template>
       </div>
       <div class='about idea-about' v-if='aboutOpen && prototype'>
-        <div v-if='prototype' v-html='prototype.description'></div>
-        <template v-else>
-          Experimental changes to the layout, one per folder in <code>demo/src/prototypes</code>.
-          Picking an idea restarts the layout from the same start as <b>none</b>; the <b>on</b> box
-          turns it off and on again, so you can compare the two. Its parameters are under Settings;
-          changing one carries on from the current drawing, and Reset starts over.
-        </template>
+        <div v-html='prototype.description'></div>
+        <p class='idea-source'>An idea is an experiment, not part of the library:
+          <a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/prototypes'>demo/src/prototypes</a>.
+          Its values are in Settings; changing one carries on from the current drawing, and Reset starts over.</p>
+        <div v-if='prototype.tryGraphs' class='prototype'>
+          <div class='try'>
+            Try on:
+            <a href='#' v-for='name in prototype.tryGraphs' :key='name' :class='{current: name === selectedGraph}'
+              @click.prevent='selectedGraph = name'>{{shortGraphName(name)}}</a>
+          </div>
+        </div>
       </div>
       <div class='stats stats-row'>
         <div v-if='loading' role='status'>Loading {{graphTitle(selectedGraph)}}…</div>
@@ -102,45 +111,33 @@
       <span class='grip' aria-hidden='true'></span>
     </button>
     <div class='content sheet' id='settings' v-if='settingsOpen' ref='sheet' @focusin='onSettingsFocus'>
+      <!-- The picked idea's values: first, so they are not under the code -->
+      <template v-if='prototype && ((prototype.params || []).length || (stats && stats.canFinishPrototype))'>
+        <div class='section'>
+          {{prototype.title}}
+          <small><a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/prototypes'>an idea to try, not part of the library</a></small>
+        </div>
+        <div class='prototype'>
+          <div v-if='!prototypeOn' class='off-note'>The idea is off: turn it on at the top to use these.</div>
+          <template v-for='param in prototype.params || []' :key='param.key'>
+            <input-select v-if='param.options' :label='param.label' :options='param.options' v-model='prototypeParams[param.key]'>
+              {{param.help}}
+            </input-select>
+            <input-value v-else :label='param.label' :step='param.step || "0.1"' v-model='prototypeParams[param.key]'>
+              {{param.help}}
+            </input-value>
+          </template>
+          <a href='#' v-if='stats && stats.canFinishPrototype' class='finish' @click.prevent='finishPrototype'>
+            {{prototype.finishLabel || 'Run final step'}}
+          </a>
+        </div>
+      </template>
       <code-settings :settings='layoutSettings' :steps-per-frame='stepsPerFrame' :auto-now='stats ? stats.stepsPerFrame : 0'
         :frame-budget='device.frameBudget' :placement='placement' :backend='backend' :gpu-available='gpuAvailable !== false'
         :gpu-message='gpuMessage' :install-line='installLine' :install-note='installNote' :library-default-label='libraryDefaultLabel'
         :describe='describeProgram' :program-key='programKey'
         @set='setSetting' @reset='resetSettings' @speedups='useDeviceDefaults'></code-settings>
 
-      <template v-if='prototypes.length && !prototype'>
-        <div class='section'>
-          Layout ideas
-          <small><a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/prototypes'>experiments, not part of the library</a></small>
-        </div>
-        <input-select label='Try an idea' v-model='prototypeId' :options='prototypeOptions'>
-          Experimental changes to the layout, one per folder in <code>demo/src/prototypes</code>.
-          Picking an idea restarts the layout from the same start as <b>none</b>, and puts it at
-          the top of the panel; its <b>on</b> box turns it off and on again, so you can compare the two.
-        </input-select>
-      </template>
-
-      <template v-if='prototype'>
-        <div class='section'>
-          Idea settings
-          <small><a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/prototypes'>ideas to try, not part of the library</a></small>
-        </div>
-        <div class='prototype'>
-          <div v-if='!prototypeOn' class='off-note'>The idea is off: turn it on at the top to use these.</div>
-          <div v-else-if='stats && stats.gpuReasons' class='off-note'>Runs on the CPU: {{stats.gpuReasons}}.</div>
-          <div v-if='prototype.tryGraphs' class='try'>
-            Try on:
-            <a href='#' v-for='name in prototype.tryGraphs' :key='name' @click.prevent='selectedGraph = name'>{{shortGraphName(name)}}</a>
-          </div>
-          <input-value v-for='param in prototype.params || []' :key='param.key'
-            :label='param.label' :step='param.step || "0.1"' v-model='prototypeParams[param.key]'>
-            {{param.help}}
-          </input-value>
-          <a href='#' v-if='stats && stats.canFinishPrototype' class='finish' @click.prevent='finishPrototype'>
-            {{prototype.finishLabel || 'Run final step'}}
-          </a>
-        </div>
-      </template>
       <button type='button' class='settings-done' @click='settingsOpen = false'>Done</button>
     </div>
   </section>
@@ -331,7 +328,7 @@ export default {
       return this.prototypeOn ? this.prototype : null;
     },
     prototypeOptions() {
-      return [{value: 'none', label: 'none'}].concat(prototypes.map(p => ({value: p.id, label: p.title})));
+      return [{value: 'none', label: 'Layout idea: none'}].concat(prototypes.map(p => ({value: p.id, label: p.title})));
     },
     // One value for the watcher, so picking an idea (which also resets its parameters) restarts once
     prototypeConfig() {
