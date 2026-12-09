@@ -6,7 +6,7 @@
 // Each part is {packages: [npm names], addons: [modules/ folder names], imports: [lines],
 // lines: [lines], helpers: [lines]}: `helpers` go at the end of the program.
 import {hasNames, styleOptions} from './look.js';
-import {isDirected} from './drawing.js';
+import {isDirected, viewSettings, VIEW_OPTIONS} from './drawing.js';
 import {labelledGraphs} from './loadLabelledGraph.js';
 import {COMMIT} from './release.js';
 
@@ -162,7 +162,9 @@ export function graphProgram(name, fileName, base) {
 /**
  * How the demo draws `graph`, as code: a full-window canvas, the view (modules/view) with the
  * demo's style module options, labels and the camera fit. `state`: {springLength, fileStyle (the
- * graph's colours come with its file)}.
+ * graph's colours come with its file), view (the view's options as Settings has them, see
+ * drawing.js)}. `viewAt` is the index of the line that creates the view, which Settings shows
+ * with its options as values to change.
  */
 export function drawingProgram(graph, state) {
   let part = {
@@ -190,13 +192,22 @@ export function drawingProgram(graph, state) {
     `const canvas = document.body.appendChild(document.createElement('canvas'));`,
     `canvas.style.cssText = 'position:fixed;inset:0;width:100%;height:100%';`,
     `const scene = createScene(canvas, {wglContextOptions: {antialias: false}});`,
-    isDirected(graph) ? `const view = createView(scene, {graph, layout, linkArrow: true}); // the links have a direction` : `const view = createView(scene, {graph, layout});`,
+    viewLine(graph, state.view || viewSettings(graph)),
     `view.use(styleNodes, ${styleText}); // colour by category, size by links, links by their ink`,
     `view.use(fitLayout); // the whole drawing in view, until you move the camera`
   );
   if (named) lines.push(meta.importance ? `view.use(labelNodes, {importance: '${jsString(meta.importance)}'});` : `view.use(labelNodes);`);
   lines.push(`[hoverNodes, dragNodes, selectNodes, inspectNodes].forEach(module => view.use(module));`);
+  part.viewAt = lines.findIndex(line => line.startsWith('const view = '));
   return part;
+}
+
+// The call that creates the view, with the options that differ from the library's defaults
+function viewLine(graph, settings) {
+  let changed = VIEW_OPTIONS.filter(option => settings[option.key] !== option.value)
+    .map(option => `${option.key}: ${option.choices ? `'${settings[option.key]}'` : settings[option.key]}`);
+  let why = isDirected(graph) && settings.linkArrow !== 'none' ? ' // the links have a direction' : '';
+  return `const view = createView(scene, {${['graph', 'layout', ...changed].join(', ')}});${why}`;
 }
 
 function firstUrl(text) {

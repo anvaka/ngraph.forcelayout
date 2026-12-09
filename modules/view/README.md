@@ -254,7 +254,7 @@ view.setDrawing({linkArrow: link => link.data.mutual ? 'both' : 'to'}); // or by
 | `true`, `'to'` | at `toId`, where the link points |
 | `'from'` | at `fromId` |
 | `'both'` | at both ends |
-| anything else | none |
+| `'none'`, anything else | none |
 
 * **A link with a head runs from border to border.** The link looks for the borders of its two
   nodes along its own line, with the function the nodes are drawn with (see

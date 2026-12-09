@@ -10,7 +10,7 @@ import createView, {hoverNodes, dragNodes, selectNodes, inspectNodes, navigateNo
 import createGraph from 'ngraph.graph';
 import {stepsForFrame} from './deviceDefaults';
 import look, {hasNames} from './look.js';
-import {viewOptions, labelOptions, attachDrawing} from './drawing.js';
+import {viewOptions, viewSettings, labelOptions, attachDrawing} from './drawing.js';
 
 const NODE_COLOR = 0x90f8fcff;
 const layoutProps = ['timeStep', 'springLength', 'springCoefficient', 'dimensions', 'dragCoefficient', 'gravity', 'theta', 'maxVelocity', 'integrator', 'nbody'];
@@ -49,6 +49,8 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
   let frameBudget = sceneSettings.frameBudget || 8;
   let lastFrameSteps = 0;
   let placement = sceneSettings.placement || 'default';
+  // The view's options the visitor chose (drawing.js VIEW_OPTIONS); the rest follow the graph
+  let viewChosen = {...sceneSettings.view};
   let placementChoice = '';
   // An experimental idea from demo/src/prototypes, attached to every new layout
   let prototype = null, prototypeParams = {}, prototypeControl = null;
@@ -70,6 +72,7 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     toggleHelp: () => { let navigate = view && view.getModule('navigate'); return navigate ? navigate.help() : false; },
     setStepsPerFrame,
     setPlacement,
+    setViewSettings,
     setBackend,
     setPrototype,
     setPrototypeParams,
@@ -116,7 +119,7 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     changeLayout(null);
     stats.reset();
 
-    view = createView(scene, viewOptions(graph, layout).options);
+    view = createView(scene, viewOptions(graph, layout, viewChosen).options);
     // Colors, sizes and link alpha from the data, by the same rules for every graph: modules/view's
     // style module with the demo's options (look.js, drawing.js)
     drawing = attachDrawing(view, graph, {springLength: layoutSettings.springLength});
@@ -163,6 +166,12 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     changeLayout(null);
     stats.reset();
     fitView();
+  }
+
+  // The view's options the visitor chose, used at once and for the graphs that come after
+  function setViewSettings(chosen) {
+    viewChosen = {...chosen};
+    if (view) view.setDrawing(viewSettings(graph, viewChosen));
   }
 
   // Back to the whole drawing, following it again

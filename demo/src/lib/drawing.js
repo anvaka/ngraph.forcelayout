@@ -3,14 +3,30 @@
 import {styleNodes} from 'ngraph.forcelayout.view';
 import look, {hasNames, styleOptions} from './look.js';
 
+// The view's options that Settings shows as values to change, as the code names them. `value` is
+// the library's default (a changed value is lit and copied), `choices` the values of a select.
+export const VIEW_OPTIONS = [
+  {key: 'linkArrow', value: 'none', choices: ['none', 'to', 'from', 'both'], help: "Which end of a link has an arrow head: 'to' is where the link points."},
+  {key: 'linkArrowSize', value: 9, help: 'The length of an arrow head in pixels.'},
+];
+
 /**
- * Options for createView(): the style module (attachDrawing) sets colors and sizes. A graph
- * whose data says its links have a direction gets arrow heads.
+ * The value of each of VIEW_OPTIONS for this graph: what the visitor chose (`chosen`), else what
+ * suits the graph. A graph whose data says its links have a direction gets arrow heads.
  */
-export function viewOptions(graph, layout) {
-  let options = {graph, layout};
-  if (isDirected(graph)) options.linkArrow = true;
-  return {options};
+export function viewSettings(graph, chosen) {
+  let settings = {};
+  VIEW_OPTIONS.forEach(option => { settings[option.key] = option.value; });
+  if (isDirected(graph)) settings.linkArrow = 'to';
+  return Object.assign(settings, chosen);
+}
+
+/**
+ * Options for createView(): the graph, the layout and viewSettings(). The style module
+ * (attachDrawing) sets colors and sizes.
+ */
+export function viewOptions(graph, layout, chosen) {
+  return {options: Object.assign({graph, layout}, viewSettings(graph, chosen))};
 }
 
 /** Whether the graph's data says that a link points from its first node to its second */
