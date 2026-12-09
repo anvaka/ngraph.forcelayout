@@ -132,7 +132,7 @@
           </a>
         </div>
       </template>
-      <code-settings :settings='layoutSettings' :steps-per-frame='stepsPerFrame' :auto-now='stats ? stats.stepsPerFrame : 0'
+      <code-settings :settings='layoutSettings' :view-settings='viewSettings' :steps-per-frame='stepsPerFrame' :auto-now='stats ? stats.stepsPerFrame : 0'
         :frame-budget='device.frameBudget' :placement='placement' :backend='backend' :gpu-available='gpuAvailable !== false'
         :gpu-message='gpuMessage' :install-line='installLine' :install-note='installNote' :library-default-label='libraryDefaultLabel'
         :describe='describeProgram' :program-key='programKey'
@@ -160,6 +160,7 @@ import HelpIcon from './components/HelpIcon.vue';
 import LegendRow from './components/LegendRow.vue';
 import prototypes from './prototypes';
 import {libraryChoice, deviceKeys, maxAutoSteps, readSignals, pickDefaults, probeWebGPU} from './lib/deviceDefaults';
+import {VIEW_OPTIONS, viewSettings} from './lib/drawing.js';
 
 const DEFAULTS = {
   graph: 'Mammals (WordNet)',
@@ -204,6 +205,16 @@ const pickedByDevice = Object.fromEntries(deviceKeys.map(key => [key, appState.g
 
 function startValue(key) {
   return pickedByDevice[key] ? deviceChoice[key] : appState.get(key);
+}
+
+// The view's options the address sets (lib/drawing.js VIEW_OPTIONS); the rest follow the graph
+function viewChoices() {
+  let chosen = {};
+  VIEW_OPTIONS.forEach(option => {
+    let value = appState.get(option.key);
+    if (option.choices ? option.choices.includes(value) : Number.isFinite(value)) chosen[option.key] = value;
+  });
+  return chosen;
 }
 
 function startsFolded() {
@@ -318,7 +329,7 @@ export default {
     changedCount() {
       let physics = PHYSICS.filter(key => this.layoutSettings[key] !== DEFAULTS[key]).length;
       let device = deviceKeys.filter(key => !this.picked[key] && this.deviceValue(key) !== this.device[key]).length;
-      return physics + device;
+      return physics + device + Object.keys(this.viewChosen).length;
     },
     prototype() {
       return findPrototype(this.prototypeId);
@@ -396,11 +407,32 @@ export default {
 
     graphTitle,
 
-    // A value from the code: a layout option, or the demo's own (placement, backend, steps)
+    // A value from the code: a layout option, a view option, or the demo's own (placement,
+    // backend, steps)
     setSetting(key, value) {
       if (key in this.layoutSettings) this.layoutSettings[key] = value;
+      else if (key in this.viewSettings) this.setViewSetting(key, value);
       else if (key === 'backend' && value === 'webgpu') this.pickGpu();
       else this[key] = value;
+    },
+
+    // A view option the visitor changed is drawn at once. The address keeps it while it differs
+    // from what this graph starts with.
+    setViewSetting(key, value) {
+      let graph = this.scene.getDrawingState().graph;
+      if (value === viewSettings(graph)[key]) {
+        delete this.viewChosen[key];
+        appState.unset(key);
+      } else {
+        this.viewChosen[key] = value;
+        appState.set(key, value);
+      }
+      this.showViewSettings(graph);
+    },
+
+    showViewSettings(graph) {
+      this.viewSettings = viewSettings(graph, this.viewChosen);
+      this.scene.setViewSettings(this.viewChosen);
     },
 
     setDimensions(dimensions) {
@@ -501,6 +533,9 @@ export default {
     // Every setting back to what the page starts with: the physics, and what the device picks
     resetSettings() {
       PHYSICS.forEach(key => { this.layoutSettings[key] = DEFAULTS[key]; });
+      VIEW_OPTIONS.forEach(option => appState.unset(option.key));
+      this.viewChosen = {};
+      this.showViewSettings(this.scene.getDrawingState().graph);
       this.useDeviceDefaults();
     },
 
@@ -577,6 +612,8 @@ export default {
       this.info = graphInfo(this.selectedGraph, graph, this.fileName);
       // the scene drew the graph first (it heard 'load-graph' before the app), so its colours are known
       this.legendData = this.scene.getLegend ? this.scene.getLegend() : null;
+      // what the visitor did not choose follows the graph (arrow heads when its links have a direction)
+      this.viewSettings = viewSettings(graph, this.viewChosen);
       this.aboutTextOpen = false;
     }
   },
@@ -711,6 +748,9 @@ export default {
         nbody: startValue('nbody'),
       },
       placement: startValue('placement'),
+      // The view's options: what the visitor chose, and the value of each for the graph on screen
+      viewChosen: viewChoices(),
+      viewSettings: viewSettings(null, viewChoices()),
       // WebGPU is turned on after the first graph is loaded (see mounted)
       backend: 'cpu',
       stepsPerFrame: startValue('stepsPerFrame'),
@@ -735,6 +775,7 @@ export default {
     this.lastLayoutSettings = {...this.layoutSettings};
     this.scene = createGraphScene(canvas, {...this.layoutSettings}, {
       placement: this.placement,
+      view: this.viewChosen,
       stepsPerFrame: this.stepsPerFrame,
       frameBudget: this.device.frameBudget
     });

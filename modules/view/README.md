@@ -85,6 +85,9 @@ Options:
   (on a dark background; nodes still cover the links under them). Highlights and layers blend
   normally.
 * `linkWidth` (2): width of links in pixels.
+* `linkArrow`: which end of a link has an arrow head: `true` or `'to'`, `'from'`, `'both'`, or a
+  function of the link that gives one of them. `linkArrowSize`: the length of a head in CSS
+  pixels. See [Arrows](#arrows).
 * `nodeLabel`: `node => text` that stands for a node in tooltips, search and announcements.
   Default: `data.label`, else `data.name`, else the id.
 * `styles`: how flagged nodes and links look (see [Flags](#flags)).
@@ -102,8 +105,9 @@ Methods:
   dimensions.
 * `setNodeColor(color)`, `setLinkColor(color)`: new colors (a value or a function).
 * `setNodeMinSize(pixels)`: a new `nodeMinSize`.
-* `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, nodeRoom, fog, blend})`: new drawing
-  options. `nodeShape: null` takes the shapes back to discs and boxes.
+* `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, linkArrow, linkArrowSize, nodeRoom,
+  fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back to discs and
+  boxes, and `linkArrow: null` takes the heads off the links.
 * `hasBoxes()`: whether a node has a width and a height. `staysLevel()`: whether a node's
   outline has a way up (a node with sides, or a dot that is not a disc). `nodeExtent()`: the
   largest half width and half height of any node, `{x, y}` in scene units.
@@ -234,6 +238,48 @@ A shape is one function, the distance from a point to its border. `shapes.js` ha
 for the shader and for picking, with the shape's corners for a picture and the part of it a
 name may take. A new shape is added there. Shapes are not registered at run time: the shader
 is compiled once, with the shapes it knows.
+
+## Arrows
+
+A link of the graph goes from `fromId` to `toId`. `linkArrow` says which of its ends gets an
+arrow head:
+
+``` js
+const view = createView(scene, {graph, layout, linkArrow: true});      // every link points at its toId
+view.setDrawing({linkArrow: link => link.data.mutual ? 'both' : 'to'}); // or by the link
+```
+
+| Value | Head |
+|---|---|
+| `true`, `'to'` | at `toId`, where the link points |
+| `'from'` | at `fromId` |
+| `'both'` | at both ends |
+| `'none'`, anything else | none |
+
+* **A link with a head runs from border to border.** The link looks for the borders of its two
+  nodes along its own line, with the function the nodes are drawn with (see
+  [Shapes](#shapes)), so a head touches a disc, a box, a diamond or a triangle alike, at the
+  size the node has on the screen: the least size in pixels, the room where nodes crowd and
+  the growth of a hovered dot are counted. The line stops where its head begins, so a
+  see-through link is not darker under its head.
+* **A head has its size in pixels,** as a link has its width: `linkArrowSize` CSS pixels long
+  (9, or 4 link widths when that is more) and three quarters as wide, at any zoom.
+* **Short links lose their heads.** A head is never longer than half of what shows of its link
+  between the two nodes, and a head that would be no wider than the line is left out. A large
+  graph seen from far away is drawn as lines, and the heads come as you zoom in.
+* **It takes the link's color** and is lit and dimmed with it.
+* **In pictures too.** `createPicture()` and `toSVG()` take `linkArrow` and `linkArrowSize`:
+  a link has its `heads` as triangles, and its line from border to head.
+* **Without `linkArrow` nothing changes:** links are drawn by the plain program, as before. With
+  it the view keeps one more texture, with a row per node (its size, shape and room), and draws
+  the links in up to three calls instead of one. On WordNet's nouns (74,241 nodes, 75,628
+  links) with a head on every link, Chrome still draws 60 frames a second on an Apple M4 Max
+  (a 2800 by 1800 canvas).
+
+What is not there: a link without a head still runs from middle to middle, under its nodes;
+links are straight; there is one head shape;
+and in 3D a link that runs into the depth is cut by the node's size across the screen, which is
+only right for a round node.
 
 ## Input
 
@@ -769,6 +815,7 @@ canvas (each is its own path).
 | `nodeColor`, `linkColor`, `nodeSize` | the style's | `0xRRGGBBAA` or a function of the node or link; `nodeSize` is `node => diameter` in layout units, or `node => [width, height]` for a [box](#boxes) |
 | `nodeShape` | | The shape of each node, a name or `node => name`, as in the [view](#shapes) |
 | `nodeCorner` | 0.25 | How round a box's corners are, as in the view |
+| `linkArrow`, `linkArrowSize` | none, 9 | Which end of a link has an [arrow head](#arrows), and a head's length in pixels, as in the view |
 | `names` | `true` | The names in the boxes, as the [names module](#names) writes them, or its options (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). `false`: boxes without names |
 | `background` | the style's | `false`: a see-through picture (colors still suit the style's background) |
 | `labels` | `false` | `true`, or options of the labels module: `importance`, `max`, `tiers`, `text`, `font`, `padding`, `spacing`, `gap`, `haloWidth`, `maxLength` |
@@ -780,7 +827,7 @@ Without a page, colors are `#rrggbb` or `#rgb` (names such as `'white'` need a b
 
 `createPicture(graph, layout, options)` returns what `toSVG` draws, in pixels, for another
 drawer (a 2D canvas, a PDF): `{width, height, background, theme, linkWidth, font, links: [{x1,
-y1, x2, y2, color, opacity, link}], nodes: [{x, y, radius, color, opacity, node}], labels: [{x,
+y1, x2, y2, color, opacity, link, heads}], nodes: [{x, y, radius, color, opacity, node}], labels: [{x,
 y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}`.
 `pictureToSVG(picture, {precision, title})` writes it (`precision`: decimals of coordinates, 1).
 
@@ -797,8 +844,8 @@ use the same copy of w-gl (the demo's `vite.config.js` dedupes it).
 
 ## Not done yet
 
-Names on more than one line and shaped text (Arabic, Devanagari) in boxes, links that end at a
-node's border, shapes of your own at run time, icons and images in nodes, a shape that turns
+Names on more than one line and shaped text (Arabic, Devanagari) in boxes, links without a head
+that end at a node's border, curved links, shapes of your own at run time, icons and images in nodes, a shape that turns
 with the view, group (cluster) labels over the node labels, zoom ranges fixed once the layout settles (so
 zooming in never removes a label), clicking on label text, picking links, cooperative gestures
 for graphs embedded in a scrolling page, and a 2D canvas drawer for pictures (the fallback where

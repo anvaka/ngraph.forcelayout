@@ -12,7 +12,7 @@
 // `createPicture(graph, layout, options)` returns what to draw, in pixels:
 //
 //   {width, height, background, theme, linkWidth, font,
-//    links:  [{x1, y1, x2, y2, color, opacity, link}],
+//    links:  [{x1, y1, x2, y2, color, opacity, link, heads}],
 //    nodes:  [{x, y, radius, color, opacity, node}],
 //    names:  [{x, y, text, size, weight, color, node}],
 //    labels: [{x, y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}
@@ -21,7 +21,9 @@
 // `shape` and `corner` (the radius of its corners) instead of `radius`, and its name in `names`:
 // centered at x, on the baseline y. A node that is not a disc, a pill, a box or an ellipse has
 // `points` too, the corners of its outline: [x, y, x, y, ...]. A label's x, y is where its text starts ('start'), ends ('end') or is
-// centered ('middle'), on the text's baseline; `box` is the room it takes. `pictureToSVG(picture)`
+// centered ('middle'), on the text's baseline; `box` is the room it takes. A link with arrow
+// heads (`linkArrow`) runs from the border of one node to the border of the other, its line
+// stops where a head begins, and `heads` has a triangle for each: [tip x, tip y, x, y, x, y]. `pictureToSVG(picture)`
 // writes it as SVG, and `toSVG(graph, layout, options)` does both.
 //
 // `layout`: anything with `getNodePosition(id)` ({x, y, z}), or `node => position`.
@@ -39,7 +41,8 @@
 //   (`node => diameter` in layout units, or `node => [width, height]` for a box): instead of
 //   the style's. `nodeShape` (a name or `node => name`: 'disc', 'pill', 'box', 'rect',
 //   'ellipse', 'diamond', 'hexagon', 'triangle') and `nodeCorner` (0.25, how round a box's
-//   corners are), as in the view.
+//   corners are), as in the view. `linkArrow` (true, 'to', 'from', 'both', or `link => one of
+//   those`) and `linkArrowSize` (a head's length in pixels), as in the view too.
 // - `names` (true): the names in the boxes, as the names module writes them; or its options
 //   (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). false: boxes without names.
 // - `background`: false leaves the picture see-through (the colors still suit the style's
@@ -58,6 +61,7 @@ import {computeRooms} from '../room.js';
 import {isBox} from '../positions.js';
 import {measureFor, fitText, roomFor, FONT, WEIGHT} from '../names/text.js';
 import {KINDS, kindOf, shapeName, cornerRadius, shapePoints} from '../shapes.js';
+import {arrowOf, headSize, cutLink} from '../arrows.js';
 import {THEMES, themeOf} from '../theme.js';
 import {pictureToSVG} from './svg.js';
 import {estimateWidth} from './measure.js';
@@ -76,6 +80,8 @@ const DEFAULTS = {
   nodeSize: undefined,
   nodeCorner: 0.25,
   nodeShape: undefined,
+  linkArrow: undefined,
+  linkArrowSize: undefined,
   names: true,
   background: undefined,
   labels: false,
@@ -305,6 +311,8 @@ export function createPicture(graph, layout, options = {}) {
       colorOf = colors.linkColor(alpha);
     }
     let colorFn = typeof colorOf === 'function' ? colorOf : () => colorOf;
+    let arrow = arrowOf(settings.linkArrow);
+    let head = headSize(settings.linkArrowSize, style.linkWidth);
     for (let i = 0; i < links.length; ++i) {
       let a = from[i], b = to[i];
       if (a === b) continue;
@@ -312,8 +320,27 @@ export function createPicture(graph, layout, options = {}) {
       if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > width || Math.max(y1, y2) < 0 || Math.min(y1, y2) > height) continue;
       let color = colorFn(links[i]) >>> 0;
       if (!(color & 0xff)) continue;
-      picture.links.push({x1, y1, x2, y2, color: hexOf(color), opacity: (color & 0xff) / 255, link: links[i]});
+      let item = {x1, y1, x2, y2, color: hexOf(color), opacity: (color & 0xff) / 255, link: links[i]};
+      let code = arrow ? arrow(links[i]) : 0;
+      if (code) {
+        // From border to border, and nothing when the two nodes leave no room between them
+        let cut = cutLink(outlineOf(a), outlineOf(b), code, head, style.linkWidth);
+        if (!cut) continue;
+        Object.assign(item, cut);
+      }
+      picture.links.push(item);
     }
+  }
+
+  // A node as a link that points at it sees it: its middle, its shape and half its sides
+  function outlineOf(i) {
+    let sided = !!boxes && boxes[2 * i + 1] > 0;
+    let shape = settings.nodeShape;
+    let name = typeof shape === 'function' ? shape(nodes[i]) : shape || undefined;
+    return {
+      x: px[i], y: py[i], kind: kindOf(name, sided), corner: settings.nodeCorner,
+      hx: sided ? halfWidth[i] : radius[i], hy: sided ? halfHeight[i] : radius[i]
+    };
   }
 
   function addNodes() {

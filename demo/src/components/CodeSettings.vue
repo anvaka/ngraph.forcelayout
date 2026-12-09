@@ -18,24 +18,8 @@
       <div class='line blank'></div>
     </div>
     <div class='line'><span class='kw'>const</span> layout = createLayout(graph, {</div>
-    <template v-for='option in options' :key='option.key'>
-      <div class='line indent' :class='{changed: isChanged(option), unused: !!unusedReason(option)}'>
-        <label :for='"code-" + option.key'>{{option.key}}</label>:
-        <span class='hit'><select v-if='option.choices' :id='"code-" + option.key' class='value' :value='settings[option.key]'
-          :aria-describedby='"code-help-" + option.key'
-          @change='set(option.key, $event.target.value)' @focus='focused = option.key' @blur='blur(option.key)'>
-          <option v-for='choice in option.choices' :key='choice' :value='choice'>'{{choice}}'</option>
-        </select><input v-else :id='"code-" + option.key' class='value' type='text'
-          :inputmode='option.signed ? "text" : "decimal"' autocomplete='off' spellcheck='false' enterkeyhint='done'
-          :aria-describedby='"code-help-" + option.key'
-          :value='settings[option.key]' :style='widthOf(settings[option.key])'
-          @input='setNumber(option, $event)' @change='revert(option, $event)'
-          @focus='focus(option.key, $event)' @blur='blur(option.key)'></span>,<span
-          v-if='unusedReason(option)' class='comment'> // {{unusedReason(option)}}</span>
-      </div>
-      <!-- Always in the page, so screen readers find it through aria-describedby; shown on focus -->
-      <div :id='"code-help-" + option.key' class='line indent comment help' :hidden='focused !== option.key'>// {{helpOf(option)}}</div>
-    </template>
+    <code-option v-for='option in options' :key='option.key' :option='option' :value='settings[option.key]'
+      :unused='unusedReason(option)' :help='helpOf(option)' @set='set'></code-option>
     <div class='line'>});</div>
     <label class='line toggle' :class='{off: placement !== "pivot"}'>
       <input type='checkbox' :checked='placement === "pivot"' @change='$emit("set", "placement", $event.target.checked ? "pivot" : "default")'>
@@ -49,11 +33,20 @@
       <span v-else class='comment'>// const gpu = await runOnGpu(layout, ...); WebGPU (add-on){{gpuAvailable ? '' : ': not in this browser'}}</span>
     </label>
     <div class='line blank'></div>
-    <!-- How the demo draws it, folded: the same colours, sizes, labels and camera -->
-    <button type='button' class='line comment fold' :aria-expanded='drawingOpen ? "true" : "false"' aria-controls='code-drawing'
+    <!-- How the demo draws it: the same colours, sizes, labels and camera. The lines around the
+         view fold; the view's own options are values to change, as the layout's are. -->
+    <button type='button' class='line comment fold' :aria-expanded='drawingOpen ? "true" : "false"' aria-controls='code-drawing code-drawing-rest'
       @click='drawingOpen = !drawingOpen'>// {{drawingOpen ? '▾' : '▸'}} draw it as the demo does: colours, sizes, labels</button>
     <div id='code-drawing' class='preamble' :class='{open: drawingOpen}'>
-      <div class='line' v-for='(line, i) in parts.drawing' :key='"d" + i' :class='{comment: line.startsWith("//")}'>{{line}}</div>
+      <div class='line' v-for='(line, i) in parts.drawing.slice(0, parts.viewAt)' :key='"d" + i' :class='{comment: line.startsWith("//")}'>{{line}}</div>
+    </div>
+    <div class='line'><span class='kw'>const</span> view = createView(scene, {</div>
+    <div class='line indent'>graph, layout,</div>
+    <code-option v-for='option in viewOptions' :key='option.key' :option='option' :value='viewSettings[option.key]'
+      :unused='unusedReason(option)' :help='helpOf(option)' @set='set'></code-option>
+    <div class='line'>});</div>
+    <div id='code-drawing-rest' class='preamble' :class='{open: drawingOpen}'>
+      <div class='line' v-for='(line, i) in parts.drawing.slice(parts.viewAt + 1)' :key='"r" + i' :class='{comment: line.startsWith("//")}'>{{line}}</div>
     </div>
     <div class='line blank'></div>
     <div class='line'><span class='kw'>let</span> settled = <span class='kw'>false</span>; <span class='comment'>// it stops when the layout settles, and wakes when you drag a node</span></div>
@@ -81,7 +74,9 @@
 </template>
 
 <script>
+import CodeOption from './CodeOption.vue';
 import {graphProgram, drawingProgram, installLines} from '../lib/programText.js';
+import {VIEW_OPTIONS} from '../lib/drawing.js';
 import {RELEASED, COMMIT} from '../lib/release.js';
 
 // The library's defaults on main (lib/createPhysicsSimulator.js): changed values are lit, and
@@ -101,9 +96,12 @@ const OPTIONS = [
 const REPO = 'https://github.com/anvaka/ngraph.forcelayout';
 
 export default {
+  components: {CodeOption},
   emits: ['set', 'speedups', 'reset'],
   props: {
+    // the layout's options, and the view's (lib/drawing.js VIEW_OPTIONS)
     settings: Object,
+    viewSettings: Object,
     stepsPerFrame: Number,
     // steps the last frame ran, for "auto"
     autoNow: Number,
@@ -122,7 +120,7 @@ export default {
     programKey: String
   },
   data() {
-    return {options: OPTIONS, focused: '', copied: false, copyFailed: false, repo: REPO, preambleOpen: false, drawingOpen: false};
+    return {options: OPTIONS, viewOptions: VIEW_OPTIONS, focused: '', copied: false, copyFailed: false, repo: REPO, preambleOpen: false, drawingOpen: false};
   },
   computed: {
     // The program's parts around the options: {head, drawing, helpers} (lines)
@@ -151,25 +149,13 @@ export default {
       return this.settings[option.key] !== option.value;
     },
     unusedReason(option) {
+      if (option.key === 'linkArrowSize' && this.viewSettings.linkArrow === 'none') return 'not used without linkArrow';
       if (this.backend === 'webgpu' && (option.key === 'theta' || option.key === 'nbody')) return 'not used on WebGPU';
       if (this.settings.integrator === 'fire' && option.key === 'dragCoefficient') return 'not used by fire';
       return '';
     },
     set(key, value) {
       this.$emit('set', key, value);
-    },
-    setNumber(option, e) {
-      let text = e.target.value.trim().replace(',', '.');
-      Object.assign(e.target.style, this.widthOf(e.target.value));
-      let value = Number(text);
-      if (text === '' || text === '-' || !Number.isFinite(value)) return;
-      if (option.integer) value = Math.round(value);
-      this.$emit('set', option.key, value);
-    },
-    // What doesn't parse goes back to the value in use when the field is left
-    revert(option, e) {
-      e.target.value = this.settings[option.key];
-      Object.assign(e.target.style, this.widthOf(e.target.value));
     },
     setSteps(e) {
       let text = e.target.value.trim().toLowerCase();
@@ -201,7 +187,7 @@ export default {
       let gpu = this.backend === 'webgpu', pivot = this.placement === 'pivot';
       let d = this.describe ? this.describe() : {};
       let graphPart = graphProgram(d.name || '', d.fileName || '', d.base || '');
-      let drawing = drawingProgram(d.graph, {springLength: this.settings.springLength, fileStyle: !!graphPart.fileStyle});
+      let drawing = drawingProgram(d.graph, {springLength: this.settings.springLength, fileStyle: !!graphPart.fileStyle, view: this.viewSettings});
       let core = {packages: [], addons: [], imports: [`import createLayout from 'ngraph.forcelayout';`]};
       if (pivot) {
         core.addons.push('pivot');
@@ -217,7 +203,7 @@ export default {
       else if (this.installNote) head.push(`// ${this.installNote}`);
       head.push(`// Runs in a page as an ES module (Vite, esbuild…): it awaits at the top level.`);
       head.push(...graphPart.imports, ...core.imports, ...drawing.imports, '', ...graphPart.lines);
-      return {head, drawing: drawing.lines, helpers: graphPart.helpers};
+      return {head, drawing: drawing.lines, viewAt: drawing.viewAt, helpers: graphPart.helpers};
     },
     // The program as it reads, for Copy: only the changed options, and the add-ons that are on
     code() {

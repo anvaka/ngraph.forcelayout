@@ -8,6 +8,7 @@ export const graphGroups = [
     graphs: [
       'Mammals (WordNet)',
       'London Underground',
+      'ALARM Bayesian network',
       'Countries',
       'Miserables',
       'Chess openings',
@@ -152,6 +153,7 @@ export const graphGroups = [
 const nodeCounts = {
   'Mammals (WordNet)': 1165,
   'London Underground': 269,
+  'ALARM Bayesian network': 37,
   'Countries': 252,
   'Miserables': 77,
   'Chess openings': 3866,

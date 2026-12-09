@@ -1,5 +1,5 @@
-// The two programs of the view: nodes as discs or boxes with round corners, edges as lines of a
-// fixed width on screen.
+// The programs of the view: nodes as discs, boxes and other shapes, edges as lines of a fixed
+// width on screen, and edges with arrow heads that end at the borders of their nodes.
 // Both read node positions from the positions texture (see positions.js), so the CPU never touches
 // an edge after it is built. The texture's fourth float holds the node's flags (see flags.js):
 // nodes and links read their style from it with the same fetch.
@@ -20,6 +20,7 @@
 // else, so a highlight is never buried under faint links.
 import {createProgram, createBuffer, bindAttribute, unbindAttribute} from './gl.js';
 import {SHAPE_DISTANCE} from './shapes.js';
+import {LINK_ENDS, HEAD_WIDTH} from './arrows.js';
 
 // Row `i` of the positions texture: xyz, and the node's flags in w. Layers of modules (labels)
 // read positions the same way.
@@ -53,17 +54,54 @@ const FOG = `
   }
 `;
 
+// A node's sides as drawn, for the nodes and for the links that end at their borders. A shader
+// that includes it has \`modelViewProjection\`, \`resolution\` and POSITION_OF.
+const NODE_SIDES = `
+  // Sizes of flagged nodes: x scales the node, y is the smallest diameter in pixels
+  uniform vec2 pointedSize;
+  uniform vec2 selectedSize;
+  // Smallest diameter, in pixels, of the smallest node (0: none); bigger nodes keep their order:
+  // a node size/baseSize times as big is at least sqrt of that times minSize wide
+  uniform float minSize;
+  uniform float baseSize;
+  // How round a box's corners are: their radius as a share of the box's shorter side
+  uniform float corner;
+  // Pixels per unit of the scene at clip depth w
+  float pixelsPerUnit(float w) {
+    return 0.5 * resolution.y * length(vec3(modelViewProjection[0][1], modelViewProjection[1][1], modelViewProjection[2][1])) / max(w, 1e-6);
+  }
+  // Width and height, in scene units, of a node with \`shape\` (a dot: its diameter and 0; a node
+  // with sides: its width and height), \`flags\` and \`room\`, where a unit is \`scale\` pixels
+  vec2 sidesOf(vec2 shape, float flags, float room, float scale) {
+    bool box = shape.y > 0.0;
+    vec2 sides = box ? shape : vec2(shape.x);
+    // Every node is at least minSize pixels wide, so a node's color shows at any zoom (a disc
+    // wider by the square root of its size; a box at least that on each side)
+    if (minSize > 0.0) sides = max(sides, vec2(minSize * (box ? 1.0 : sqrt(max(shape.x / baseSize, 1.0))) / scale));
+    // ...but a disc is no wider than its room, where nodes crowd (highlighted nodes keep their size)
+    if (room > 0.0 && flags == 0.0 && !box) sides = min(sides, vec2(room));
+    if (flags > 0.0) {
+      // A flagged disc grows. A box doesn't: its size is the one the layout made room for
+      if (hasFlag(flags, 2.0) > 0.5) sides = max(box ? sides : sides * selectedSize.x, vec2(selectedSize.y / scale));
+      if (isPointed(flags) > 0.5) sides = max(box ? sides : sides * pointedSize.x, vec2(pointedSize.y / scale));
+    }
+    return sides;
+  }
+  // The radius of the corners: a disc's are half its side, a box's are set by the view, the
+  // others have none
+  float cornerOf(float kind, vec2 sides) {
+    return (kind < 0.5 ? 0.5 : kind < 1.5 ? clamp(corner, 0.0, 0.5) : 0.0) * min(sides.x, sides.y);
+  }
+`;
+
 const NODE_VERTEX = `
   precision highp float;
   uniform mat4 modelViewProjection;
   uniform vec2 resolution;
   uniform float pass;
-  // Styles of flagged nodes. Colors with alpha 0 keep the node's own color. Sizes: x scales the
-  // node, y is the smallest diameter in pixels.
+  // Colors of flagged nodes; alpha 0 keeps the node's own color
   uniform vec4 pointedColor;
-  uniform vec2 pointedSize;
   uniform vec4 selectedColor;
-  uniform vec2 selectedSize;
   // Rings around pointed and selected nodes (alpha 0: none), the halo between a node and its ring
   // (the background's color, so the ring reads on any node color), and in pixels the halo's and
   // the ring's widths
@@ -76,14 +114,9 @@ const NODE_VERTEX = `
   // Alpha of nodes that are neither selected, next to a selected node, nor pointed at, while
   // something is selected (1 otherwise)
   uniform float dimAlpha;
-  // Smallest diameter, in pixels, of the smallest node (0: none); bigger nodes keep their order:
-  // a node size/baseSize times as big is at least sqrt of that times minSize wide
-  uniform float minSize;
-  uniform float baseSize;
-  // How round a box's corners are: their radius as a share of the box's shorter side
-  uniform float corner;
   ${FOG}
   ${POSITION_OF}
+  ${NODE_SIDES}
   attribute vec2 point; // corner of the quad, per vertex
   attribute float row;  // per node
   // A dot: its diameter and 0. A node with sides: its width and height. In scene units
@@ -114,31 +147,17 @@ const NODE_VERTEX = `
     }
     vec4 c = color.abgr;
     vec4 ring = vec4(0.0);
-    bool box = shape.y > 0.0;
-    vec2 sides = box ? shape : vec2(shape.x);
     float scale = 1.0;
     if (flags > 0.0 || minSize > 0.0) {
       vec4 center = modelViewProjection * vec4(position.xyz, 1.0);
-      // pixels per unit of the scene here
-      scale = 0.5 * resolution.y * length(vec3(modelViewProjection[0][1], modelViewProjection[1][1], modelViewProjection[2][1])) / max(center.w, 1e-6);
-      // Every node is at least minSize pixels wide, so a node's color shows at any zoom (a disc
-      // wider by the square root of its size; a box at least that on each side)
-      sides = max(sides, vec2(minSize * (box ? 1.0 : sqrt(max(shape.x / baseSize, 1.0))) / scale));
+      scale = pixelsPerUnit(center.w);
     }
-    // ...but a disc is no wider than its room, where nodes crowd (highlighted nodes keep their size)
-    if (room > 0.0 && flags == 0.0 && !box) sides = min(sides, vec2(room));
+    vec2 sides = sidesOf(shape, flags, room, scale);
     if (flags > 0.0) {
       float pointed = isPointed(flags);
       float selected = hasFlag(flags, 2.0);
-      // A flagged disc grows. A box doesn't: its size is the one the layout made room for
-      if (selected > 0.5) {
-        if (selectedColor.a > 0.0) c = selectedColor;
-        sides = max(box ? sides : sides * selectedSize.x, vec2(selectedSize.y / scale));
-      }
-      if (pointed > 0.5) {
-        if (pointedColor.a > 0.0) c = pointedColor;
-        sides = max(box ? sides : sides * pointedSize.x, vec2(pointedSize.y / scale));
-      }
+      if (selected > 0.5 && selectedColor.a > 0.0) c = selectedColor;
+      if (pointed > 0.5 && pointedColor.a > 0.0) c = pointedColor;
       if (pointed + selected + hasFlag(flags, 16.0) < 0.5) c.a *= dimAlpha;
       // A pointer on the node wins, then focus, then selection
       float pointer = max(hasFlag(flags, 1.0), hasFlag(flags, 4.0));
@@ -163,9 +182,7 @@ const NODE_VERTEX = `
     vRing = ring;
     vHalo = vec4(ringHalo.rgb, ringHalo.a * c.a);
     vPoint = point * quad;
-    float least = min(sides.x, sides.y);
-    // Corners: a disc's are half its side, a box's are set by the view, the others have none
-    vShape = vec3(0.5 * sides, (kind < 0.5 ? 0.5 : kind < 1.5 ? clamp(corner, 0.0, 0.5) : 0.0) * least);
+    vShape = vec3(0.5 * sides, cornerOf(kind, sides));
     vKind = kind;
   }`;
 
@@ -207,10 +224,10 @@ const NODE_FRAGMENT = `
   #endif
   }`;
 
-const EDGE_VERTEX = `
+// What every link shader starts with: a link's color by the flags of its two nodes
+const LINK_HEAD = `
   precision highp float;
   uniform mat4 modelViewProjection;
-  uniform float width;
   uniform vec2 resolution;
   uniform float pass;
   // Alpha (at least) of links that touch a selected or pointed-at node, and their color (alpha 0:
@@ -221,46 +238,123 @@ const EDGE_VERTEX = `
   ${FOG}
   ${POSITION_OF}
   attribute vec2 point; // corner of the quad, per vertex
-  attribute vec2 ends;  // rows of the two nodes, per edge
   attribute vec4 color;
-
   varying vec4 vColor;
-  varying float vAcross; // distance from the middle of the line, in pixels
-  void main() {
-    vec4 from = positionOf(ends.x);
-    vec4 to = positionOf(ends.y);
-    if (max(hasFlag(from.w, 128.0), hasFlag(to.w, 128.0)) != pass) {
-      gl_Position = NOWHERE;
-      return;
-    }
+  // Whether the link is drawn in this pass
+  bool inPass(vec4 from, vec4 to) {
+    return max(hasFlag(from.w, 128.0), hasFlag(to.w, 128.0)) == pass;
+  }
+  // The link's color at clip depth w
+  vec4 linkColor(vec4 from, vec4 to, float w) {
     vec4 c = color.abgr;
     float lit = max(max(isPointed(from.w), hasFlag(from.w, 2.0)), max(isPointed(to.w), hasFlag(to.w, 2.0)));
     if (lit > 0.5) {
       if (litColor.a > 0.0) c.rgb = litColor.rgb;
       c.a = max(c.a, litAlpha);
-    } else c.a *= dimAlpha;
-
-    vec4 clip0 = modelViewProjection * vec4(from.xyz, 1.0);
-    vec4 clip1 = modelViewProjection * vec4(to.xyz, 1.0);
-
-    vec2 screen0 = resolution * (0.5 * clip0.xy/clip0.w + 0.5);
-    vec2 screen1 = resolution * (0.5 * clip1.xy/clip1.w + 0.5);
-
+    } else c.a *= dimAlpha * fogOf(w);
+    return c;
+  }
+  // A corner of the line from screen0 to screen1 (pixels), half a pixel wider than \`wide\` on each
+  // side for its smoothed sides. \`across\`: how far the corner is from the middle of the line
+  vec4 lineCorner(vec4 clip0, vec4 clip1, vec2 screen0, vec2 screen1, float wide, out float across) {
     vec2 xBasis = normalize(screen1 - screen0);
     vec2 yBasis = vec2(-xBasis.y, xBasis.x);
-
-    // half a pixel wider than the line on each side, for the smoothed sides
-    float across = (width + 1.0) * point.x;
-    vec2 pt0 = screen0 + across * yBasis;
-    vec2 pt1 = screen1 + across * yBasis;
-
-    vec2 pt = mix(pt0, pt1, point.y);
+    across = (wide + 1.0) * point.x;
+    vec2 pt = mix(screen0, screen1, point.y) + across * yBasis;
     vec4 clip = mix(clip0, clip1, point.y);
+    return vec4(clip.w * (2.0 * pt / resolution - 1.0), clip.z, clip.w);
+  }
+`;
 
-    gl_Position = vec4(clip.w * (2.0 * pt/resolution - 1.0), clip.z, clip.w);
-    if (lit < 0.5) c.a *= fogOf(clip.w);
-    vColor = c;
-    vAcross = across;
+const EDGE_VERTEX = `
+  ${LINK_HEAD}
+  uniform float width;
+  attribute vec2 ends;  // rows of the two nodes, per edge
+  varying float vAcross; // distance from the middle of the line, in pixels
+  void main() {
+    vec4 from = positionOf(ends.x);
+    vec4 to = positionOf(ends.y);
+    if (!inPass(from, to)) {
+      gl_Position = NOWHERE;
+      return;
+    }
+    vec4 clip0 = modelViewProjection * vec4(from.xyz, 1.0);
+    vec4 clip1 = modelViewProjection * vec4(to.xyz, 1.0);
+    vec2 screen0 = resolution * (0.5 * clip0.xy/clip0.w + 0.5);
+    vec2 screen1 = resolution * (0.5 * clip1.xy/clip1.w + 0.5);
+    gl_Position = lineCorner(clip0, clip1, screen0, screen1, width, vAcross);
+    vColor = linkColor(from, to, gl_Position.w);
+  }`;
+
+// A link that ends at the borders of the nodes it points at, and where its heads begin (arrows.js)
+const ARROW_LINE_VERTEX = `
+  ${LINK_HEAD}
+  ${NODE_SIDES}
+  ${LINK_ENDS}
+  varying float vAcross;
+  void main() {
+    vec4 from = positionOf(ends.x);
+    vec4 to = positionOf(ends.y);
+    vec4 clip0, clip1;
+    vec2 screen0, screen1, heads;
+    if (!inPass(from, to) || !linkEnds(from, to, clip0, clip1, screen0, screen1, heads)) {
+      gl_Position = NOWHERE;
+      return;
+    }
+    vec2 along = normalize(screen1 - screen0);
+    gl_Position = lineCorner(clip0, clip1, screen0 + along * heads.x, screen1 - along * heads.y, width, vAcross);
+    vColor = linkColor(from, to, gl_Position.w);
+  }`;
+
+// The heads at one end of the links (\`tip\` 1: where they point, 0: where they start). A head is
+// a triangle in a quad: from a pixel behind its base to its tip, a pixel wider on each side
+const ARROW_HEAD_VERTEX = `
+  ${LINK_HEAD}
+  ${NODE_SIDES}
+  ${LINK_ENDS}
+  uniform float tip;
+  // In pixels: how far the fragment is from the head's base (toward the tip) and from its middle
+  // line, and the head's length and width
+  varying vec2 vAt;
+  varying vec2 vSize;
+  void main() {
+    vec4 from = positionOf(ends.x);
+    vec4 to = positionOf(ends.y);
+    vec4 clip0, clip1;
+    vec2 screen0, screen1, heads;
+    if (!inPass(from, to) || !linkEnds(from, to, clip0, clip1, screen0, screen1, heads)) {
+      gl_Position = NOWHERE;
+      return;
+    }
+    float size = tip > 0.5 ? heads.y : heads.x;
+    if (size <= 0.0) {
+      gl_Position = NOWHERE;
+      return;
+    }
+    vec2 toward = normalize(screen1 - screen0) * (tip > 0.5 ? 1.0 : -1.0);
+    vec2 at = tip > 0.5 ? screen1 : screen0;
+    vec4 clip = tip > 0.5 ? clip1 : clip0;
+    vSize = vec2(size, ${HEAD_WIDTH.toFixed(4)} * size);
+    vAt = vec2(mix(-1.0, size, point.y), (vSize.y + 2.0) * point.x);
+    vec2 pt = at - toward * (size - vAt.x) + vec2(-toward.y, toward.x) * vAt.y;
+    gl_Position = vec4(clip.w * (2.0 * pt / resolution - 1.0), clip.z, clip.w);
+    vColor = linkColor(from, to, clip.w);
+  }`;
+
+const ARROW_HEAD_FRAGMENT = `
+  precision highp float;
+  uniform float width;
+  varying vec4 vColor;
+  varying vec2 vAt;
+  varying vec2 vSize;
+  void main() {
+    float halfWidth = 0.5 * vSize.y;
+    // The distance to the head's slanted sides, below 0 inside it
+    float side = (abs(vAt.y) * vSize.x + vAt.x * halfWidth - vSize.x * halfWidth) / length(vec2(vSize.x, halfWidth));
+    // The line ends where the head begins: no smoothing where the two meet, so they neither
+    // overlap nor part; the base is smoothed beside the line
+    float base = abs(vAt.y) <= 0.5 * width ? step(0.0, vAt.x) : clamp(vAt.x + 0.5, 0.0, 1.0);
+    gl_FragColor = vec4(vColor.rgb, vColor.a * clamp(0.5 - side, 0.0, 1.0) * base);
   }`;
 
 const EDGE_FRAGMENT = `
@@ -319,8 +413,7 @@ export function createNodeProgram(gl, instancing) {
       gl.uniform2fv(u.ringSize, style.ringSize);
       gl.uniform1f(u.baseSize, style.baseSize || 1);
       gl.uniform1f(u.corner, style.corner === undefined ? 0.25 : style.corner);
-      let m = modelViewProjection;
-      gl.uniform1f(u.upright, m[0] * m[5] - m[4] * m[1] < 0 ? -1 : 1);
+      gl.uniform1f(u.upright, uprightOf(modelViewProjection));
       gl.uniform3fv(u.fog, style.fog);
       bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
       bindAttribute(gl, instancing, a.row, nodes.rows, 1, gl.FLOAT, false, 1);
@@ -368,9 +461,7 @@ export function createNodeProgram(gl, instancing) {
  * `edges.colors`. `style.litAlpha` and `style.dimAlpha` style links by the flags of their ends.
  */
 export function createEdgeProgram(gl, instancing) {
-  let info = createProgram(gl, EDGE_VERTEX, EDGE_FRAGMENT, ['point', 'ends', 'color'], POSITION_UNIFORMS.concat([
-    'width', 'resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog'
-  ]));
+  let info = createProgram(gl, EDGE_VERTEX, EDGE_FRAGMENT, ['point', 'ends', 'color'], POSITION_UNIFORMS.concat(LINK_UNIFORMS));
   let quad = createBuffer(gl, EDGE_QUAD);
   let a = info.attributes, u = info.uniforms;
 
@@ -379,13 +470,7 @@ export function createEdgeProgram(gl, instancing) {
       if (!edges.count) return;
       gl.useProgram(info.program);
       setPositionUniforms(gl, u, positions, modelViewProjection);
-      gl.uniform1f(u.pass, pass);
-      gl.uniform1f(u.litAlpha, style.litAlpha);
-      gl.uniform4fv(u.litColor, style.litColor);
-      gl.uniform1f(u.dimAlpha, style.dimAlpha);
-      gl.uniform3fv(u.fog, style.fog);
-      gl.uniform1f(u.width, edges.width);
-      gl.uniform2f(u.resolution, drawContext.width, drawContext.height);
+      setLinkUniforms(gl, u, edges, drawContext, style, pass);
       bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
       bindAttribute(gl, instancing, a.ends, edges.ends, 2, gl.FLOAT, false, 1);
       bindAttribute(gl, instancing, a.color, edges.colors, 4, gl.UNSIGNED_BYTE, true, 1);
@@ -397,6 +482,87 @@ export function createEdgeProgram(gl, instancing) {
       gl.deleteProgram(info.program);
     }
   };
+}
+
+/**
+ * Draws edges that have heads (arrows.js): `edges.arrows` says which ends of each (a number of
+ * ARROWS per edge), `edges.heads` which ends any edge has a head at (bit 1: where links point,
+ * bit 2: where they start) and `edges.head` how long a head is, in pixels. `outlines` is a
+ * texture with a row per node, as the positions: its width, its height (0: a dot), its shape
+ * and its room. The lines come first, then the heads of each end.
+ */
+export function createArrowProgram(gl, instancing) {
+  let attributes = ['point', 'ends', 'arrow', 'color'];
+  let uniforms = POSITION_UNIFORMS.concat(LINK_UNIFORMS, ['outlines', 'head', 'upright', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'corner']);
+  let lines = createProgram(gl, ARROW_LINE_VERTEX, EDGE_FRAGMENT, attributes, uniforms);
+  let heads = createProgram(gl, ARROW_HEAD_VERTEX, ARROW_HEAD_FRAGMENT, attributes, uniforms);
+  let quad = createBuffer(gl, EDGE_QUAD);
+
+  return {
+    draw(edges, positions, outlines, modelViewProjection, drawContext, style, pass) {
+      if (!edges.count) return;
+      use(lines);
+      instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, edges.count);
+      release(lines);
+      if (!edges.heads) return;
+      use(heads);
+      for (let end = 1; end <= 2; ++end) {
+        if (!(edges.heads & end)) continue;
+        gl.uniform1f(heads.uniforms.tip, end === 1 ? 1 : 0);
+        instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, edges.count);
+      }
+      release(heads);
+
+      function use(info) {
+        let a = info.attributes, u = info.uniforms;
+        gl.useProgram(info.program);
+        setPositionUniforms(gl, u, positions, modelViewProjection);
+        setLinkUniforms(gl, u, edges, drawContext, style, pass);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, outlines);
+        gl.activeTexture(gl.TEXTURE0);
+        gl.uniform1i(u.outlines, 1);
+        gl.uniform1f(u.head, edges.head);
+        gl.uniform1f(u.upright, uprightOf(modelViewProjection));
+        gl.uniform2fv(u.pointedSize, style.pointedSize);
+        gl.uniform2fv(u.selectedSize, style.selectedSize);
+        gl.uniform1f(u.minSize, style.minSize || 0);
+        gl.uniform1f(u.baseSize, style.baseSize || 1);
+        gl.uniform1f(u.corner, style.corner === undefined ? 0.25 : style.corner);
+        bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
+        bindAttribute(gl, instancing, a.ends, edges.ends, 2, gl.FLOAT, false, 1);
+        bindAttribute(gl, instancing, a.arrow, edges.arrows, 1, gl.FLOAT, false, 1);
+        bindAttribute(gl, instancing, a.color, edges.colors, 4, gl.UNSIGNED_BYTE, true, 1);
+      }
+
+      function release(info) {
+        let a = info.attributes;
+        [a.point, a.ends, a.arrow, a.color].forEach(location => unbindAttribute(gl, instancing, location));
+      }
+    },
+    dispose() {
+      gl.deleteBuffer(quad);
+      gl.deleteProgram(lines.program);
+      gl.deleteProgram(heads.program);
+    }
+  };
+}
+
+const LINK_UNIFORMS = ['width', 'resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog'];
+
+function setLinkUniforms(gl, u, edges, drawContext, style, pass) {
+  gl.uniform1f(u.pass, pass);
+  gl.uniform1f(u.litAlpha, style.litAlpha);
+  gl.uniform4fv(u.litColor, style.litColor);
+  gl.uniform1f(u.dimAlpha, style.dimAlpha);
+  gl.uniform3fv(u.fog, style.fog);
+  gl.uniform1f(u.width, edges.width);
+  gl.uniform2f(u.resolution, drawContext.width, drawContext.height);
+}
+
+// -1 when the view mirrors the scene: what points up in the scene points down on the screen
+function uprightOf(m) {
+  return m[0] * m[5] - m[4] * m[1] < 0 ? -1 : 1;
 }
 
 function setPositionUniforms(gl, u, positions, modelViewProjection) {

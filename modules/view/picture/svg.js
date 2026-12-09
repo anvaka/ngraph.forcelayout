@@ -1,5 +1,6 @@
 // A picture (see index.js) as SVG text. Links are one path each, grouped by color and opacity, so
-// crossing links add up as they do on the canvas. Nodes are circles, or rectangles with round
+// crossing links add up as they do on the canvas; their arrow heads are triangles filled with the
+// same color. Nodes are circles, or rectangles with round
 // corners and their names over them; labels are text with a stroke under the fill for their halo
 // (`paint-order`).
 
@@ -24,14 +25,20 @@ export function pictureToSVG(picture, options = {}) {
     picture.links.forEach(link => {
       let key = link.color + '|' + link.opacity;
       let group = groups.get(key);
-      if (!group) groups.set(key, group = {link, paths: []});
+      if (!group) groups.set(key, group = {link, paths: [], heads: []});
       group.paths.push(`<path d="M${f(link.x1)} ${f(link.y1)}L${f(link.x2)} ${f(link.y2)}"/>`);
+      (link.heads || []).forEach(head => group.heads.push(`<polygon points="${head.map(f).join(' ')}"/>`));
     });
     out.push(`<g fill="none" stroke-width="${f(picture.linkWidth)}">`);
     groups.forEach(group => {
       out.push(`<g stroke="${group.link.color}"${opacity('stroke-opacity', group.link.opacity)}>`);
       out.push(group.paths.join('\n'));
       out.push('</g>');
+      if (group.heads.length) {
+        out.push(`<g fill="${group.link.color}" stroke="none"${opacity('fill-opacity', group.link.opacity)}>`);
+        out.push(group.heads.join('\n'));
+        out.push('</g>');
+      }
     });
     out.push('</g>');
   }
