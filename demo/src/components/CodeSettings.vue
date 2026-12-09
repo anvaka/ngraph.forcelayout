@@ -14,22 +14,22 @@
     <button type='button' class='line comment fold' :aria-expanded='preambleOpen ? "true" : "false"' aria-controls='code-preamble'
       @click='preambleOpen = !preambleOpen'>// {{preambleOpen ? '▾' : '▸'}} install, imports and this graph</button>
     <div id='code-preamble' class='preamble' :class='{open: preambleOpen}'>
-      <div class='line' v-for='(line, i) in parts.head' :key='"h" + i' :class='{comment: line.startsWith("//"), blank: !line}'>{{line}}</div>
+      <div class='line' v-for='(line, i) in parts.head' :key='"h" + i' :class='{blank: !line}'><code-text :text='line'></code-text></div>
       <div class='line blank'></div>
     </div>
-    <div class='line'><span class='kw'>const</span> layout = createLayout(graph, {</div>
+    <div class='line'><code-text :text='text.layout'></code-text></div>
     <code-option v-for='option in options' :key='option.key' :option='option' :value='settings[option.key]'
       :unused='unusedReason(option)' :help='helpOf(option)' @set='set'></code-option>
     <div class='line'>});</div>
     <label class='line toggle' :class='{off: placement !== "pivot"}'>
       <input type='checkbox' :checked='placement === "pivot"' @change='$emit("set", "placement", $event.target.checked ? "pivot" : "default")'>
-      <span v-if='placement === "pivot"'>{{placeLine()}} <span class='comment'>// start from pivot MDS</span></span>
+      <span v-if='placement === "pivot"'><code-text :text='placeLine() + " // start from pivot MDS"'></code-text></span>
       <span v-else class='comment'>// placeNodes(graph, layout); start from pivot MDS (add-on)</span>
     </label>
     <label class='line toggle' :class='{off: backend !== "webgpu"}'>
       <input type='checkbox' :checked='backend === "webgpu"' :disabled='!gpuAvailable'
         @change='$emit("set", "backend", $event.target.checked ? "webgpu" : "cpu")'>
-      <span v-if='backend === "webgpu"'><span class='kw'>const</span> gpu = <span class='kw'>await</span> runOnGpu(layout, <span class='kw'>await</span> createWebGPUBackend()); <span class='comment'>// or the CPU, in the copy</span></span>
+      <span v-if='backend === "webgpu"'><code-text :text='text.gpu'></code-text></span>
       <span v-else class='comment'>// const gpu = await runOnGpu(layout, ...); WebGPU (add-on){{gpuAvailable ? '' : ': not in this browser'}}</span>
     </label>
     <div class='line blank'></div>
@@ -38,31 +38,28 @@
     <button type='button' class='line comment fold' :aria-expanded='drawingOpen ? "true" : "false"' aria-controls='code-drawing code-drawing-rest'
       @click='drawingOpen = !drawingOpen'>// {{drawingOpen ? '▾' : '▸'}} draw it as the demo does: colours, sizes, labels</button>
     <div id='code-drawing' class='preamble' :class='{open: drawingOpen}'>
-      <div class='line' v-for='(line, i) in parts.drawing.slice(0, parts.viewAt)' :key='"d" + i' :class='{comment: line.startsWith("//")}'>{{line}}</div>
+      <div class='line' v-for='(line, i) in parts.drawing.slice(0, parts.viewAt)' :key='"d" + i'><code-text :text='line'></code-text></div>
     </div>
-    <div class='line'><span class='kw'>const</span> view = createView(scene, {</div>
+    <div class='line'><code-text :text='text.view'></code-text></div>
     <div class='line indent'>graph, layout,</div>
     <code-option v-for='option in viewOptions' :key='option.key' :option='option' :value='viewSettings[option.key]'
       :unused='unusedReason(option)' :help='helpOf(option)' @set='set'></code-option>
     <div class='line'>});</div>
     <div id='code-drawing-rest' class='preamble' :class='{open: drawingOpen}'>
-      <div class='line' v-for='(line, i) in parts.drawing.slice(parts.viewAt + 1)' :key='"r" + i' :class='{comment: line.startsWith("//")}'>{{line}}</div>
+      <div class='line' v-for='(line, i) in parts.drawing.slice(parts.viewAt + 1)' :key='"r" + i'><code-text :text='line'></code-text></div>
     </div>
     <div class='line blank'></div>
-    <div class='line'><span class='kw'>let</span> settled = <span class='kw'>false</span>; <span class='comment'>// it stops when the layout settles, and wakes when you drag a node</span></div>
-    <div class='line'>layout.on(<span class='str'>'stable'</span>, isStable =&gt; { settled = isStable; <span class='kw'>if</span> (!isStable) requestAnimationFrame(frame); });</div>
-    <div class='line'><span class='kw'>function</span> frame() {</div>
-    <div class='line indent'><span class='kw'>if</span> (settled) <span class='kw'>return</span>;</div>
-    <div class='line indent' v-if='backend === "webgpu"'>gpu.step(<span class='hit'><input class='value' id='code-steps' type='text' inputmode='numeric'
+    <div class='line' v-for='line in text.loopStart' :key='line'><code-text :text='line'></code-text></div>
+    <div class='line indent'><code-text :text='text.settled'></code-text></div>
+    <!-- The steps of a frame: the code before the value, the value, the code after it -->
+    <div class='line indent'><code-text :text='backend === "webgpu" ? text.gpuSteps[0] : text.cpuSteps[0]'></code-text><span
+      class='hit'><input class='value' :class='{num: stepsPerFrame !== 0}' id='code-steps' type='text' inputmode='numeric'
       aria-label='steps per frame' aria-describedby='code-help-steps' :value='stepsText' :style='widthOf(stepsText)'
-      @input='setSteps($event)' @change='revertSteps($event)' @focus='focus("steps", $event)' @blur='blur("steps")'></span>);</div>
-    <div class='line indent' v-else><span class='kw'>for</span> (<span class='kw'>let</span> i = 0; i &lt; <span class='hit'><input class='value' id='code-steps' type='text' inputmode='numeric'
-      aria-label='steps per frame' aria-describedby='code-help-steps' :value='stepsText' :style='widthOf(stepsText)'
-      @input='setSteps($event)' @change='revertSteps($event)' @focus='focus("steps", $event)' @blur='blur("steps")'></span>; ++i) layout.step();</div>
+      @input='setSteps($event)' @change='revertSteps($event)' @focus='focus("steps", $event)' @blur='blur("steps")'></span><code-text
+      :text='backend === "webgpu" ? text.gpuSteps[1] : text.cpuSteps[1]'></code-text></div>
     <div id='code-help-steps' class='line indent comment help' :hidden='focused !== "steps"'>// Steps per frame. "auto" (0): as many as fit in {{frameBudget}} ms ({{autoNow}} now)</div>
-    <div class='line indent'>requestAnimationFrame(frame); <span class='comment'>// the view draws every step</span></div>
-    <div class='line'>}</div>
-    <div class='line'>frame();</div>
+    <div class='line indent'><code-text :text='text.nextFrame'></code-text></div>
+    <div class='line' v-for='line in text.loopEnd' :key='line'><code-text :text='line'></code-text></div>
     <div class='line comment' v-if='parts.helpers.length'>// … and {{helperNames}} (in the copy)</div>
   </div>
   <template v-if='copyFailed'>
@@ -75,6 +72,7 @@
 
 <script>
 import CodeOption from './CodeOption.vue';
+import CodeText from './CodeText.js';
 import {graphProgram, drawingProgram, installLines} from '../lib/programText.js';
 import {VIEW_OPTIONS} from '../lib/drawing.js';
 import {RELEASED, COMMIT} from '../lib/release.js';
@@ -95,8 +93,26 @@ const OPTIONS = [
 ];
 const REPO = 'https://github.com/anvaka/ngraph.forcelayout';
 
+// The lines of the program that Settings shows around its values. The copied program has the
+// same loop.
+const TEXT = {
+  layout: `const layout = createLayout(graph, {`,
+  gpu: `const gpu = await runOnGpu(layout, await createWebGPUBackend()); // or the CPU, in the copy`,
+  view: `const view = createView(scene, {`,
+  loopStart: [
+    `let settled = false; // it stops when the layout settles, and wakes when you drag a node`,
+    `layout.on('stable', isStable => { settled = isStable; if (!isStable) requestAnimationFrame(frame); });`,
+    `function frame() {`
+  ],
+  settled: `if (settled) return;`,
+  gpuSteps: [`gpu.step(`, `);`],
+  cpuSteps: [`for (let i = 0; i < `, `; ++i) layout.step();`],
+  nextFrame: `requestAnimationFrame(frame); // the view draws every step`,
+  loopEnd: [`}`, `frame();`]
+};
+
 export default {
-  components: {CodeOption},
+  components: {CodeOption, CodeText},
   emits: ['set', 'speedups', 'reset'],
   props: {
     // the layout's options, and the view's (lib/drawing.js VIEW_OPTIONS)
@@ -120,7 +136,7 @@ export default {
     programKey: String
   },
   data() {
-    return {options: OPTIONS, viewOptions: VIEW_OPTIONS, focused: '', copied: false, copyFailed: false, repo: REPO, preambleOpen: false, drawingOpen: false};
+    return {options: OPTIONS, viewOptions: VIEW_OPTIONS, text: TEXT, focused: '', copied: false, copyFailed: false, repo: REPO, preambleOpen: false, drawingOpen: false};
   },
   computed: {
     // The program's parts around the options: {head, drawing, helpers} (lines)
@@ -224,9 +240,7 @@ export default {
           `const gpu = backend && layout.simulator.plan(backend).runs ? await runOnGpu(layout, backend) : null;`);
       }
       lines.push('', ...parts.drawing, '');
-      lines.push(`let settled = false; // it stops when the layout settles, and wakes when you drag a node`,
-        `layout.on('stable', isStable => { settled = isStable; if (!isStable) requestAnimationFrame(frame); });`,
-        `function frame() {`, `  if (settled) return;`);
+      lines.push(...TEXT.loopStart, `  ${TEXT.settled}`);
       // "auto": as many steps as fit in the frame budget, up to 10 (the demo's rule); the GPU line
       // says what it picked here
       let budget = this.frameBudget || 8;
@@ -235,7 +249,7 @@ export default {
         : `for (let i = 0; i < ${steps}; ++i) layout.step();`;
       if (gpu) lines.push(`  if (gpu) gpu.step(${steps});${auto ? ` // ${steps}: what "auto" picked here` : ''}`, `  else ${cpuLoop}`);
       else lines.push(`  ${cpuLoop}`);
-      lines.push(`  requestAnimationFrame(frame); // the view draws every step`, `}`, `frame();`);
+      lines.push(`  ${TEXT.nextFrame}`, ...TEXT.loopEnd);
       lines.push(...parts.helpers);
       return lines.join('\n');
     },

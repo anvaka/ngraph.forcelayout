@@ -2,12 +2,12 @@
   <!-- One option of a call in Settings as code: its name, and its value as an input (a select
        when the option has `choices`). A changed value is lit; what is not used says why. -->
   <div class='line indent' :class='{changed: value !== option.value, unused: !!unused}'>
-    <label :for='"code-" + option.key'>{{option.key}}</label>:
-    <span class='hit'><select v-if='option.choices' :id='"code-" + option.key' class='value' :value='value'
+    <label class='prop' :for='"code-" + option.key'>{{option.key}}</label>:
+    <span class='hit'><select v-if='option.choices' :id='"code-" + option.key' class='value str' :value='value'
       :aria-describedby='"code-help-" + option.key'
       @change='$emit("set", option.key, $event.target.value)' @focus='focused = true' @blur='focused = false'>
       <option v-for='choice in option.choices' :key='choice' :value='choice'>'{{choice}}'</option>
-    </select><input v-else :id='"code-" + option.key' class='value' type='text'
+    </select><input v-else :id='"code-" + option.key' class='value num' type='text'
       :inputmode='option.signed ? "text" : "decimal"' autocomplete='off' spellcheck='false' enterkeyhint='done'
       :aria-describedby='"code-help-" + option.key'
       :value='value' :style='widthOf(value)'
