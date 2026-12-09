@@ -319,7 +319,7 @@ listen on a detached element, and the view drives them.
 | Drag on the background | pans; so does a middle drag, and in 2D a right or Alt drag. In 3D a right or Alt drag rotates and tilts |
 | Wheel | zooms about the pointer, a trackpad's two-finger scroll too (`camera: {wheel}`: 'zoom', 'pan' or 'auto') |
 | Trackpad pinch (Ctrl + wheel) | zooms, in finer steps |
-| Two fingers | pinch zooms about their centre and pans. In 3D a twist rotates (after 25 px of arc) and a level two-finger move up or down tilts |
+| Two fingers | pinch zooms about their centre and pans. In 3D a twist turns the view (after 16 px of arc), and two fingers that go up or down together tilt it; one touch may do both |
 | Double tap | zooms in (not with Shift, Ctrl, Cmd or Alt) |
 | Two-finger tap | zooms out |
 | Arrows or WASD, + and −, Q and E, R and F | pan, zoom, and in 3D rotate and tilt, while held |
@@ -342,7 +342,16 @@ use. `view.setCameraOptions({wheel: 'pan'})` changes it while the view runs, e.g
 of the page.
 
 `camera` options: `wheel` ('zoom'), `rotate` (true; 'always' turns a 2D view too), `doubleTapZoom`
-(true), `twoFingerTapZoom` (true), `inertia` (true), `keys` (true), `rotateArc` (25).
+(true), `twoFingerTapZoom` (true), `inertia` (true), `keys` (true), `rotateArc` (16: pixels of
+arc two fingers twist before the view turns), `tiltSpeed` (0.4: degrees of tilt for each pixel
+two fingers go up or down).
+
+Two fingers tilt when both go up or down by 10 px, each more up or down than sideways, and
+neither much farther than the other. From then on they tilt and do not pan or zoom, and the pan
+they made on the way is taken back. A tilt may begin at any time in a touch, after a pinch or a
+twist too, and fingers that tilt may twist. So in 3D two fingers pan sideways but not up or
+down: one finger pans. The tilt is counted in pixels of the page, so it is as fast on a phone's
+dense screen as on any other (`twoFingers.js` has the rules, without a camera).
 
 ### Gestures
 

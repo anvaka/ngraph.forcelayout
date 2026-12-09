@@ -5,10 +5,11 @@
 //
 // A 2D view doesn't turn under the user's hands: a right or Alt drag pans it, and two fingers
 // pinch and pan (the fit module may still turn it to the screen's shape). A 3D view rotates and
-// tilts. Motion that only eases (a double tap's zoom, the glide after a fling) is skipped when
+// tilts: twoFingers.js says what two fingers mean. Motion that only eases (a double tap's zoom, the glide after a fling) is skipped when
 // the user prefers reduced motion.
 import {mapControls} from 'w-gl';
 import {wheelPans, checkWheel} from './wheel.js';
+import {createTwoFingers} from './twoFingers.js';
 
 const DEFAULTS = {
   // What a scroll does. 'zoom': every scroll zooms about the pointer, as on a map. 'pan': every
@@ -23,7 +24,10 @@ const DEFAULTS = {
   inertia: true,
   keys: true,
   // Pixels of arc two fingers turn before the camera rotates
-  rotateArc: 25
+  rotateArc: 16,
+  // Degrees the camera tilts for each pixel two fingers go up or down together. In pixels of the
+  // page, so a phone's dense screen tilts as fast as any other
+  tiltSpeed: 0.4
 };
 
 const KEYS = {
@@ -147,48 +151,18 @@ export function createCamera(scene, options = {}, env = {}) {
     }
     let iterator = owned.values();
     let a = iterator.next().value, b = iterator.next().value;
-    let ax = a.p.clientX, ay = a.p.clientY, bx = b.p.clientX, by = b.p.clientY;
-    if (!pinch) pinch = {state: 'unknown', turned: 0, ax: a.x, ay: a.y, bx: b.x, by: b.y};
-
-    let before = Math.hypot(b.x - a.x, b.y - a.y), after = Math.hypot(bx - ax, by - ay);
-    let turn = Math.atan2(by - ay, bx - ax) - Math.atan2(b.y - a.y, b.x - a.x);
-    if (turn > Math.PI) turn -= 2 * Math.PI;
-    if (turn < -Math.PI) turn += 2 * Math.PI;
-    pinch.turned += turn;
-    classify(ax, ay, bx, by, after);
-
-    let cx = (ax + bx) / 2, cy = (ay + by) / 2;
-    if (pinch.state === 'tilt') {
-      controls.rotateByAbsoluteOffset(0, ((ay - a.y) + (by - b.y)) / 2);
-      controls.redraw();
-    } else {
-      if (pinch.state === 'turn') controls.rotateByAngle(turn, 0);
-      controls.panByAbsoluteOffset(cx - (a.x + b.x) / 2, cy - (a.y + b.y) / 2);
-      controls.redraw();
-      // Zoom about the fingers' centre: the distance between them scales the view exactly
-      if (before > 0 && after > 0) controls.zoomToClientCoordinates(cx, cy, 1 - before / after);
-    }
+    // Two fingers pinch and pan, and where the view turns they twist and tilt it (twoFingers.js)
+    if (!pinch) pinch = createTwoFingers(settings, a.x, a.y, b.x, b.y);
+    let step = pinch.move(a.p.clientX, a.p.clientY, b.p.clientX, b.p.clientY, {turn: canTwist(), tilt: canRotate()});
+    if (step.turn || step.tilt) controls.rotateByAngle(step.turn, step.tilt);
+    if (step.panX || step.panY) controls.panByAbsoluteOffset(step.panX, step.panY);
+    controls.redraw();
+    // Zoom about the fingers' centre: the distance between them scales the view exactly
+    if (step.zoom) controls.zoomToClientCoordinates(step.cx, step.cy, step.zoom);
     owned.forEach(state => {
       state.x = state.p.clientX;
       state.y = state.p.clientY;
     });
-  }
-
-  // Two fingers either turn (after `rotateArc` pixels of arc; they also zoom then), tilt (both move
-  // up or down together while level), or just pinch and pan
-  function classify(ax, ay, bx, by, distance) {
-    if (pinch.state !== 'unknown' || !canRotate()) return;
-    if (canTwist() && Math.abs(pinch.turned) * distance / 2 > settings.rotateArc) {
-      pinch.state = 'turn';
-      return;
-    }
-    let level = Math.abs(Math.atan2(pinch.by - pinch.ay, pinch.bx - pinch.ax));
-    level = Math.min(level, Math.PI - level);
-    let va = ay - pinch.ay, vb = by - pinch.by;
-    let sideways = Math.abs(ax - pinch.ax) + Math.abs(bx - pinch.bx);
-    if (level < Math.PI / 3 && va * vb > 0 && Math.abs(va + vb) > 42 && sideways < 20) {
-      pinch.state = 'tilt';
-    }
   }
 
   function release(p, abrupt) {

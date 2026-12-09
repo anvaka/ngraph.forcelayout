@@ -63,7 +63,9 @@ const GESTURES = [
   ['Double click or tap', 'zoom in; a two-finger tap zooms out'],
   ['Click or tap a node', 'its details and neighbours; Shift adds, Cmd/Ctrl toggles; the background clears'],
   ['Shift drag, or long press', 'on the background: a box that selects'],
-  ['Right or Alt drag, twist', 'rotate and tilt (3D)']
+  ['Right or Alt drag', 'rotates and tilts (3D)'],
+  ['Two fingers, twisted', 'turn the view (3D)'],
+  ['Two fingers, up or down', 'tilt the view (3D)']
 ];
 
 const HELP = [
