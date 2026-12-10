@@ -323,6 +323,8 @@ export default function createView(scene, options = {}) {
     layout.simulator.on('topology', onTopology);
     // Body order of the new layout may differ from the old one
     structureDirty = true;
+    // A layout of other dimensions: a flat drawing is seen from where it was before it had depth
+    if (camera) camera.depthChanged();
     scene.renderFrame();
   }
 

@@ -14,8 +14,11 @@
 //   reveal() for search and keyboard focus. The module remembers where it left the camera, and
 //   a camera that is somewhere else was moved by someone else.
 // - It changes only where the camera looks and how far it is, never its angles, so a 3D layout
-//   keeps the tilt it has (a 3D layout gets `tilt` the first time it is fitted). It measures the
-//   projected corners of the layout's box, so perspective is accounted for.
+//   keeps the tilt it has. It measures the projected corners of the layout's box, so perspective
+//   is accounted for.
+// - A 3D layout that is seen from straight above gets `tilt` once, so its depth shows, whether
+//   the fit follows it or not. (The camera goes back by itself when the drawing is flat again.)
+// - A new layout is a new drawing: while following, it is fitted at once.
 // - It frames the bulk of the nodes: a few far pieces don't shrink the rest to a dot (`bulk`).
 // - With labels on, it leaves room for them beside the outermost nodes (`labelRoom`).
 // - What shows of the canvas changes (a panel opens or closes): it refits into the new free area,
@@ -74,7 +77,6 @@ export default {
     let mine = null;          // the camera as this module left it
     let easing = false;       // the camera is still on its way in
     let tiltedFor = null;     // the layout the 3D tilt was applied to
-    let tilted = false;       // the camera leans because this module leaned it
     let listeners = new Set();
     let canvas = ctx.scene.getDrawContext().canvas;
     let reduced = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
@@ -90,6 +92,7 @@ export default {
 
     ctx.onFrame(change => {
       watch(ctx.layout);
+      lean();
       if (turned && staysLevel()) level();
       if (tracking && !gliding) {
         // After zoomTo: the camera stays on the node while the layout still moves it, until the
@@ -194,6 +197,25 @@ export default {
       if (watched && watched.off) watched.off('stable', onStable);
       watched = layout && layout.on ? layout : null;
       if (watched) watched.on('stable', onStable);
+      // The camera this module left was for the layout before (the view may have turned it since)
+      if (following) {
+        pending = true;
+        mine = null;
+      }
+    }
+
+    // A 3D layout seen from straight above: lean the camera once, so the depth shows
+    function lean() {
+      let layout = ctx.layout;
+      if (!settings.tilt || !layout || tiltedFor === layout) return;
+      tiltedFor = layout;
+      let store = layout.simulator && layout.simulator.store;
+      let cam = controls();
+      if (!cam || !store || store.D < 3 || angles().theta >= 0.05) return;
+      if (!turn(cam, settings.tilt.theta || 0, (settings.tilt.phi || 0) + angles().phi)) return;
+      // The turn is this module's own, not a move of the user
+      if (mine) mine = cameraState();
+      if (following) pending = true;
     }
 
     function onStable(isStable) {
@@ -468,16 +490,6 @@ export default {
         bounds.maxX += reach.x;
         bounds.minY -= reach.y;
         bounds.maxY += reach.y;
-      }
-      if (bounds.D > 2 && settings.tilt && tiltedFor !== layout) {
-        // a 3D layout: lean the camera so depth shows, if it looks straight down
-        tiltedFor = layout;
-        if (angles().theta < 0.05) tilted = turn(cam, settings.tilt.theta || 0, (settings.tilt.phi || 0) + angles().phi) || tilted;
-      } else if (bounds.D <= 2 && tilted) {
-        // back to 2D: level the camera this module leaned
-        tiltedFor = null;
-        tilted = false;
-        turn(cam, 0, angles().phi);
       }
       let rect = canvas.getBoundingClientRect();
       let area = ctx.visibleArea && ctx.visibleArea();

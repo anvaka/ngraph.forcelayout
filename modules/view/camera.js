@@ -7,8 +7,13 @@
 // pinch and pan (the fit module may still turn it to the screen's shape). A 3D view rotates and
 // tilts. Motion that only eases (a double tap's zoom, the glide after a fling) is skipped when
 // the user prefers reduced motion.
+//
+// A drawing that loses its depth (a 3D layout is replaced by a 2D one) is seen again as it was
+// before the depth came: the tilt and the turn it got in 3D would stay for good where the user
+// can't turn the view.
 import {mapControls} from 'w-gl';
 import {wheelPans, checkWheel} from './wheel.js';
+import {cameraAngles, turnTo, onPlane} from './cameraAngles.js';
 
 const DEFAULTS = {
   // What a scroll does. 'zoom': every scroll zooms about the pointer, as on a map. 'pan': every
@@ -39,9 +44,10 @@ const KEYS = {
 const ROTATING = {turnRight: true, turnLeft: true, tiltUp: true, tiltDown: true};
 
 /**
- * Takes over camera input of `scene`. Returns {handler, stop, dispose, getOptions, setOptions}: add
- * `handler` to the input, `stop()` stops the inertia, `setOptions(change)` changes options while
- * the camera runs, and `dispose()` gives the scene back its own controls.
+ * Takes over camera input of `scene`. Returns {handler, stop, dispose, getOptions, setOptions,
+ * depthChanged}: add `handler` to the input, `stop()` stops the inertia, `setOptions(change)`
+ * changes options while the camera runs, `depthChanged()` is for the view to call when its layout
+ * changes, and `dispose()` gives the scene back its own controls.
  * `env`: {is3D() (whether the drawing has depth; default true), now(), reducedMotion(),
  * requestAnimationFrame, cancelAnimationFrame}, for the view and for tests.
  */
@@ -60,6 +66,9 @@ export function createCamera(scene, options = {}, env = {}) {
   // The user turns the view: a 3D one (or any, with rotate: 'always')
   let canRotate = () => !!(settings.rotate && controls.allowRotation && (settings.rotate === 'always' || is3D()));
   let canTwist = () => canRotate() && !!controls.allowPinchRotation;
+  // Whether the drawing has depth now, and the camera's angles the last time it had none
+  let deep = is3D();
+  let flat = cameraAngles(scene.getDrawContext().view);
 
   // Pointers this camera owns, in the order they went down: id -> {p, x, y} (client coordinates
   // the last time the camera moved for them)
@@ -120,6 +129,7 @@ export function createCamera(scene, options = {}, env = {}) {
     handler,
     stop,
     dispose,
+    depthChanged,
     controls,
     getOptions: () => ({...settings}),
     setOptions(change) {
@@ -131,6 +141,31 @@ export function createCamera(scene, options = {}, env = {}) {
   function stop() {
     controls.panAnimation.cancel();
     controls.rotateAnimation.cancel();
+  }
+
+  // The drawing may have gained or lost its depth. With depth, the angles of the flat view are
+  // kept; without it again, the camera goes back to them and looks at the drawing's plane, at
+  // the point that is in the middle of the view.
+  function depthChanged() {
+    let has = is3D();
+    if (has === deep) return;
+    deep = has;
+    let view = scene.getDrawContext().view;
+    if (deep) {
+      flat = cameraAngles(view);
+      return;
+    }
+    stop();
+    let turn = turnTo(cameraAngles(view), flat);
+    controls.rotateByAngle(turn.phi, turn.theta);
+    controls.redraw();
+    let at = onPlane(view.position, view.center);
+    if (!at) return;
+    view.center[0] = at.x;
+    view.center[1] = at.y;
+    view.center[2] = 0;
+    controls.zoomCenterByScaleFactor(1 - at.scale, 0, 0);
+    controls.redraw();
   }
 
   function move() {
