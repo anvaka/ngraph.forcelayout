@@ -54,9 +54,35 @@ const FOG = `
   }
 `;
 
+// The plane a node lies in, for a shader that has \`modelViewProjection\`: the layout's own
+// while the drawing is flat, and the screen's when it has depth. A node then faces the viewer
+// from every side, as it is picked (see pick.js), and a view of the flat drawing that is turned
+// turns the nodes with it.
+export const NODE_PLANE = `
+  // 1 when the drawing has depth
+  uniform float facing;
+  // The plane's two axes in the scene: the screen's right and top, or the layout's x and y
+  vec3 sideOf() {
+    return facing > 0.5 ? normalize(vec3(modelViewProjection[0][0], modelViewProjection[1][0], modelViewProjection[2][0])) : vec3(1.0, 0.0, 0.0);
+  }
+  vec3 topOf() {
+    return facing > 0.5 ? normalize(vec3(modelViewProjection[0][1], modelViewProjection[1][1], modelViewProjection[2][1])) : vec3(0.0, 1.0, 0.0);
+  }
+  // The point of the scene that is \`local\` from a node's \`middle\`, in the node's plane
+  vec3 inNodePlane(vec3 middle, vec2 local) {
+    return middle + sideOf() * local.x + topOf() * local.y;
+  }
+`;
+
+/** -1 when the view shows the nodes' plane mirrored (a flat drawing seen from behind), else 1 */
+export function uprightOf(m, hasDepth) {
+  return !hasDepth && m[0] * m[5] - m[4] * m[1] < 0 ? -1 : 1;
+}
+
 // A node's sides as drawn, for the nodes and for the links that end at their borders. A shader
 // that includes it has \`modelViewProjection\`, \`resolution\` and POSITION_OF.
 const NODE_SIDES = `
+  ${NODE_PLANE}
   // Sizes of flagged nodes: x scales the node, y is the smallest diameter in pixels
   uniform vec2 pointedSize;
   uniform vec2 selectedSize;
@@ -176,7 +202,7 @@ const NODE_VERTEX = `
       vRadii = vec2(ringSize.x, ringSize.x + ringSize.y) / scale;
       quad = sides + 2.0 * vRadii.y;
     }
-    gl_Position = modelViewProjection * vec4(position.xyz + vec3(point * quad, 0.), 1.0);
+    gl_Position = modelViewProjection * vec4(inNodePlane(position.xyz, point * quad), 1.0);
     if (flags == 0.0) c.a *= fogOf(gl_Position.w);
     vColor = c;
     vRing = ring;
@@ -388,7 +414,7 @@ const EDGE_QUAD = new Float32Array([-0.5, 0, -0.5, 1, 0.5, 1, -0.5, 0, 0.5, 1, 0
  */
 export function createNodeProgram(gl, instancing) {
   let info = createProgram(gl, NODE_VERTEX, NODE_FRAGMENT, ['point', 'row', 'shape', 'kind', 'color', 'room'], POSITION_UNIFORMS.concat([
-    'part', 'pass', 'resolution', 'corner', 'upright', 'pointedColor', 'pointedSize', 'selectedColor', 'selectedSize', 'dimAlpha', 'minSize', 'baseSize', 'fog', 'pointedRing', 'selectedRing', 'focusedRing', 'ringHalo', 'ringSize'
+    'part', 'pass', 'resolution', 'corner', 'upright', 'facing', 'pointedColor', 'pointedSize', 'selectedColor', 'selectedSize', 'dimAlpha', 'minSize', 'baseSize', 'fog', 'pointedRing', 'selectedRing', 'focusedRing', 'ringHalo', 'ringSize'
   ]));
   let quad = createBuffer(gl, NODE_QUAD);
   let a = info.attributes, u = info.uniforms;
@@ -413,7 +439,8 @@ export function createNodeProgram(gl, instancing) {
       gl.uniform2fv(u.ringSize, style.ringSize);
       gl.uniform1f(u.baseSize, style.baseSize || 1);
       gl.uniform1f(u.corner, style.corner === undefined ? 0.25 : style.corner);
-      gl.uniform1f(u.upright, uprightOf(modelViewProjection));
+      gl.uniform1f(u.upright, uprightOf(modelViewProjection, positions.hasDepth));
+      gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);
       gl.uniform3fv(u.fog, style.fog);
       bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
       bindAttribute(gl, instancing, a.row, nodes.rows, 1, gl.FLOAT, false, 1);
@@ -493,7 +520,7 @@ export function createEdgeProgram(gl, instancing) {
  */
 export function createArrowProgram(gl, instancing) {
   let attributes = ['point', 'ends', 'arrow', 'color'];
-  let uniforms = POSITION_UNIFORMS.concat(LINK_UNIFORMS, ['outlines', 'head', 'upright', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'corner']);
+  let uniforms = POSITION_UNIFORMS.concat(LINK_UNIFORMS, ['outlines', 'head', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'corner']);
   let lines = createProgram(gl, ARROW_LINE_VERTEX, EDGE_FRAGMENT, attributes, uniforms);
   let heads = createProgram(gl, ARROW_HEAD_VERTEX, ARROW_HEAD_FRAGMENT, attributes, uniforms);
   let quad = createBuffer(gl, EDGE_QUAD);
@@ -523,7 +550,8 @@ export function createArrowProgram(gl, instancing) {
         gl.activeTexture(gl.TEXTURE0);
         gl.uniform1i(u.outlines, 1);
         gl.uniform1f(u.head, edges.head);
-        gl.uniform1f(u.upright, uprightOf(modelViewProjection));
+        gl.uniform1f(u.upright, uprightOf(modelViewProjection, positions.hasDepth));
+        gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);
         gl.uniform2fv(u.pointedSize, style.pointedSize);
         gl.uniform2fv(u.selectedSize, style.selectedSize);
         gl.uniform1f(u.minSize, style.minSize || 0);
@@ -561,10 +589,6 @@ function setLinkUniforms(gl, u, edges, drawContext, style, pass) {
 }
 
 // -1 when the view mirrors the scene: what points up in the scene points down on the screen
-function uprightOf(m) {
-  return m[0] * m[5] - m[4] * m[1] < 0 ? -1 : 1;
-}
-
 function setPositionUniforms(gl, u, positions, modelViewProjection) {
   gl.uniformMatrix4fv(u.modelViewProjection, false, modelViewProjection);
   gl.activeTexture(gl.TEXTURE0);

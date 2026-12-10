@@ -17,7 +17,7 @@
 //   keeps the tilt it has. It measures the projected corners of the layout's box, so perspective
 //   is accounted for.
 // - A 3D layout that is seen from straight above gets `tilt` once, so its depth shows, whether
-//   the fit follows it or not. (The camera goes back by itself when the drawing is flat again.)
+//   the fit follows it or not. (The camera turns back by itself when the drawing is flat again.)
 // - A new layout is a new drawing: while following, it is fitted at once.
 // - It frames the bulk of the nodes: a few far pieces don't shrink the rest to a dot (`bulk`).
 // - With labels on, it leaves room for them beside the outermost nodes (`labelRoom`).

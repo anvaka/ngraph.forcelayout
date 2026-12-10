@@ -22,7 +22,7 @@ import {TEXTURE_WIDTH, textureRows, packPositions, collectNodes, collectEdges} f
 import {shapeName} from './shapes.js';
 import {arrowOf, headSize} from './arrows.js';
 import {createProjector, ORIGIN, Z_NORMAL} from './math.js';
-import {pickNode, nodesInRect, projectAll} from './pick.js';
+import {pickNode, nodesInRect, projectAll, depthNear, shownMiddle} from './pick.js';
 import {createFlags, layoutFlags, SELECTED} from './flags.js';
 import * as FLAGS from './flags.js';
 import {createInput, ViewEvent} from './input.js';
@@ -237,7 +237,7 @@ export default function createView(scene, options = {}) {
   let camera = null, input = null;
   if (options.input !== false) {
     // The user turns only a drawing with depth: a 2D one stays as it is under the hands
-    camera = createCamera(scene, options.camera, {is3D: () => !!layout && layout.simulator.store.D >= 3});
+    camera = createCamera(scene, options.camera, {is3D: () => !!layout && layout.simulator.store.D >= 3, depthAt, shownAt});
     input = createInput(canvas, {
       pick: pressHit,
       emit: (name, e) => events.emit(name, e),
@@ -660,6 +660,24 @@ export default function createView(scene, options = {}) {
       minPixels: settings.nodeMinSize || 0, baseSize: nodeData.minSize || 1,
       rooms: settings.nodeRoom > 0 && nodes.rooms ? rooms.data : null
     };
+  }
+
+  // How far from the camera the nodes near a client point are, for the camera to turn and zoom
+  // about them: those within a quarter of the canvas of the point
+  function depthAt(clientX, clientY) {
+    let state = pickState();
+    if (!state) return null;
+    let rect = canvas.getBoundingClientRect();
+    return depthNear(state, clientX - rect.left, clientY - rect.top, 0.25 * Math.min(rect.width, rect.height));
+  }
+
+  // The middle of the nodes that show, for the camera to turn about: {clientX, clientY, depth}
+  function shownAt() {
+    let state = pickState();
+    let middle = state && shownMiddle(state);
+    if (!middle) return null;
+    let rect = canvas.getBoundingClientRect();
+    return {clientX: middle.x + rect.left, clientY: middle.y + rect.top, depth: middle.depth};
   }
 
   function updateProjector() {

@@ -5,7 +5,7 @@
 // A glyph's texel holds the distance to its outline (atlas.js): the fragment shader draws where
 // that passes one half, smoothed over a pixel.
 import {createProgram, createBuffer} from '../gl.js';
-import {POSITION_OF} from '../programs.js';
+import {POSITION_OF, NODE_PLANE, uprightOf} from '../programs.js';
 
 // Floats per glyph: row, x and y of the quad's lower left corner from the node's middle, the
 // height of the name's letters; the quad's width and height; the image in the atlas (left, top,
@@ -28,6 +28,7 @@ const VERTEX = `
   uniform vec4 darkInk;
   uniform vec4 lightInk;
   ${POSITION_OF}
+  ${NODE_PLANE}
   attribute vec2 corner; // per vertex, 0..1
   attribute vec4 place;  // row, x, y, height of the letters (scene units)
   attribute vec2 size;   // of the glyph's quad, scene units
@@ -54,7 +55,7 @@ const VERTEX = `
     }
     vec2 local = place.yz + corner * size;
     local.y *= upright;
-    gl_Position = modelViewProjection * vec4(position.xyz + vec3(local, 0.0), 1.0);
+    gl_Position = modelViewProjection * vec4(inNodePlane(position.xyz, local), 1.0);
     // The atlas's rows go down, the name's go up
     vUv = vec2(mix(uv.x, uv.z, corner.x), mix(uv.w, uv.y, corner.y));
 
@@ -93,7 +94,7 @@ const QUAD = new Float32Array([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0]);
 
 export function createNameProgram(gl, instancing) {
   let info = createProgram(gl, VERTEX, FRAGMENT, ['corner', 'place', 'size', 'uv', 'tone'], [
-    'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'least', 'upright', 'dimAlpha',
+    'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'least', 'upright', 'facing', 'dimAlpha',
     'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'atlas'
   ]);
   let quad = createBuffer(gl, QUAD);
@@ -128,7 +129,8 @@ export function createNameProgram(gl, instancing) {
       gl.uniform1f(u.pass, pass);
       gl.uniform2f(u.least, look.least[0] * ratio, look.least[1] * ratio);
       // The scene's x and y on the screen: turned the other way round when it is seen mirrored
-      gl.uniform1f(u.upright, mvp[0] * mvp[5] - mvp[4] * mvp[1] < 0 ? -1 : 1);
+      gl.uniform1f(u.upright, uprightOf(mvp, positions.hasDepth));
+      gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);
       gl.uniform1f(u.dimAlpha, style.dimAlpha);
       gl.uniform4fv(u.pointedColor, style.pointedColor);
       gl.uniform4fv(u.selectedColor, style.selectedColor);

@@ -118,7 +118,7 @@ export const LINK_ENDS = `
   ${SHAPE_DISTANCE}
   ${BORDER_ALONG}
   // How far from its middle the node of \`row\` reaches towards \`toward\` (a direction in the
-  // scene's plane), in scene units
+  // plane the node lies in), in scene units
   float reachOf(float row, vec4 position, vec2 toward) {
     float y = floor(row / positionsSize.x);
     float x = row - y * positionsSize.x;
@@ -134,15 +134,18 @@ export const LINK_ENDS = `
     if (atFrom || atTo) {
       vec3 line = end - start;
       float length3 = length(line);
-      float inPlane = length(line.xy);
-      if (length3 <= 0.0) return false;
-      // (a link that runs into the depth has no direction in the nodes' plane: any will do)
-      vec2 toward = inPlane > 0.0 ? line.xy / inPlane : vec2(1.0, 0.0);
-      float cut0 = reachOf(ends.x, from, toward);
-      float cut1 = reachOf(ends.y, to, -toward);
-      if (cut0 + cut1 >= length3) return false;
-      start += line * (cut0 / length3);
-      end -= line * (cut1 / length3);
+      // The link as it runs in the plane the nodes lie in: it leaves a node where it crosses the
+      // node's border there. A link that leans into the depth is under the node for longer, and
+      // one that runs straight into it is under its nodes all the way
+      vec2 run = vec2(dot(line, sideOf()), dot(line, topOf()));
+      float inPlane = length(run);
+      if (length3 <= 0.0 || inPlane <= 1e-6 * length3) return false;
+      vec2 toward = run / inPlane;
+      float cut0 = reachOf(ends.x, from, toward) / inPlane;
+      float cut1 = reachOf(ends.y, to, -toward) / inPlane;
+      if (cut0 + cut1 >= 1.0) return false;
+      start += line * cut0;
+      end -= line * cut1;
     }
     clip0 = modelViewProjection * vec4(start, 1.0);
     clip1 = modelViewProjection * vec4(end, 1.0);
