@@ -130,7 +130,8 @@ Methods:
   `margin` (0.15 of the smaller side) away from both.
 * `visibleArea()`: the part of the canvas the user sees (see
   [What the user sees](#what-the-user-sees)).
-* `getLayout()`, `getCamera()` (w-gl's map controls that the view drives), `getModule(name)` (the
+* `getLayout()`, `getCamera()` (the camera that the view drives, see `orbit.js`: `turn()`,
+  `panByAbsoluteOffset()`, `zoomToClientCoordinates()`, `redraw()` and more), `getModule(name)` (the
   API of an attached module, e.g. `getModule('labels')`).
 * `getCameraOptions()`, `setCameraOptions(change)`: the [camera's](#camera) input options, e.g.
   `setCameraOptions({wheel: 'pan'})`.
@@ -308,25 +309,54 @@ gesture:
 * **Every drag ends once**, with an end or a cancel: pointercancel, lost capture, leaving the
   window, a release outside the window, or Escape.
 
-The camera is still w-gl's map controls (pan, zoom about the pointer, rotation, inertia); only
-their mouse, touch and keyboard listeners are replaced. It works with w-gl 0.21 as is: the controls
-listen on a detached element, and the view drives them.
+The camera is the view's own (`camera.js` drives it, `orbit.js` is the camera): it looks at a
+pivot from a distance and may be turned any way, about the screen's two axes and about its line
+of sight. It is a w-gl camera controller, put in place of the scene's map controls and their
+listeners, and it works with w-gl 0.21 as is.
 
 ### Camera
 
-| Input | Does |
-|---|---|
-| Drag on the background | pans; so does a middle drag, and in 2D a right or Alt drag. In 3D a right or Alt drag rotates and tilts |
-| Wheel | zooms about the pointer, a trackpad's two-finger scroll too (`camera: {wheel}`: 'zoom', 'pan' or 'auto') |
-| Trackpad pinch (Ctrl + wheel) | zooms, in finer steps |
-| Two fingers | pinch zooms about their centre and pans. In 3D a twist rotates (after 25 px of arc) and a level two-finger move up or down tilts |
-| Double tap | zooms in (not with Shift, Ctrl, Cmd or Alt) |
-| Two-finger tap | zooms out |
-| Arrows or WASD, + and −, Q and E, R and F | pan, zoom, and in 3D rotate and tilt, while held |
+A flat drawing is a map and a drawing with depth is an object in the hand:
+
+| Input | 2D | 3D |
+|---|---|---|
+| Drag on the background, one finger | pans | turns the drawing about the screen's axes: what is under the pointer goes the way the pointer goes |
+| Right or Alt drag | pans | pans |
+| Middle drag | pans | pans |
+| Two fingers | pan, and pinch to zoom about their centre | the same, and a twist rolls the drawing about their centre (after 25 px of arc) |
+| Wheel | zooms about the pointer, a trackpad's two-finger scroll too (`camera: {wheel}`: 'zoom', 'pan' or 'auto') | the same |
+| Trackpad pinch (Ctrl + wheel) | zooms, in finer steps | the same |
+| Double tap | zooms in (not with Shift, Ctrl, Cmd or Alt) | the same |
+| Two-finger tap | zooms out | the same |
+| Arrows or WASD, + and − | pan and zoom, while held | the same |
+| Q and E, R and F | | turn it, as a drag sideways and a drag up or down do, while held |
+
+A graph has no up, so the camera keeps none: it turns about the screen's axes from wherever it
+is, and a drawing that was turned upside down turns like any other.
+
+What a gesture is about is found when it begins:
+
+* A turn is about the middle of the nodes that show (the middle one of their places on the
+  screen and of their depths). What is in view stays in view while the drawing turns, also when
+  a panel covers a part of the canvas and the drawing is beside it.
+* A pan, a pinch or a scroll of a 3D drawing is about the nodes near the fingers (within a
+  quarter of the canvas): the camera's pivot goes to their depth, and they follow the fingers
+  exactly. Nothing moves on the screen when the pivot does.
+
+Two fingers pan from their first move. They zoom once the distance between them has changed by
+7%, and twist once they have turned 25 px of arc, so fingers that only carry the drawing along
+don't change its size or roll it. What they did before that is left out, so nothing jumps.
+
+In 3D nodes face the viewer: a disc stays round and a box stays level from every side, as they
+are picked, and a link ends where it meets the node's border on the screen. In 2D nodes lie in
+the layout's plane, so a view that the fit module turned turns them with it.
 
 A 2D drawing doesn't turn under the user's hands (the fit module may still turn it to the
-screen's shape). Rotation and tilt work only where the scene allows rotation. The zoom of a double
-tap eases in, and a fling glides on, unless the user prefers reduced motion.
+screen's shape). When a 3D layout is replaced by a 2D one (`setLayout()`), the camera turns back
+to how it saw the drawing before it had depth, and looks at the drawing's plane again: how the 3D
+view was turned doesn't stay where nobody can undo it. Turning works only where the scene allows
+rotation. The zoom of a double tap eases in, and a fling glides on (a pan and a turn alike),
+unless the user prefers reduced motion.
 
 What a scroll does is the camera's `wheel` option:
 
@@ -341,8 +371,11 @@ A trackpad pinch zooms in all three, and the help card of the navigate module na
 use. `view.setCameraOptions({wheel: 'pan'})` changes it while the view runs, e.g. from a setting
 of the page.
 
-`camera` options: `wheel` ('zoom'), `rotate` (true; 'always' turns a 2D view too), `doubleTapZoom`
-(true), `twoFingerTapZoom` (true), `inertia` (true), `keys` (true), `rotateArc` (25).
+`camera` options: `wheel` ('zoom'), `rotate` (true; 'always' lets a right or Alt drag and a twist
+turn a 2D view too; false: never), `doubleTapZoom` (true), `twoFingerTapZoom` (true), `inertia`
+(true), `keys` (true), `rotateSpeed` (0.4: degrees the view turns for each pixel of a drag, in
+pixels of the page, so half a turn takes 450 px on any screen), `rotateArc` (25: pixels of arc
+two fingers twist before the view rolls).
 
 ### Gestures
 
@@ -722,8 +755,9 @@ box first opens. Fires `search` ({node, query}). API: `open(text)`, `close()`, `
 `view.use(fitLayout, {padding, labelRoom, maxScale, ease, bulk, bulkSlack, tilt, key, orient, minRoom})`:
 the camera keeps the whole drawing in view, inside the part of the canvas that nothing covers
 (see [What the user sees](#what-the-user-sees)), until the user moves it. The drawing's bulk is
-framed (a few far pieces don't shrink the rest), labels get room at the sides, a 3D layout is
-tilted once, and a settled 2D drawing turns to the screen's long side (not while the visitor
+framed (a few far pieces don't shrink the rest), labels get room at the sides, a 3D layout seen
+from straight above is tilted once (whether the fit follows it or not), a new layout is fitted
+at once while the fit follows, and a settled 2D drawing turns to the screen's long side (not while the visitor
 points at a node: it doesn't turn under a resting pointer, a focus or a selection; and not
 while nodes are [boxes](#boxes), which stay level). A free area smaller than
 `minRoom` (120 px) each way, such as the strip above a soft keyboard, doesn't move the camera, and

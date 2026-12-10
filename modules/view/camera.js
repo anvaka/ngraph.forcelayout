@@ -1,28 +1,47 @@
-// The camera as an input handler: pointers nobody else claimed pan, zoom and rotate it, and so do
-// the wheel and keys. The camera itself stays w-gl's map controls (its pan, zoom about a point,
-// rotation and inertia); only their mouse, touch and keyboard listeners are replaced. The controls
-// listen on a detached element, so they never see an event, and this handler drives them.
+// The camera as an input handler: pointers nobody else claimed pan, zoom and turn it, and so do
+// the wheel and keys. The camera itself is orbit.js, put in place of the scene's own controls
+// (and of their mouse, touch and keyboard listeners); this handler drives it.
 //
-// A 2D view doesn't turn under the user's hands: a right or Alt drag pans it, and two fingers
-// pinch and pan (the fit module may still turn it to the screen's shape). A 3D view rotates and
-// tilts. Motion that only eases (a double tap's zoom, the glide after a fling) is skipped when
-// the user prefers reduced motion.
+// A drawing with depth is an object in the hand: a drag on the background turns it, about the
+// screen's axes, so what is under the pointer follows it. Two fingers pan and pinch, and twist
+// it about their centre; the right button, Alt and the middle button pan. A flat drawing is a
+// map: a drag pans, and it doesn't turn under the user's hands (the fit module may still turn
+// it to the screen's shape).
+//
+// What a gesture is about is found when it begins. A turn is about the middle of the nodes that
+// show, so what is in view stays in view while the drawing turns, also when a panel covers a
+// part of the canvas and the drawing is beside it. A pan or a pinch of a drawing with depth is
+// about the nodes near the fingers: the camera's pivot goes to their depth (the camera itself
+// stays where it is), so they follow the fingers exactly.
+//
+// A drawing that loses its depth (a 3D layout is replaced by a 2D one) is seen again as it was
+// before the depth came: how it was turned in 3D would stay for good where the user can't turn
+// the view.
+//
+// Motion that only eases (a double tap's zoom, the glide after a fling) is skipped when the user
+// prefers reduced motion.
 import {mapControls} from 'w-gl';
+import {createOrbit} from './orbit.js';
 import {wheelPans, checkWheel} from './wheel.js';
+import {createTwoFingers} from './twoFingers.js';
 
 const DEFAULTS = {
   // What a scroll does. 'zoom': every scroll zooms about the pointer, as on a map. 'pan': every
   // scroll pans, as in a drawing tool. 'auto': a mouse wheel zooms and a trackpad's two-finger
   // scroll (one that moves sideways) pans. A pinch and Cmd/Ctrl + wheel zoom in all three.
   wheel: 'zoom',
-  // Rotation and tilt of a 3D view (where the scene allows rotation): right or Alt drag, two-finger
-  // twist and tilt, Q E R F. 'always': a 2D view turns too. false: never.
+  // Turning a 3D view (where the scene allows rotation): a drag, a two-finger twist, Q E R F.
+  // 'always': a 2D view turns too, by a right or Alt drag and a twist. false: never.
   rotate: true,
   doubleTapZoom: true,
   twoFingerTapZoom: true,
   inertia: true,
   keys: true,
-  // Pixels of arc two fingers turn before the camera rotates
+  // Degrees the view turns for each pixel of a drag. In pixels of the page, so a phone's dense
+  // screen turns as fast as any other: half a turn takes 450 pixels
+  rotateSpeed: 0.4,
+  // Pixels of arc two fingers twist before the view rolls, so a pinch doesn't roll it by the
+  // little that fingers always twist
   rotateArc: 25
 };
 
@@ -37,29 +56,40 @@ const KEYS = {
   KeyR: 'tiltUp', KeyF: 'tiltDown'
 };
 const ROTATING = {turnRight: true, turnLeft: true, tiltUp: true, tiltDown: true};
+// Radians a held key adds to the turn each frame: it settles at ten times that, a degree a frame
+const KEY_TURN = Math.PI / 1800;
+// ms without a scroll after which the next one starts a new gesture
+const SCROLL_GAP = 200;
 
 /**
- * Takes over camera input of `scene`. Returns {handler, stop, dispose, getOptions, setOptions}: add
- * `handler` to the input, `stop()` stops the inertia, `setOptions(change)` changes options while
- * the camera runs, and `dispose()` gives the scene back its own controls.
- * `env`: {is3D() (whether the drawing has depth; default true), now(), reducedMotion(),
+ * Takes over camera input of `scene`. Returns {handler, stop, dispose, getOptions, setOptions,
+ * depthChanged, controls}: add `handler` to the input, `stop()` stops the inertia,
+ * `setOptions(change)` changes options while the camera runs, `depthChanged()` is for the view
+ * to call when its layout changes, `controls` is the camera (orbit.js), and `dispose()` gives the
+ * scene back its own controls.
+ * `env`: {is3D() (whether the drawing has depth; default true), depthAt(clientX, clientY) (how
+ * far from the camera the nodes near that point are, or null), shownAt() (the middle of the
+ * nodes that show: {clientX, clientY, depth}, or null), now(), reducedMotion(),
  * requestAnimationFrame, cancelAnimationFrame}, for the view and for tests.
  */
 export function createCamera(scene, options = {}, env = {}) {
   let settings = checked({...DEFAULTS, ...options});
   let raf = env.requestAnimationFrame || (fn => requestAnimationFrame(fn));
   let cancelRaf = env.cancelAnimationFrame || (handle => cancelAnimationFrame(handle));
-  let detached = document.createElement('div');
-  let proxy = Object.create(scene);
-  proxy.getOptions = () => Object.assign({}, scene.getOptions(), {inputTarget: detached});
-  let controls = install(scene, proxy);
+  let now = env.now || (() => performance.now());
+  scene.setCameraController(() => createOrbit(scene, {now, requestAnimationFrame: raf, cancelAnimationFrame: cancelRaf}));
+  let controls = scene.getCameraController();
 
   let is3D = env.is3D || (() => true);
-  let now = env.now || (() => performance.now());
+  let depthAt = env.depthAt || (() => null);
+  let shownAt = env.shownAt || (() => null);
   let reducedMotion = env.reducedMotion || (() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
   // The user turns the view: a 3D one (or any, with rotate: 'always')
   let canRotate = () => !!(settings.rotate && controls.allowRotation && (settings.rotate === 'always' || is3D()));
   let canTwist = () => canRotate() && !!controls.allowPinchRotation;
+  // Whether the drawing has depth now, and how the camera was turned the last time it had none
+  let deep = is3D();
+  let flat = controls.getOrientation();
 
   // Pointers this camera owns, in the order they went down: id -> {p, x, y} (client coordinates
   // the last time the camera moved for them)
@@ -69,6 +99,7 @@ export function createCamera(scene, options = {}, env = {}) {
   let pinched = false;  // a pinch happened since the first pointer went down: no inertia after it
   let gliding = false;  // the pan or rotation records its speed, to glide on after the release
   let scroll = {pans: false, at: -Infinity}; // the scroll gesture going on: whether it pans
+  let scrolled = -Infinity; // when the wheel last turned
 
   let held = new Map(); // key code -> action
   let keyFrame = 0;
@@ -82,15 +113,20 @@ export function createCamera(scene, options = {}, env = {}) {
       owned.set(p.id, {p, x: p.clientX, y: p.clientY});
       if (owned.size >= 2) {
         pinched = true;
-        controls.panAnimation.cancel();
+        stop();
         pinch = null;
       }
     },
     dragstart(p) {
       if (owned.size === 1) {
-        let rotate = canRotate() && p.pointerType !== 'touch' && (p.button === 2 || p.altKey);
+        // A drag turns a drawing with depth and pans a flat one; the right button or Alt does
+        // the other, and the middle button pans
+        let other = p.button === 2 || p.altKey;
+        let rotate = canRotate() && p.button !== 1 && is3D() !== other;
         mode = rotate ? 'rotate' : 'pan';
         stop();
+        if (rotate) aimAtMiddle();
+        else aim(p.clientX, p.clientY);
         gliding = settings.inertia && !reducedMotion();
         if (gliding) (rotate ? controls.rotateAnimation : controls.panAnimation).start();
       }
@@ -103,11 +139,13 @@ export function createCamera(scene, options = {}, env = {}) {
     doubletap(e) {
       // Two quick Shift or Cmd taps add and toggle selection: they don't zoom
       if (!settings.doubleTapZoom || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return false;
+      aim(e.clientX, e.clientY);
       controls.zoomToClientCoordinates(e.clientX, e.clientY, 0.5, !reducedMotion());
       return true;
     },
     twofingertap(e) {
       if (!settings.twoFingerTapZoom) return false;
+      aim(e.clientX, e.clientY);
       controls.zoomToClientCoordinates(e.clientX, e.clientY, -1, !reducedMotion());
       return true;
     },
@@ -120,6 +158,7 @@ export function createCamera(scene, options = {}, env = {}) {
     handler,
     stop,
     dispose,
+    depthChanged,
     controls,
     getOptions: () => ({...settings}),
     setOptions(change) {
@@ -133,6 +172,45 @@ export function createCamera(scene, options = {}, env = {}) {
     controls.rotateAnimation.cancel();
   }
 
+  // The drawing may have gained or lost its depth. With depth, how the flat view was turned is
+  // kept; without it again, the camera turns back to that and looks at the drawing's plane, at
+  // the point that is in the middle of the view.
+  function depthChanged() {
+    let has = is3D();
+    if (has === deep) return;
+    deep = has;
+    if (deep) {
+      flat = controls.getOrientation();
+      return;
+    }
+    stop();
+    controls.setOrientation(flat);
+    let plane = controls.sightToPlane();
+    if (plane) controls.setPivotDistance(plane);
+    controls.redraw();
+  }
+
+  // A gesture begins at a point of the canvas: in a drawing with depth the pivot goes to the
+  // depth of the nodes there. Nothing moves on the screen; what the camera turns and zooms
+  // about does.
+  function aim(clientX, clientY) {
+    if (!is3D()) return;
+    let depth = depthAt(clientX, clientY);
+    if (depth > 0) controls.setPivotDistance(depth);
+  }
+
+  // A turn begins: it is about the middle of the nodes that show (the middle of the canvas when
+  // none does)
+  function aimAtMiddle() {
+    let middle = shownAt();
+    if (!middle) {
+      controls.turnAbout();
+      return;
+    }
+    if (is3D() && middle.depth > 0) controls.setPivotDistance(middle.depth);
+    controls.turnAbout(middle.clientX, middle.clientY);
+  }
+
   function move() {
     if (owned.size === 1) {
       let only = owned.values().next().value;
@@ -140,55 +218,34 @@ export function createCamera(scene, options = {}, env = {}) {
       only.x = only.p.clientX;
       only.y = only.p.clientY;
       if (!dx && !dy) return;
-      if (mode === 'rotate') controls.rotateByAbsoluteOffset(dx, dy);
-      else controls.panByAbsoluteOffset(dx, dy);
+      if (mode === 'rotate') {
+        // What is under the pointer goes the way the pointer goes
+        let speed = settings.rotateSpeed * Math.PI / 180;
+        controls.turn(-dy * speed, -dx * speed, 0);
+      } else {
+        controls.panByAbsoluteOffset(dx, dy);
+      }
       controls.redraw();
       return;
     }
     let iterator = owned.values();
     let a = iterator.next().value, b = iterator.next().value;
-    let ax = a.p.clientX, ay = a.p.clientY, bx = b.p.clientX, by = b.p.clientY;
-    if (!pinch) pinch = {state: 'unknown', turned: 0, ax: a.x, ay: a.y, bx: b.x, by: b.y};
-
-    let before = Math.hypot(b.x - a.x, b.y - a.y), after = Math.hypot(bx - ax, by - ay);
-    let turn = Math.atan2(by - ay, bx - ax) - Math.atan2(b.y - a.y, b.x - a.x);
-    if (turn > Math.PI) turn -= 2 * Math.PI;
-    if (turn < -Math.PI) turn += 2 * Math.PI;
-    pinch.turned += turn;
-    classify(ax, ay, bx, by, after);
-
-    let cx = (ax + bx) / 2, cy = (ay + by) / 2;
-    if (pinch.state === 'tilt') {
-      controls.rotateByAbsoluteOffset(0, ((ay - a.y) + (by - b.y)) / 2);
-      controls.redraw();
-    } else {
-      if (pinch.state === 'turn') controls.rotateByAngle(turn, 0);
-      controls.panByAbsoluteOffset(cx - (a.x + b.x) / 2, cy - (a.y + b.y) / 2);
-      controls.redraw();
-      // Zoom about the fingers' centre: the distance between them scales the view exactly
-      if (before > 0 && after > 0) controls.zoomToClientCoordinates(cx, cy, 1 - before / after);
+    // Two fingers pinch and pan, and where the view turns they twist it (twoFingers.js)
+    if (!pinch) {
+      pinch = createTwoFingers(settings, a.x, a.y, b.x, b.y);
+      aim((a.x + b.x) / 2, (a.y + b.y) / 2);
     }
+    let step = pinch.move(a.p.clientX, a.p.clientY, b.p.clientX, b.p.clientY, canTwist());
+    if (step.panX || step.panY) controls.panByAbsoluteOffset(step.panX, step.panY);
+    // About the fingers' centre: what is between them stays between them
+    if (step.turn) controls.rollAt(step.cx, step.cy, step.turn);
+    controls.redraw();
+    // The distance between the fingers scales the view exactly
+    if (step.zoom) controls.zoomToClientCoordinates(step.cx, step.cy, step.zoom);
     owned.forEach(state => {
       state.x = state.p.clientX;
       state.y = state.p.clientY;
     });
-  }
-
-  // Two fingers either turn (after `rotateArc` pixels of arc; they also zoom then), tilt (both move
-  // up or down together while level), or just pinch and pan
-  function classify(ax, ay, bx, by, distance) {
-    if (pinch.state !== 'unknown' || !canRotate()) return;
-    if (canTwist() && Math.abs(pinch.turned) * distance / 2 > settings.rotateArc) {
-      pinch.state = 'turn';
-      return;
-    }
-    let level = Math.abs(Math.atan2(pinch.by - pinch.ay, pinch.bx - pinch.ax));
-    level = Math.min(level, Math.PI - level);
-    let va = ay - pinch.ay, vb = by - pinch.by;
-    let sideways = Math.abs(ax - pinch.ax) + Math.abs(bx - pinch.bx);
-    if (level < Math.PI / 3 && va * vb > 0 && Math.abs(va + vb) > 42 && sideways < 20) {
-      pinch.state = 'tilt';
-    }
   }
 
   function release(p, abrupt) {
@@ -207,6 +264,9 @@ export function createCamera(scene, options = {}, env = {}) {
 
   function wheel(w) {
     stop();
+    let time = now();
+    if (time - scrolled > SCROLL_GAP) aim(w.clientX, w.clientY);
+    scrolled = time;
     if (!w.ctrlKey && !w.metaKey && scrollPans(w)) {
       controls.panByAbsoluteOffset(-w.deltaX, -w.deltaY);
       controls.redraw();
@@ -227,6 +287,7 @@ export function createCamera(scene, options = {}, env = {}) {
     if (!settings.keys || e.ctrlKey || e.metaKey || e.altKey) return false;
     let action = KEYS[e.code] || KEYS[e.key];
     if (!action || (ROTATING[action] && !canRotate())) return false;
+    if (!held.size && !keyFrame) aimAtMiddle();
     held.set(e.code || e.key, action);
     startKeys();
     return true;
@@ -253,8 +314,9 @@ export function createCamera(scene, options = {}, env = {}) {
     held.forEach(action => { wants[action] = 1; });
     motion.x = settle(motion.x * 0.9 + wants.left - wants.right, 0.5);
     motion.y = settle(motion.y * 0.9 + wants.up - wants.down, 0.5);
-    motion.turn = settle(motion.turn * 0.9 + (wants.turnLeft - wants.turnRight) / 2, Math.PI / 360);
-    motion.tilt = settle(motion.tilt * 0.9 + (wants.tiltUp - wants.tiltDown) / 6, Math.PI / 360);
+    // As a drag to the right and a drag down turn the view
+    motion.turn = settle(motion.turn * 0.9 + (wants.turnLeft - wants.turnRight) * KEY_TURN, KEY_TURN / 2);
+    motion.tilt = settle(motion.tilt * 0.9 + (wants.tiltUp - wants.tiltDown) * KEY_TURN, KEY_TURN / 2);
     motion.zoom = settle(motion.zoom * 0.7 + wants.in - wants.out, 0.5);
     let moved = false;
     if (motion.x || motion.y) {
@@ -262,7 +324,7 @@ export function createCamera(scene, options = {}, env = {}) {
       moved = true;
     }
     if (motion.turn || motion.tilt) {
-      controls.rotateByAbsoluteOffset(motion.turn, motion.tilt);
+      controls.turn(-motion.tilt, -motion.turn, 0);
       moved = true;
     }
     if (motion.zoom) {
@@ -281,23 +343,22 @@ export function createCamera(scene, options = {}, env = {}) {
     keyFrame = 0;
     owned.clear();
     held.clear();
-    install(scene, scene);
+    giveBack(scene);
   }
 }
 
-// New map controls for `scene`, made through `sceneLike`, that keep the camera where it is.
-// Map controls start at distance 1 from the centre; setViewBox() takes the distance from the
-// camera's position instead.
-function install(scene, sceneLike) {
+// The scene gets map controls of its own again, with the camera where it is (straight above:
+// map controls start at distance 1 from the centre, and setViewBox() takes the distance from
+// the camera's position instead)
+function giveBack(scene) {
   let view = scene.getDrawContext().view;
   let position = [view.position[0], view.position[1], view.position[2]];
-  scene.setCameraController(() => mapControls(sceneLike));
+  scene.setCameraController(() => mapControls(scene));
   let controls = scene.getCameraController();
   view.position[0] = position[0];
   view.position[1] = position[1];
   view.position[2] = position[2];
   controls.setViewBox();
-  return controls;
 }
 
 function settle(value, threshold) {

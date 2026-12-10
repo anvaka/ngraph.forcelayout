@@ -57,13 +57,12 @@ const WHEEL_ROWS = {
 // Pointer gestures: the same for a mouse, a pen and a finger (only the reach differs)
 const GESTURES = [
   ['Drag a node or its label', 'moves it; what lights up is what moves'],
-  ['Drag the background', 'pans; so does a right or middle drag'],
-  ['Two fingers', 'pinch to zoom and pan, also while one holds a node'],
+  ['Drag the background', 'pans a 2D drawing and turns a 3D one; a right or middle drag pans'],
+  ['Two fingers', 'pan and pinch to zoom, twist to roll (3D); also while one holds a node'],
   WHEEL,
   ['Double click or tap', 'zoom in; a two-finger tap zooms out'],
   ['Click or tap a node', 'its details and neighbours; Shift adds, Cmd/Ctrl toggles; the background clears'],
-  ['Shift drag, or long press', 'on the background: a box that selects'],
-  ['Right or Alt drag, twist', 'rotate and tilt (3D)']
+  ['Shift drag, or long press', 'on the background: a box that selects']
 ];
 
 const HELP = [
@@ -76,7 +75,7 @@ const HELP = [
   ['/', 'search'],
   ['Escape', 'close, clear, then leave the nodes'],
   ['WASD, + and −', 'move and zoom the camera'],
-  ['Q E, R F', 'turn and tilt the camera (3D)']
+  ['Q E, R F', 'turn the drawing (3D)']
 ];
 
 const CARD_STYLE = 'position:fixed;z-index:2147483646;max-width:360px;padding:8px 10px;border-radius:4px;' +

@@ -120,6 +120,67 @@ export function projectAll(state) {
   return {x: xs, y: ys, radius, onScreen: visible, width, height};
 }
 
+// How many nodes depthNear() looks at, at most (every k-th of more)
+const DEPTH_SAMPLE = 4000;
+
+/**
+ * How far from the camera the nodes near a point of the canvas are: the middle one of the
+ * depths of the nodes that show within `radius` pixels of (sx, sy), or of all that show on the
+ * canvas when none is that near. Null when no node shows. The camera turns and zooms about that
+ * depth, so that it is about what the user looks at.
+ */
+export function depthNear(state, sx, sy, radius) {
+  let {pos, D, count, projector} = state;
+  let m = projector.mvp, width = projector.width, height = projector.height;
+  let near = [], all = [];
+  let stride = Math.max(1, Math.floor(count / DEPTH_SAMPLE));
+  for (let i = 0; i < count; i += stride) {
+    let j = i * D;
+    let x = pos[j], y = D > 1 ? pos[j + 1] : 0, z = D > 2 ? pos[j + 2] : 0;
+    // (the depth along the line of sight, for a camera with perspective)
+    let w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (!(w > 0)) continue;
+    let px = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) * 0.5 * width;
+    let py = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * 0.5 * height;
+    if (!(px >= 0 && py >= 0 && px <= width && py <= height)) continue;
+    all.push(w);
+    if (Math.hypot(px - sx, py - sy) <= radius) near.push(w);
+  }
+  let depths = near.length ? near : all;
+  return depths.length ? middleOf(depths) : null;
+}
+
+/**
+ * The middle of the nodes that show on the canvas: {x, y, depth}, the middle one of their places
+ * across, of their places down (pixels) and of their depths. Null when no node shows. The camera
+ * turns about it, so what is in view stays in view while it turns.
+ */
+export function shownMiddle(state) {
+  let {pos, D, count, projector} = state;
+  let m = projector.mvp, width = projector.width, height = projector.height;
+  let xs = [], ys = [], depths = [];
+  let stride = Math.max(1, Math.floor(count / DEPTH_SAMPLE));
+  for (let i = 0; i < count; i += stride) {
+    let j = i * D;
+    let x = pos[j], y = D > 1 ? pos[j + 1] : 0, z = D > 2 ? pos[j + 2] : 0;
+    let w = m[3] * x + m[7] * y + m[11] * z + m[15];
+    if (!(w > 0)) continue;
+    let px = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) * 0.5 * width;
+    let py = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * 0.5 * height;
+    if (!(px >= 0 && py >= 0 && px <= width && py <= height)) continue;
+    xs.push(px);
+    ys.push(py);
+    depths.push(w);
+  }
+  if (!xs.length) return null;
+  return {x: middleOf(xs), y: middleOf(ys), depth: middleOf(depths)};
+}
+
+function middleOf(values) {
+  values.sort((a, b) => a - b);
+  return values[Math.floor(values.length / 2)];
+}
+
 // 2D: scan in the plane z = 0. Returns false when the camera can't map pixels to that plane well
 // enough (then every node is projected instead).
 function scanPlane(state, sx, sy, reach, around, sticky, bonus, best) {
