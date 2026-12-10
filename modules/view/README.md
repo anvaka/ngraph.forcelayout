@@ -325,7 +325,10 @@ listen on a detached element, and the view drives them.
 | Arrows or WASD, + and −, Q and E, R and F | pan, zoom, and in 3D rotate and tilt, while held |
 
 A 2D drawing doesn't turn under the user's hands (the fit module may still turn it to the
-screen's shape). Rotation and tilt work only where the scene allows rotation. The zoom of a double
+screen's shape). When a 3D layout is replaced by a 2D one (`setLayout()`), the camera goes back to
+the angles it had before the drawing had depth, and looks at the drawing's plane again: the tilt
+and the turn of the 3D view don't stay where nobody can undo them. Rotation and tilt work only
+where the scene allows rotation. The zoom of a double
 tap eases in, and a fling glides on, unless the user prefers reduced motion.
 
 What a scroll does is the camera's `wheel` option:
@@ -731,8 +734,9 @@ box first opens. Fires `search` ({node, query}). API: `open(text)`, `close()`, `
 `view.use(fitLayout, {padding, labelRoom, maxScale, ease, bulk, bulkSlack, tilt, key, orient, minRoom})`:
 the camera keeps the whole drawing in view, inside the part of the canvas that nothing covers
 (see [What the user sees](#what-the-user-sees)), until the user moves it. The drawing's bulk is
-framed (a few far pieces don't shrink the rest), labels get room at the sides, a 3D layout is
-tilted once, and a settled 2D drawing turns to the screen's long side (not while the visitor
+framed (a few far pieces don't shrink the rest), labels get room at the sides, a 3D layout seen
+from straight above is tilted once (whether the fit follows it or not), a new layout is fitted
+at once while the fit follows, and a settled 2D drawing turns to the screen's long side (not while the visitor
 points at a node: it doesn't turn under a resting pointer, a focus or a selection; and not
 while nodes are [boxes](#boxes), which stay level). A free area smaller than
 `minRoom` (120 px) each way, such as the strip above a soft keyboard, doesn't move the camera, and
