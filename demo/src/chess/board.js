@@ -41,9 +41,10 @@ let paths = null;
 
 /**
  * Draws `position` ({squares, from, to}, see positionAfter()) in a square of `size` at the
- * context's origin, white at the bottom.
+ * context's origin, white at the bottom. `options.coordinates` writes the letters of the files
+ * and the numbers of the ranks in the squares along two edges.
  */
-export function drawBoard(context, size, position) {
+export function drawBoard(context, size, position, options = {}) {
   if (!paths) paths = outlines();
   let squares = position.squares;
   // Whole pixels, so that no line of the page shows between two squares
@@ -62,6 +63,20 @@ export function drawBoard(context, size, position) {
     }
   }
   let side = size / 8;
+  if (options.coordinates) {
+    // In the ink of the other kind of square, small in a corner, as printed boards have them
+    context.font = `600 ${side * 0.21}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+    for (let i = 0; i < 8; ++i) {
+      context.fillStyle = i % 2 === 0 ? COLORS.light : COLORS.dark;
+      context.textBaseline = 'alphabetic';
+      context.textAlign = 'right';
+      context.fillText(String.fromCharCode(97 + i), (i + 1) * side - side * 0.07, size - side * 0.08);
+      context.fillStyle = i % 2 === 0 ? COLORS.light : COLORS.dark;
+      context.textBaseline = 'top';
+      context.textAlign = 'left';
+      context.fillText(String(i + 1), side * 0.07, (7 - i) * side + side * 0.07);
+    }
+  }
   context.lineJoin = 'round';
   for (let square = 0; square < 64; ++square) {
     let piece = squares[square];

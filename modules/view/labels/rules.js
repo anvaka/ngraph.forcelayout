@@ -33,6 +33,9 @@ const DEFAULTS = {
   // A node wider than this many CSS pixels gets no label: it is large enough to say what it is
   // itself, with a caption in its picture. 0: every node may have one
   upTo: 0,
+  // A node narrower than this many CSS pixels gets no label: where nodes have sizes that mean
+  // something, the names of the small ones come as the camera comes closer. 0: any size
+  from: 0,
   every: 250,
   fade: 300,
   maxLength: 40

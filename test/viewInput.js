@@ -796,6 +796,11 @@ test('findNodes: label starts, then word starts, then contains, then ids; more l
     t.same(two.map(function (f) { return f.label; }), ['Valentine', 'va-id'], 'the best two');
     t.equal(two.total, 5, 'and how many there were');
     t.same(m.findNodes(index, '  ', 10), [], 'nothing for blank text');
+    // More text to look in, after the label
+    var more = m.buildSearchIndex(graph, labelOf, function (node) { return node.id === 'n3' ? 'bishop of Digne' : ''; });
+    t.same(m.findNodes(more, 'digne', 10).map(function (f) { return f.label; }), ['Gervais'], 'the extra text of a node is searched');
+    t.equal(m.findNodes(more, 'digne', 10)[0].rank, 1, 'as a word of the label is');
+    t.equal(m.findNodes(more, 'va', 10).length, m.findNodes(index, 'va', 10).length, 'and labels match as before');
   });
 });
 

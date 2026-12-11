@@ -35,20 +35,6 @@ export function drawCaption(context, x, y, width, height, family, name) {
   }
 }
 
-/**
- * The name of a line as its caption has it: {family, name}. A line whose name starts with the
- * name of the line it continues ("Sicilian Defense" under "Sicilian Defense: Najdorf
- * Variation") is named by what it adds, and the rest is its family.
- */
-export function captionOf(label, parentLabel) {
-  if (parentLabel && label.startsWith(parentLabel)) {
-    let rest = label.slice(parentLabel.length).replace(/^[:,]?\s+/, '');
-    if (rest && rest !== label) return {family: parentLabel, name: rest};
-  }
-  let at = label.lastIndexOf(': ');
-  return at > 0 ? {family: label.slice(0, at), name: label.slice(at + 2)} : {family: '', name: label};
-}
-
 // `text` on at most `most` lines no wider than `room`: broken between words, the last line cut
 function wrap(context, text, room, most) {
   let words = text.split(/\s+/), lines = [], line = '';

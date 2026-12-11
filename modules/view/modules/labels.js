@@ -61,9 +61,14 @@
 // - `clear` (0: off): nodes at least this many CSS pixels wide on the screen are kept clear of
 //   other nodes' labels. For drawings whose nodes hold something to look at (icons, names in
 //   boxes): the labels go between them.
-// - `upTo` (0: off): a node wider than this many CSS pixels on the screen gets no label. For
+// - `upTo` (0: off): a node wider than this many CSS pixels on the screen gets no label (nor
+//   one in front when it is pointed at). For
 //   nodes that say what they are once they are large (a picture with a caption in it): the
 //   labels name the small ones, and go as the camera comes close.
+// - `from` (0: off): a node narrower than this many CSS pixels on the screen gets no label
+//   (a selected or pointed one still does). Where the sizes of nodes mean something, the far
+//   view names the large ones only, and the small ones get their names as the camera comes
+//   closer.
 //
 // API: update(options) (new options; importance, text and look are read again), refresh() (labels
 // read again), get() (the labelled nodes), boxes() (the labels on the canvas now: [{node, x, y,
@@ -320,7 +325,7 @@ export default {
       let spacing = spacingFor(settings.spacing, screen, max);
       let fadingOut = fadingBoxes(screen, now);
       // The width of each node on the screen, when a rule asks for it
-      widths = settings.clear > 0 || settings.upTo > 0 ? ctx.nodeShapes().shapes : null;
+      widths = settings.clear > 0 || settings.upTo > 0 || settings.from > 0 ? ctx.nodeShapes().shapes : null;
       let large = settings.clear > 0 ? largeNodes(screen, widths, settings.clear) : [];
       let selecting = ctx.flags.ids(SELECTED).length > 0;
       if (selecting && !hadSelection) {
@@ -372,8 +377,13 @@ export default {
         let body = ctx.layout.getBody(node.id);
         let row = body ? body.index : -1;
         if (row < 0 || row >= screen.x.length || !screen.onScreen[row]) return;
-        // Large enough to say what it is itself
-        if (settings.upTo > 0 && widths && sidesOn(screen, widths, row)[0] > settings.upTo) return;
+        if (widths) {
+          let wide = sidesOn(screen, widths, row)[0];
+          // Large enough to say what it is itself
+          if (settings.upTo > 0 && wide > settings.upTo) return;
+          // Too small to be named from this far
+          if (settings.from > 0 && !forced && wide < settings.from) return;
+        }
         taken.add(node.id);
         let tier = ranked.tier[row];
         let size = sizeOf(node, tier);
@@ -494,6 +504,14 @@ export default {
       let time = (now - epoch) / 1000;
       // The hover module flags a node once the pointer rests on it
       let ids = new Set(ctx.flags.ids(FOCUSED).concat(ctx.flags.ids(DRAGGED), ctx.flags.ids(HOVERED)));
+      // A node large enough to say what it is itself (`upTo`) gets no label in front either
+      if (settings.upTo > 0) {
+        ids.forEach(id => {
+          let node = graph.getNode(id);
+          let disc = node && ctx.discsOf([node])[0];
+          if (disc && (disc.width || 2 * disc.radius) > settings.upTo) ids.delete(id);
+        });
+      }
       shown.forEach((label, id) => {
         if (!label.front || ids.has(id)) return;
         label.front = false;

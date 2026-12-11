@@ -14,7 +14,14 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1.0">
     <title>Chess openings: a map of 3,866 named lines</title>
-    <meta name="description" content="Every named chess opening as a board on one map. Each board continues the line of the board it hangs from.">
+    <meta name="description" content="Every named chess opening as a board on one map. Choose an opening and walk its line move by move.">
+    <meta property="og:title" content="Chess openings: a map of 3,866 named lines">
+    <meta property="og:description" content="Every named chess opening as a board on one map. Choose an opening and walk its line move by move.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://anvaka.github.io/ngraph.forcelayout/chess.html">
+    <meta property="og:image" content="https://anvaka.github.io/ngraph.forcelayout/chess-openings.jpg">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="theme-color" content="#0e1624">
     <style>
 * {
   box-sizing: border-box;
@@ -34,87 +41,230 @@ canvas#cnv {
   height: 100%;
   inset: 0;
 }
-.about {
+button {
+  font: inherit;
+  color: inherit;
+}
+button:focus-visible, a:focus-visible {
+  outline: 2px solid #7fe7ef;
+  outline-offset: 1px;
+}
+.dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+
+/* The panel: what the map is, or the opening that is selected */
+.panel {
   position: absolute;
   left: 12px;
   top: 12px;
-  width: 300px;
+  width: 320px;
   max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #33415a transparent;
   padding: 14px 16px;
   background: #151e2d;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 12px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
 }
-.about h1 {
-  margin: 0 0 6px;
+.panel h1 {
+  margin: 0 0 10px;
   font-size: 17px;
   font-weight: 600;
 }
-.about p {
-  margin: 0 0 10px;
-  font-size: 14px;
-  line-height: 1.45;
-  color: #b9c3d2;
-}
-.about .actions {
+.bar .actions, .starts {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
-.about button {
-  font: inherit;
-  font-size: 14px;
+.bar button, .starts button, .foot button, .foot a {
+  font-size: 13px;
+  line-height: 1.2;
   color: #e6ebf2;
   background: #202b3d;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: 8px;
-  padding: 7px 12px;
+  padding: 6px 10px;
   cursor: pointer;
+  text-decoration: none;
 }
-.about button:hover {
+.bar button:hover, .starts button:hover, .foot button:hover, .foot a:hover {
   background: #2a374d;
 }
-.about button:focus-visible, .about a:focus-visible {
-  outline: 2px solid #7fe7ef;
-  outline-offset: 2px;
+.about p {
+  margin: 12px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #b9c3d2;
+}
+.about h2, .line h3 {
+  margin: 14px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #8f9bad;
+}
+.starts button {
+  border-radius: 999px;
+  background: none;
+}
+.legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #b9c3d2;
 }
 .about .credit {
-  margin: 10px 0 0;
+  margin-top: 12px;
   font-size: 12px;
   color: #8f9bad;
 }
 .about a {
   color: #9fd8ff;
 }
-.about kbd {
-  font: inherit;
-  padding: 0 5px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
+.reading .about {
+  display: none;
+}
+
+/* The opening that is selected */
+.line:empty {
+  display: none;
+}
+.line {
+  margin-top: 12px;
+}
+.line .family {
+  font-size: 13px;
+  line-height: 1.35;
+  color: #a7b2c2;
+}
+.line .words {
+  /* (room for the button that closes) */
+  padding-right: 28px;
+}
+.line .close {
+  float: right;
+  width: 26px;
+  height: 26px;
+  margin: -3px -6px 0 0;
+  padding: 0;
+  font-size: 20px;
+  line-height: 1;
+  color: #a7b2c2;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.line .close:hover {
+  color: #e6ebf2;
+  background: #202b3d;
+}
+.line .board {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  margin-top: 10px;
   border-radius: 4px;
 }
-/* A node's card (the view's tooltip): the board, then what the line is */
+.line .name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.line .facts {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #a7b2c2;
+}
+.line ol, .line ul {
+  list-style: none;
+  margin: 0 -8px;
+  padding: 0;
+}
+.line .row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+}
+.line button.row {
+  cursor: pointer;
+}
+.line button.row:hover {
+  background: #202b3d;
+}
+.line [aria-current] .row {
+  background: #1d2b42;
+}
+.line .moves {
+  flex: none;
+  max-width: 100%;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.line .what {
+  flex: 1 1 96px;
+  min-width: 0;
+  color: #b9c3d2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.line .more, .line h3 .count {
+  flex: none;
+  font-size: 12px;
+  font-weight: 400;
+  color: #8f9bad;
+}
+.line h3 .count {
+  margin-left: 6px;
+}
+.line .foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+/* The card of a board that is pointed at (the view's tooltip) */
 .opening canvas {
   display: block;
   border-radius: 4px;
   margin-bottom: 8px;
 }
 .opening {
-  width: 232px;
+  width: 200px;
   font-size: 13px;
   line-height: 1.4;
 }
 .opening .name {
   font-weight: 600;
-  font-size: 14px;
 }
 .opening .moves {
   margin-top: 2px;
+  color: #b9c3d2;
   font-variant-numeric: tabular-nums;
 }
-.opening .facts {
-  margin-top: 4px;
-  color: #a7b2c2;
-}
+
 #no-webgl {
   display: none;
   position: absolute;
@@ -128,36 +278,113 @@ canvas#cnv {
 .no-webgl #no-webgl {
   display: flex;
 }
-.no-webgl canvas#cnv, .no-webgl .about {
+.no-webgl canvas#cnv, .no-webgl .panel {
   display: none;
 }
-@media (max-width: 520px) {
-  .about {
+
+/* A phone: the panel is a strip at the top, and the selected opening a sheet at the bottom */
+@media (max-width: 640px) {
+  .panel {
+    left: 8px;
+    right: 8px;
+    top: 8px;
     width: auto;
-    right: 12px;
+    max-width: none;
     padding: 10px 12px;
   }
-  .about p.how, .about .credit {
+  .about .how, .about h2, .legend, .about .credit {
     display: none;
+  }
+  .about p {
+    margin-top: 8px;
+    font-size: 13px;
+  }
+  .starts {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    margin: 10px -12px 0;
+    padding: 0 12px;
+    scrollbar-width: none;
+  }
+  .starts button {
+    flex: none;
+  }
+  .reading .panel {
+    top: auto;
+    bottom: 8px;
+    max-height: 46vh;
+    max-height: 46dvh;
+  }
+  .reading .bar {
+    display: none;
+  }
+  .line {
+    display: grid;
+    grid-template-columns: 112px 1fr auto;
+    column-gap: 12px;
+    margin-top: 0;
+  }
+  .line > * {
+    grid-column: 1 / -1;
+  }
+  .line .board {
+    grid-column: 1;
+    grid-row: 1;
+    margin-top: 0;
+  }
+  .line .words {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: center;
+    padding-right: 0;
+  }
+  .line .close {
+    grid-column: 3;
+    grid-row: 1;
+    float: none;
+    margin: -4px -4px 0 0;
+  }
+  .line .name {
+    font-size: 16px;
   }
 }
     </style>
   </head>
   <body>
     <noscript>
-      <strong>This page lays out a graph with JavaScript: please turn JavaScript on to see it.</strong>
+      <strong>This page draws a map of chess openings with JavaScript: please turn JavaScript on to see it.</strong>
     </noscript>
     <main><canvas id='cnv'></canvas></main>
-    <section class='about' aria-label='About this map'>
-      <h1>Chess openings</h1>
-      <p>3,866 named openings, each a board. A board hangs from the shorter line it continues, so every path from the starting position is a line being played.</p>
-      <p class='how'>Zoom in to read a position, point at a board for its moves, or press <kbd>/</kbd> to find the opening you play.</p>
-      <div class='actions'>
-        <button type='button' id='search'>Search</button>
-        <button type='button' id='whole'>Whole map</button>
-      </div>
-      <p class='credit'>Openings: <a href='https://github.com/lichess-org/chess-openings' target='_blank' rel='noopener'>lichess</a> (CC0). Layout and drawing: <a href='https://github.com/anvaka/ngraph.forcelayout' target='_blank' rel='noopener'>ngraph.forcelayout</a>.</p>
-    </section>
+    <aside class='panel'>
+      <header class='bar'>
+        <h1>Chess openings</h1>
+        <div class='actions'>
+          <button type='button' id='search'>Search</button>
+          <button type='button' id='surprise'>Surprise me</button>
+          <button type='button' data-whole>Whole map</button>
+        </div>
+      </header>
+      <section class='about' aria-label='About this map'>
+        <p>Every named opening as a board: 3,866 of them. A board hangs from the shorter line it continues, so a path from the starting position is a game being opened.</p>
+        <p class='how'>Zoom in to read the boards, or choose an opening and walk its line move by move.</p>
+        <h2>Start from</h2>
+        <div class='starts'>
+          <button type='button' data-line='e4_c5'>Sicilian Defense</button>
+          <button type='button' data-line='e4_e5_Nf3_Nc6_Bb5'>Ruy Lopez</button>
+          <button type='button' data-line='e4_e5_Nf3_Nc6_Bc4'>Italian Game</button>
+          <button type='button' data-line='d4_d5_c4'>Queen's Gambit</button>
+          <button type='button' data-line='e4_e6'>French Defense</button>
+          <button type='button' data-line='e4_c6'>Caro-Kann</button>
+          <button type='button' data-line='e4_e5_f4'>King's Gambit</button>
+          <button type='button' data-line='d4_Nf6_c4_e6_Nc3_Bb4'>Nimzo-Indian</button>
+          <button type='button' data-line='c4'>English Opening</button>
+        </div>
+        <h2>Colors</h2>
+        <ul id='legend' class='legend'></ul>
+        <p class='credit'>Openings: <a href='https://github.com/lichess-org/chess-openings' target='_blank' rel='noopener'>lichess</a> (CC0). Layout and drawing: <a href='https://github.com/anvaka/ngraph.forcelayout' target='_blank' rel='noopener'>ngraph.forcelayout</a>.</p>
+      </section>
+      <section id='line' class='line' aria-label='The selected opening'></section>
+    </aside>
     <div id='no-webgl'>
       <p>This page draws with WebGL, which is not available in this browser.</p>
     </div>

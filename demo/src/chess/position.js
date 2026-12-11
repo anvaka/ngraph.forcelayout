@@ -15,26 +15,45 @@ const DIAGONAL = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
 
 /**
  * Plays `moves` ("1. e4 e5 2. Nf3", numbers and marks like "+" or "!" are skipped) from the
- * starting position. Returns {squares, from, to, plies}: `squares` has 64 characters, a1 first
- * and h8 last, a capital for a white piece (KQRBNP), a small letter for a black one and a space
- * for an empty square; `from` and `to` are the squares of the last move (-1 before any).
+ * starting position. Returns {squares, from, to, plies, fen}: `squares` has 64 characters, a1
+ * first and h8 last, a capital for a white piece (KQRBNP), a small letter for a black one and a
+ * space for an empty square; `from` and `to` are the squares of the last move (-1 before any);
+ * `fen` is the position as chess programs read it (Forsyth-Edwards Notation).
  * Throws when a move can't be played.
  */
 export function positionAfter(moves) {
   let squares = START.split('');
   let white = true, from = -1, to = -1, plies = 0;
+  // For the FEN: who may still castle, the square a pawn has just passed, and the moves since
+  // a pawn moved or a piece was taken
+  let castles = 'KQkq', passed = '-', quiet = 0;
   String(moves || '').split(/\s+/).forEach(token => {
     let text = token.replace(/^\d+\.+/, '').replace(/[+#!?]+$/, '');
     if (!text) return;
     let move = read(squares, text, white);
     if (!move) throw new Error(`Can't play ${token} after ${plies} moves of "${moves}"`);
+    let pawn = squares[move.from].toUpperCase() === 'P';
+    quiet = pawn || squares[move.to] !== ' ' ? 0 : quiet + 1;
+    passed = pawn && Math.abs(move.to - move.from) === 16 ? nameOf((move.from + move.to) / 2) : '-';
+    // A king or a rook that leaves its square, or a rook taken on it, ends that castling
+    castles = castles.split('').filter(side => !CASTLE_SQUARES[side].some(square => square === move.from || square === move.to)).join('');
     play(squares, move);
     from = move.from;
     to = move.to;
     white = !white;
     plies += 1;
   });
-  return {squares: squares.join(''), from, to, plies};
+  let rows = [];
+  for (let row = 7; row >= 0; --row) rows.push(squares.slice(8 * row, 8 * row + 8).join('').replace(/ +/g, gap => gap.length));
+  let fen = `${rows.join('/')} ${white ? 'w' : 'b'} ${castles || '-'} ${passed} ${quiet} ${(plies >> 1) + 1}`;
+  return {squares: squares.join(''), from, to, plies, fen};
+}
+
+// The squares of the king and the rook of each castling: e1 and h1 for white's short one
+const CASTLE_SQUARES = {K: [4, 7], Q: [4, 0], k: [60, 63], q: [60, 56]};
+
+function nameOf(square) {
+  return String.fromCharCode(97 + square % 8) + ((square >> 3) + 1);
 }
 
 /** The number of square `name` ("e4"): 0 is a1, 7 is h1, 63 is h8 */

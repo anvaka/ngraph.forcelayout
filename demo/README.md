@@ -7,6 +7,13 @@ If you drop any `.dot` file into the browser window the demo will attempt to vis
 A second page, `chess.html` (`src/chess/`), is a map of 3,866 named chess openings: every node
 is a board with the position after the opening's moves, drawn by code from the moves, with the
 name under it. It shows a layout that knows the size of its nodes and a picture in each node.
+An opening that is selected fills a panel with the line that leads to it and the lines that
+continue it, each a step to take.
+
+The map's layout is computed ahead of time, so the page shows it at once:
+`node demo/src/chess/bake.mjs` runs the layout the page would run and writes
+`public/graphs/data/chess-openings.layout.json`. Run it again after the openings or
+`src/chess/shape.js` change; without the file the page runs the layout itself.
 
 
 ### Compiles and hot-reloads for development

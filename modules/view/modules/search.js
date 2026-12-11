@@ -14,7 +14,10 @@
 // The box is an ARIA combobox with a listbox, so screen readers read the matches.
 //
 // Events: 'search' ({node, query}) when a node is picked.
-// Options: `limit` (8), `key` ('/'), `placeholder` ('Find a node').
+// Options: `limit` (8), `key` ('/'), `placeholder` ('Find a node'), `text` (`node => string`:
+// more of a node that search looks in, after its label: a description, the moves of a chess
+// opening), `detail` (`node => string`: what a match shows beside its label; without it, its
+// number of links).
 // API: open(text), close(), find(text) (the matching nodes), dispose().
 //
 // The box opens at the top of what shows of the canvas, beside a panel that covers part of it
@@ -81,7 +84,7 @@ export default {
     }
 
     function getIndex() {
-      if (!index) index = buildSearchIndex(ctx.graph, ctx.labelOf);
+      if (!index) index = buildSearchIndex(ctx.graph, ctx.labelOf, options.text);
       return index;
     }
 
@@ -176,7 +179,8 @@ export default {
         label.textContent = match.label;
         label.style.cssText = 'overflow:hidden;text-overflow:ellipsis;white-space:nowrap;';
         let links = document.createElement('span');
-        links.textContent = match.degree === 1 ? '1 link' : `${match.degree} links`;
+        links.textContent = options.detail ? options.detail(match.node) || '' :
+          match.degree === 1 ? '1 link' : `${match.degree} links`;
         links.style.cssText = 'opacity:0.6;white-space:nowrap;font-size:12px;';
         option.appendChild(label);
         option.appendChild(links);
@@ -240,14 +244,18 @@ export default {
   }
 };
 
-/** What search looks in: one entry per node with its label, lowercased text and links */
-export function buildSearchIndex(graph, labelOf) {
+/**
+ * What search looks in: one entry per node with its label, lowercased text and links. `textOf`
+ * (`node => string`, optional) gives more text to look in, after the label.
+ */
+export function buildSearchIndex(graph, labelOf, textOf) {
   let entries = [];
   graph.forEachNode(node => {
     let label = labelOf ? labelOf(node) : String(node.id);
+    let more = textOf ? textOf(node) : '';
     let links = 0;
     graph.forEachLinkedNode(node.id, () => { links += 1; });
-    entries.push({node, label, text: label.toLowerCase(), id: String(node.id).toLowerCase(), degree: links});
+    entries.push({node, label, text: (more ? label + ' ' + more : label).toLowerCase(), id: String(node.id).toLowerCase(), degree: links});
   });
   return entries;
 }

@@ -684,7 +684,7 @@ show icons yet.
 
 ### labels
 
-`view.use(labelNodes, {importance, max, tiers, font, color, halo, haloWidth, gap, every, fade, maxLength, clear, upTo})`:
+`view.use(labelNodes, {importance, max, tiers, font, color, halo, haloWidth, gap, every, fade, maxLength, clear, from, upTo})`:
 node labels that stay put while the layout moves.
 
 * **What gets a label.** Every node has a fixed importance, ranked once per graph change: its links
@@ -719,7 +719,9 @@ node labels that stay put while the layout moves.
 * **Nodes that hold something to look at.** With `clear: 20`, no label goes over another node
   that is 20 CSS pixels wide or more on the screen: labels go between icons and names in boxes.
   With `upTo: 150`, a node wider than 150 pixels gets no label, for nodes that say what they
-  are once they are large (a picture with a caption in it). Both are off (0) by default.
+  are once they are large (a picture with a caption in it). With `from: 4`, a node narrower
+  than 4 pixels gets none either: the far view names the large nodes, and the small ones get
+  their names as the camera comes closer. All three are off (0) by default.
 
 API: `update(options)`, `refresh()` (read the labels again), `get()` (the labelled nodes),
 `boxes()` (the labels on the canvas now, in drawing order: `{node, x, y, width, height, alpha,
@@ -814,9 +816,11 @@ move fires `dragstart`, `drag` and `dragend` with `pointerType: 'keyboard'`. API
 
 ### search
 
-`view.use(searchNodes, {limit, key, placeholder})`: `/` on the canvas opens a search box (an ARIA
+`view.use(searchNodes, {limit, key, placeholder, text, detail})`: `/` on the canvas opens a search box (an ARIA
 combobox). Typing lists the best matches: labels that start with the text, then labels with a
-word that does, then labels that contain it, then ids; nodes with more links first. Up and Down
+word that does, then labels that contain it, then ids; nodes with more links first. `text(node)`
+gives more of a node to look in, after its label (a description, the moves of a chess opening),
+and `detail(node)` what a match shows beside its label in place of its number of links. Up and Down
 choose, Enter or a click goes to the node: it is tapped (so selected, with the select module), and
 with navigate it gets keyboard focus too. The camera brings it into view; with fit, listen to
 `search` and call `fit.zoomTo(e.node)` to bring it close (the demo does). The box goes where the
@@ -841,7 +845,8 @@ camera holds still, so the drawing doesn't shrink under the hand that moves it; 
 when the node is let go. It snaps under
 `prefers-reduced-motion`. API: `fit()` (back to the whole drawing, following again; also the `0`
 key), `follow(on)`, `following()`, `on(fn)` (`fn(following)`), `zoomTo(node, {linkPixels,
-duration})` (bring a node close: its links about `linkPixels` long, 40).
+nodePixels, duration})` (bring a node close: its links about `linkPixels` long, 40, and the node
+itself `nodePixels` wide when that is given, for nodes that hold something to read).
 
 ### Writing a module
 

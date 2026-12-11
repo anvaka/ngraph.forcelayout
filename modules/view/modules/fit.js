@@ -165,8 +165,10 @@ export default {
       following: () => following,
       /**
        * Brings `node` to the middle of what shows, close enough that its links are about
-       * `linkPixels` long on the screen (it never moves out: a node already that close is only
-       * centred). Following stops, as after any camera move; fit() brings the whole drawing back.
+       * `linkPixels` long on the screen and the node itself is `nodePixels` wide (0, the
+       * default: its width does not matter; for nodes that hold something to read). It never
+       * moves out: a node already that close is only centred. Following stops, as after any
+       * camera move; fit() brings the whole drawing back.
        * It glides over `duration` ms, or jumps when the user prefers reduced motion.
        */
       zoomTo(node, how = {}) {
@@ -357,7 +359,7 @@ export default {
       if (cam && cam.rotateAnimation) cam.rotateAnimation.cancel();
     }
 
-    function zoomTo(node, {linkPixels = 40, duration = 450} = {}) {
+    function zoomTo(node, {linkPixels = 40, nodePixels = 0, duration = 450} = {}) {
       let cam = controls(), layout = ctx.layout;
       if (!cam || !layout || !node || !layout.getBody(node.id)) return false;
       let p = layout.getNodePosition(node.id);
@@ -378,6 +380,10 @@ export default {
       // pixels per unit at the distance r, and the distance that gives `linkPixels` per link
       let ppu = r => (rect.height / 2) / (r * Math.tan(fov / 2));
       let want = linkPixels / length;
+      // ...or the node itself as wide as asked, when that is closer
+      let disc = nodePixels > 0 && ctx.discsOf ? ctx.discsOf([node])[0] : null;
+      let wide = disc ? (disc.width || 2 * disc.radius) / ppu(from.r) : 0;
+      if (wide > 0) want = Math.max(want, nodePixels / wide);
       let r = Math.min(from.r, (rect.height / 2) / (want * Math.tan(fov / 2)));
       if (ppu(from.r) >= want) r = from.r;
       // The node at the middle of the free area (out from under a panel)
