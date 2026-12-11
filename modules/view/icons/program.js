@@ -1,5 +1,7 @@
 // Draws the icons of the nodes: one quad per node, in the node's plane, with the part of the
-// atlas (atlas.js) that holds its icon. A quad reads its node's row, shape and room from the
+// atlas (atlas.js) that holds its icon. The atlas has two textures (every icon, and the icons
+// the camera is close to), so there are two sets of quads, one for each: a node's quad has a
+// width in the set of the texture its icon is drawn from, and none in the other. A quad reads its node's row, shape and room from the
 // view's own buffers and sizes the node as the node shader does (NODE_SIDES), so an icon is
 // always where its node is and grows with it. In its plane an icon stands upright on the
 // screen: a view that shows a flat drawing turned (the fit module turns one to the shape of the
@@ -112,24 +114,27 @@ export function createIconProgram(gl, instancing) {
     'pointedColor', 'selectedColor', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'fog', 'darkInk', 'lightInk', 'atlas'
   ]);
   let quad = createBuffer(gl, new Float32Array([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5]));
-  let instances = gl.createBuffer();
+  // One buffer per texture of the atlas: 0 for every icon, 1 for the close-up
+  let instances = [gl.createBuffer(), gl.createBuffer()];
   let a = info.attributes, u = info.uniforms;
 
   return {
-    /** The icons of `count` nodes, STRIDE floats for each row */
-    update(data, count) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+    /** The icons of `count` nodes in set `which`, STRIDE floats for each row */
+    update(data, count, which = 0) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, instances[which]);
       gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, count * STRIDE), gl.STATIC_DRAW);
     },
     /**
-     * `frame`: what the view passes to layers. `look`: {count (rows update() got), atlas (a
-     * texture), least ([from, full] CSS pixels), darkInk, lightInk (vec4s)}. `pass` 0 draws the
-     * icons of the nodes that are not drawn on top, 1 those of the nodes that are.
+     * `frame`: what the view passes to layers. `look`: {count (rows update() got), atlas and
+     * close (the textures of set 0 and set 1), least ([from, full] CSS pixels), darkInk,
+     * lightInk (vec4s)}. `pass` 0 draws the icons of the nodes that are not drawn on top, 1
+     * those of the nodes that are. `which`: the set to draw.
      */
-    draw(frame, look, pass) {
+    draw(frame, look, pass, which = 0) {
       let {nodes, positions, mvp, drawContext, style} = frame;
       let count = Math.min(look.count, nodes.count);
-      if (!count || !look.atlas) return;
+      let texture = which ? look.close : look.atlas;
+      if (!count || !texture) return;
       let ratio = drawContext.pixelRatio || 1;
       gl.useProgram(info.program);
       gl.uniformMatrix4fv(u.modelViewProjection, false, mvp);
@@ -138,7 +143,7 @@ export function createIconProgram(gl, instancing) {
       gl.uniform1i(u.positions, 0);
       gl.uniform2f(u.positionsSize, positions.width, positions.rows);
       gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D, look.atlas);
+      gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.uniform1i(u.atlas, 1);
       gl.uniform2f(u.resolution, drawContext.width, drawContext.height);
       gl.uniform1f(u.pass, pass);
@@ -164,7 +169,7 @@ export function createIconProgram(gl, instancing) {
         gl.disableVertexAttribArray(a.room);
         gl.vertexAttrib1f(a.room, 0);
       }
-      gl.bindBuffer(gl.ARRAY_BUFFER, instances);
+      gl.bindBuffer(gl.ARRAY_BUFFER, instances[which]);
       perInstance(a.uv, 0);
       perInstance(a.place, 4 * 4);
       // With depth an icon is hidden by the nodes in front of its own: it is tested against
@@ -189,7 +194,7 @@ export function createIconProgram(gl, instancing) {
     },
     dispose() {
       gl.deleteBuffer(quad);
-      gl.deleteBuffer(instances);
+      instances.forEach(buffer => gl.deleteBuffer(buffer));
       gl.deleteProgram(info.program);
     }
   };

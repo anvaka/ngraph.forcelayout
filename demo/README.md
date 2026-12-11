@@ -4,6 +4,10 @@ This folder contains a demo of the `ngraph.forcelayout` package.
 
 If you drop any `.dot` file into the browser window the demo will attempt to visualize it.
 
+A second page, `chess.html` (`src/chess/`), is a map of 3,866 named chess openings: every node
+is a board with the position after the opening's moves, drawn by code from the moves, with the
+name under it. It shows a layout that knows the size of its nodes and a picture in each node.
+
 
 ### Compiles and hot-reloads for development
 

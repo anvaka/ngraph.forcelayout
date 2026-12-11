@@ -26,6 +26,13 @@ const DEFAULTS = {
   halo: undefined,
   haloWidth: 2,
   gap: 3,
+  // Nodes at least this many CSS pixels wide on the screen are kept clear of the labels of
+  // other nodes: what is that large is looked at (a picture, a name in a box). 0: labels go
+  // over nodes of any size
+  clear: 0,
+  // A node wider than this many CSS pixels gets no label: it is large enough to say what it is
+  // itself, with a caption in its picture. 0: every node may have one
+  upTo: 0,
   every: 250,
   fade: 300,
   maxLength: 40
@@ -63,4 +70,36 @@ export function labelSettings(options = {}) {
   let settings = Object.assign({}, DEFAULTS, options);
   settings.tiers = (options.tiers || DEFAULTS.tiers).map(t => Object.assign({share: 1, min: 0, size: 12, weight: 400, tone: 1}, t));
   return settings;
+}
+
+const sides = [0, 0];
+/**
+ * The width and height of the node in `row` on the screen, in CSS pixels (an array that the
+ * next call fills again). `screen`: the view's screenPositions(); `shapes`: the view's (two
+ * numbers a node: the sides of a box, or a diameter and 0).
+ */
+export function sidesOn(screen, shapes, row) {
+  let size = screen.sizes ? screen.sizes[row] : 0;
+  let scale = size > 0 ? 2 * screen.radius[row] / size : 0;
+  let width = shapes[2 * row] || 0, height = shapes[2 * row + 1] || 0;
+  sides[0] = width * scale;
+  sides[1] = (height > 0 ? height : width) * scale;
+  return sides;
+}
+
+/**
+ * The nodes that are at least `least` pixels wide or high and show on the canvas: x, y, width
+ * and height of each in one flat list, a pixel inside its border (a node's own label touches it).
+ */
+export function largeNodes(screen, shapes, least) {
+  let list = [];
+  for (let row = 0; row < screen.x.length; ++row) {
+    if (!(screen.radius[row] * 2 >= least)) continue;
+    let [width, height] = sidesOn(screen, shapes, row);
+    if (Math.max(width, height) < least) continue;
+    let x = screen.x[row] - width / 2, y = screen.y[row] - height / 2;
+    if (x > screen.width || y > screen.height || x + width < 0 || y + height < 0) continue;
+    list.push(x + 1, y + 1, width - 2, height - 2);
+  }
+  return list;
 }

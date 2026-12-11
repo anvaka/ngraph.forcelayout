@@ -629,6 +629,18 @@ markup of an SVG, the URL of any image (SVG, PNG, a photo, a `data:` URL), or an
 or an `ImageBitmap` the page has already. Nothing leaves the node as it is. Nodes that give the
 same source share one image.
 
+A source may also be a function that draws the icon with a canvas 2D context, in a box at the
+origin. It is called again whenever the icon is needed larger, so thousands of nodes can each
+have a picture made from their data, with no image to load or keep:
+
+```js
+let draw = (context, width, height) => { /* fillRect, fillText, fill(path)... */ };
+draw.aspect = 4 / 3;                       // width / height of the box; a square without it
+view.use(iconNodes, {icon: node => draw});
+```
+
+Give a node the same function each time: the module knows an icon by its source.
+
 * **Part of the node.** An icon lies in its node's plane, in the middle of the room the node's
   [shape](#shapes) leaves (the square inside a disc, the lower half of a triangle), and keeps
   its own proportions. `size` (0.85) is its share of that room. It moves, grows, dims and fades
@@ -643,11 +655,16 @@ same source share one image.
   own. The new texture is drawn a few cells per frame while the old one shows.
 * **Many icons get fewer texels each.** A texture of `atlasSize` (2048) holds 64 icons at 256
   texels, 1,000 at 64 and 16,000 at 16; past that the last ones are left out.
+* **The icons the camera is close to are sharp all the same.** When the icons on the canvas
+  show larger than their cells in the texture of all, those few are drawn again into a second
+  texture, as large as they show (up to `maxCell`). Zooming into a dozen of 4,000 icons gives
+  each of them 256 texels where the texture of all has 32. `stats()` counts them in `close`,
+  with their cell in `closeCell`.
 * **One ink, or the icon's colors.** `tint: null` (the default) draws an icon as it is.
   `tint: 'auto'` draws its shape in one ink, `dark` or `light`, whichever reads on the node's
   color, as the names module does: for pictograms. A number (`0xRRGGBBAA`) is the ink for all.
 * **Costs nothing when it is not used.** A page that doesn't import `iconNodes` carries none of
-  it (8 bytes of the view know of it). With it a page is 14 kB larger (5.5 kB gzipped).
+  it (8 bytes of the view know of it). With it a page is 15.5 kB larger (5.7 kB gzipped).
 
 What a source may be has three limits, all the browser's:
 
@@ -659,7 +676,7 @@ What a source may be has three limits, all the browser's:
 
 A source that can't be read is counted in `stats().failed` and listed by `failed()`. API:
 `update(options)`, `refresh()` (read the icons again), `has(node)` (its icon is drawn),
-`stats()` (`{icons, loading, failed, drawn, cell, width, height}`), `failed()`.
+`stats()` (`{icons, loading, failed, drawn, cell, width, height, close, closeCell}`), `failed()`.
 
 A node that has its name written in it (the names module) has no room of its own for an icon
 yet: give a node one or the other. Pictures of the drawing (`createPicture()`, `toSVG()`) don't
@@ -667,7 +684,7 @@ show icons yet.
 
 ### labels
 
-`view.use(labelNodes, {importance, max, tiers, font, color, halo, haloWidth, gap, every, fade, maxLength})`:
+`view.use(labelNodes, {importance, max, tiers, font, color, halo, haloWidth, gap, every, fade, maxLength, clear, upTo})`:
 node labels that stay put while the layout moves.
 
 * **What gets a label.** Every node has a fixed importance, ranked once per graph change: its links
@@ -699,6 +716,10 @@ node labels that stay put while the layout moves.
 * **Any script.** The text is the view's `labelOf(node)` (cut to `maxLength`, 40), drawn once per
   label with the canvas 2D API into an atlas at the device's pixel ratio, with a halo
   (`halo`, `haloWidth`) so it reads over nodes and links. Labels of dimmed nodes dim too.
+* **Nodes that hold something to look at.** With `clear: 20`, no label goes over another node
+  that is 20 CSS pixels wide or more on the screen: labels go between icons and names in boxes.
+  With `upTo: 150`, a node wider than 150 pixels gets no label, for nodes that say what they
+  are once they are large (a picture with a caption in it). Both are off (0) by default.
 
 API: `update(options)`, `refresh()` (read the labels again), `get()` (the labelled nodes),
 `boxes()` (the labels on the canvas now, in drawing order: `{node, x, y, width, height, alpha,
@@ -761,7 +782,7 @@ from when the pointer stopped, since a card covers more than a label (once a car
 next one opens at once). It stays while the pointer is on the node or on the tooltip, beside the
 node but never over its label; a tap (mouse, pen or finger) keeps it open
 until a tap elsewhere or Escape. It follows its node as the layout and the camera move, beside the
-node and inside the canvas. The wheel over it zooms the drawing, as it would without the tooltip,
+node (past the side of a node that is large on the screen) and inside the canvas. The wheel over it zooms the drawing, as it would without the tooltip,
 unless the tooltip has more to scroll. `content(node)` returns text (never parsed as HTML), an element, or
 null. Hover tooltips need the hover module. API: `show(node)`, `hide()`, `get()`.
 

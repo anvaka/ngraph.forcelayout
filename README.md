@@ -8,6 +8,9 @@ that works in any dimension (2D, 3D, and above).
 **[Live demo](https://anvaka.github.io/ngraph.forcelayout/)**: real graphs laid out in your browser, on the CPU or
 with the WebGPU add-on. Drop in your own `.dot` or `.json` file.
 
+**[Chess openings](https://anvaka.github.io/ngraph.forcelayout/chess.html)**: a map of 3,866 named openings,
+with a board in every node.
+
 The library uses quad tree to speed up computation of long-distance forces.
 
 This repository is part of [ngraph family](https://github.com/anvaka/ngraph), and operates on 

@@ -58,6 +58,12 @@
 // - `font` (system-ui and friends), `color` and `halo` (the view's theme's: 0xffffffff on
 //   0x0c2952e6 when it is dark, near black on white when it is light), `haloWidth` (2 px),
 //   `gap` (3 px between the node and its label), `every` (250 ms), `fade` (300 ms), `maxLength` (40).
+// - `clear` (0: off): nodes at least this many CSS pixels wide on the screen are kept clear of
+//   other nodes' labels. For drawings whose nodes hold something to look at (icons, names in
+//   boxes): the labels go between them.
+// - `upTo` (0: off): a node wider than this many CSS pixels on the screen gets no label. For
+//   nodes that say what they are once they are large (a picture with a caption in it): the
+//   labels name the small ones, and go as the camera comes close.
 //
 // API: update(options) (new options; importance, text and look are read again), refresh() (labels
 // read again), get() (the labelled nodes), boxes() (the labels on the canvas now: [{node, x, y,
@@ -67,7 +73,7 @@ import {createLabelAtlas} from '../labels/atlas.js';
 import {createLabelProgram, STRIDE} from '../labels/program.js';
 import {placeLabels, boxBeside, frontSide, labelAt, ANCHOR_INDEX} from '../labels/place.js';
 import {computeImportance, rankRows, tiersOf} from '../labels/importance.js';
-import {labelSettings as merge, maxLabels, paddingFor, spacingFor} from '../labels/rules.js';
+import {labelSettings as merge, maxLabels, paddingFor, spacingFor, sidesOn, largeNodes} from '../labels/rules.js';
 import {HOVERED, SELECTED, DRAGGED, FOCUSED} from '../flags.js';
 import {themeValues} from '../theme.js';
 
@@ -112,6 +118,8 @@ export default {
     let sizes = new Map();
     // Nodes' diameters by row (scene units), from the last placement
     let nodeSizes = null;
+    // The view's shapes while labels are placed, when a rule needs the nodes' widths
+    let widths = null;
     let ratio = 0;
     let data = new Float32Array(64 * STRIDE);
     let count = 0;
@@ -291,6 +299,7 @@ export default {
 
     function place(now) {
       pending = false;
+      widths = null;
       last = now;
       lastDistance = cameraDistance();
       clearTimeout(timer);
@@ -310,6 +319,9 @@ export default {
       let covered = coveredTest(ctx.visibleArea());
       let spacing = spacingFor(settings.spacing, screen, max);
       let fadingOut = fadingBoxes(screen, now);
+      // The width of each node on the screen, when a rule asks for it
+      widths = settings.clear > 0 || settings.upTo > 0 ? ctx.nodeShapes().shapes : null;
+      let large = settings.clear > 0 ? largeNodes(screen, widths, settings.clear) : [];
       let selecting = ctx.flags.ids(SELECTED).length > 0;
       if (selecting && !hadSelection) {
         // and on which side of their node they were: the selected node's label may take another
@@ -328,8 +340,9 @@ export default {
       let placed = placeLabels(list, {
         width: screen.width, height: screen.height, gap: settings.gap, padding: paddingFor(settings.padding, screen), slack: SLACK, max,
         spacing,
-        // No new name prints over one still fading out
-        blocked: fadingOut.length ? box => (covered && covered(box)) || overlapsAny(box, fadingOut) : covered
+        // No new name prints over one still fading out, or over a node that is large
+        blocked: fadingOut.length || large.length ?
+          box => (covered && covered(box)) || overlapsAny(box, fadingOut) || overlapsAny(box, large) : covered
       });
       let waiting = placed.length;
       placed = withoutOverprint(placed, screen);
@@ -359,6 +372,8 @@ export default {
         let body = ctx.layout.getBody(node.id);
         let row = body ? body.index : -1;
         if (row < 0 || row >= screen.x.length || !screen.onScreen[row]) return;
+        // Large enough to say what it is itself
+        if (settings.upTo > 0 && widths && sidesOn(screen, widths, row)[0] > settings.upTo) return;
         taken.add(node.id);
         let tier = ranked.tier[row];
         let size = sizeOf(node, tier);

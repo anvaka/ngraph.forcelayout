@@ -14,6 +14,7 @@ test('icons: a source is the markup of an SVG, a URL, or something to draw', fun
     t.equal(m.sourceKind('icons/heart.svg'), 'url');
     t.equal(m.sourceKind('data:image/png;base64,AAAA'), 'url', 'a data: URL is a URL');
     t.equal(m.sourceKind({width: 10, height: 10}), 'image', 'an image, a canvas or a bitmap');
+    t.equal(m.sourceKind(function () {}), 'draw', 'a function that draws with a canvas context');
     t.equal(m.sourceKind(''), null);
     t.equal(m.sourceKind('   '), null);
     t.equal(m.sourceKind(null), null);

@@ -15,8 +15,8 @@ export function powerOfTwo(value) {
 
 /**
  * What a source of an icon is: 'svg' (the markup of one), 'url' (of any image the browser
- * reads; a data: URL too), 'image' (an image, a canvas or a bitmap that is drawn as it is), or
- * null for no icon.
+ * reads; a data: URL too), 'image' (an image, a canvas or a bitmap that is drawn as it is),
+ * 'draw' (a function that draws the icon), or null for no icon.
  */
 export function sourceKind(source) {
   if (typeof source === 'string') {
@@ -24,6 +24,7 @@ export function sourceKind(source) {
     if (!text) return null;
     return text[0] === '<' ? 'svg' : 'url';
   }
+  if (typeof source === 'function') return 'draw';
   return source && typeof source === 'object' ? 'image' : null;
 }
 
