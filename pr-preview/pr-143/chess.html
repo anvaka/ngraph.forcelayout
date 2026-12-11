@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-TXT6313TGG"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-TXT6313TGG');
+</script>
+
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <title>Chess openings: a map of 3,866 named lines</title>
+    <meta name="description" content="Every named chess opening as a board on one map. Each board continues the line of the board it hangs from.">
+    <style>*{box-sizing:border-box}body{-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;color:#e6ebf2;background:#0e1624;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;overflow:hidden}canvas#cnv{width:100%;height:100%;position:absolute;inset:0}.about{background:#151e2d;border:1px solid #ffffff1a;border-radius:12px;width:300px;max-width:calc(100vw - 24px);padding:14px 16px;position:absolute;top:12px;left:12px;box-shadow:0 8px 24px #00000073}.about h1{margin:0 0 6px;font-size:17px;font-weight:600}.about p{color:#b9c3d2;margin:0 0 10px;font-size:14px;line-height:1.45}.about .actions{gap:8px;display:flex}.about button{font:inherit;color:#e6ebf2;cursor:pointer;background:#202b3d;border:1px solid #ffffff1f;border-radius:8px;padding:7px 12px;font-size:14px}.about button:hover{background:#2a374d}.about button:focus-visible,.about a:focus-visible{outline-offset:2px;outline:2px solid #7fe7ef}.about .credit{color:#8f9bad;margin:10px 0 0;font-size:12px}.about a{color:#9fd8ff}.about kbd{font:inherit;border:1px solid #ffffff40;border-radius:4px;padding:0 5px}.opening canvas{border-radius:4px;margin-bottom:8px;display:block}.opening{width:232px;font-size:13px;line-height:1.4}.opening .name{font-size:14px;font-weight:600}.opening .moves{font-variant-numeric:tabular-nums;margin-top:2px}.opening .facts{color:#a7b2c2;margin-top:4px}#no-webgl{text-align:center;justify-content:center;align-items:center;padding:16px;font-size:20px;display:none;position:absolute;inset:0}.no-webgl #no-webgl{display:flex}.no-webgl canvas#cnv,.no-webgl .about{display:none}@media (width<=520px){.about{width:auto;padding:10px 12px;right:12px}.about p.how,.about .credit{display:none}}</style>
+    <script type="module" crossorigin src="./assets/chess-BQTEiiqR.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/rolldown-runtime-XKyaHtl9.js">
+    <link rel="modulepreload" crossorigin href="./assets/sizes-Dzpb3uqN.js">
+  </head>
+  <body>
+    <noscript>
+      <strong>This page lays out a graph with JavaScript: please turn JavaScript on to see it.</strong>
+    </noscript>
+    <main><canvas id='cnv'></canvas></main>
+    <section class='about' aria-label='About this map'>
+      <h1>Chess openings</h1>
+      <p>3,866 named openings, each a board. A board hangs from the shorter line it continues, so every path from the starting position is a line being played.</p>
+      <p class='how'>Zoom in to read a position, point at a board for its moves, or press <kbd>/</kbd> to find the opening you play.</p>
+      <div class='actions'>
+        <button type='button' id='search'>Search</button>
+        <button type='button' id='whole'>Whole map</button>
+      </div>
+      <p class='credit'>Openings: <a href='https://github.com/lichess-org/chess-openings' target='_blank' rel='noopener'>lichess</a> (CC0). Layout and drawing: <a href='https://github.com/anvaka/ngraph.forcelayout' target='_blank' rel='noopener'>ngraph.forcelayout</a>.</p>
+    </section>
+    <div id='no-webgl'>
+      <p>This page draws with WebGL, which is not available in this browser.</p>
+    </div>
+  </body>
+</html>
