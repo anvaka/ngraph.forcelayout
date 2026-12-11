@@ -120,10 +120,10 @@
         <div class='prototype'>
           <div v-if='!prototypeOn' class='off-note'>The idea is off: turn it on at the top to use these.</div>
           <template v-for='param in prototype.params || []' :key='param.key'>
-            <input-select v-if='param.options' :label='param.label' :options='param.options' v-model='prototypeParams[param.key]'>
+            <input-select v-if='param.options' :label='param.label' :options='param.options' :note='noteOf(param)' v-model='prototypeParams[param.key]'>
               {{param.help}}
             </input-select>
-            <input-value v-else :label='param.label' :step='param.step || "0.1"' v-model='prototypeParams[param.key]'>
+            <input-value v-else :label='param.label' :step='param.step || "0.1"' :note='noteOf(param)' v-model='prototypeParams[param.key]'>
               {{param.help}}
             </input-value>
           </template>
@@ -451,6 +451,13 @@ export default {
     },
 
     // What the copied program needs to load and draw the graph on screen as the demo does
+    // What an idea says under one of its values about what is on screen now: why the value is
+    // not used, say (a param's `note({params, dimensions})`)
+    noteOf(param) {
+      if (!param.note || !this.prototypeOn) return '';
+      return param.note({params: this.prototypeParams, dimensions: this.layoutSettings.dimensions}) || '';
+    },
+
     describeProgram() {
       let state = this.scene && this.scene.getDrawingState ? this.scene.getDrawingState() : {};
       return Object.assign({

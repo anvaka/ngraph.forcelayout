@@ -75,7 +75,8 @@ const FUNCTIONS = {
   ],
   loadGraphFile: [
     `// The demo's graph files: {fields, nodes: [[...fields]], links: [from, to, ...], linkData?},`,
-    `// with what colours them: colorBy, and the data's own palette and linkColors`,
+    `// with what colours them (colorBy, and the data's own palette and linkColors) and, in some,`,
+    `// icons: the markup of an SVG by name, which a node's _icon field names`,
     `async function loadGraphFile(url) {`,
     `  const doc = await (await fetch(url)).json();`,
     `  const graph = createGraph(), ids = [], idAt = doc.fields.indexOf('id');`,
@@ -88,7 +89,7 @@ const FUNCTIONS = {
     `  for (let i = 0; i + 1 < doc.links.length; i += 2) {`,
     `    graph.addLink(ids[doc.links[i]], ids[doc.links[i + 1]], doc.linkData ? doc.linkData[i / 2] : undefined);`,
     `  }`,
-    `  return {graph, style: {colorBy: doc.colorBy, palette: doc.palette, linkColors: doc.linkColors}};`,
+    `  return {graph, style: {colorBy: doc.colorBy, palette: doc.palette, linkColors: doc.linkColors}, icons: doc.icons || {}};`,
     `}`
   ],
   loadMatrix: [
@@ -114,9 +115,10 @@ const FUNCTIONS = {
 
 /**
  * Where the graph on screen comes from, as code: `name` is the picker's graph, `fileName` a file
- * the visitor opened, `base` the URL the demo is served from (its data files are there).
+ * the visitor opened, `base` the URL the demo is served from (its data files are there), `graph`
+ * the graph itself (what its file brought with it is read from its `meta`).
  */
-export function graphProgram(name, fileName, base) {
+export function graphProgram(name, fileName, base, graph) {
   let part = {packages: ['ngraph.graph'], addons: [], imports: [`import createGraph from 'ngraph.graph';`], lines: [], helpers: []};
   let helper = fn => {
     if (fn === 'barabasiAlbert' || fn === 'plantedGroups' || fn === 'manyPieces') addHelper(part, 'seededRandom');
@@ -145,7 +147,7 @@ export function graphProgram(name, fileName, base) {
     helper('loadGraphFile');
     part.fileStyle = true;
     part.lines.push(`// ${name}, from the demo's data`,
-      `const {graph, style} = await loadGraphFile('${base}graphs/data/${labelledGraphs[name]}.json');`);
+      `const {graph, style${hasIcons(graph) ? ', icons' : ''}} = await loadGraphFile('${base}graphs/data/${labelledGraphs[name]}.json');`);
   } else if (name.startsWith('Benchmark: ')) {
     helper('loadEdgeList');
     part.lines.push(`const graph = await loadEdgeList('${base}graphs/${name.slice('Benchmark: '.length)}.json'); // ${name}`);
@@ -161,7 +163,7 @@ export function graphProgram(name, fileName, base) {
 
 /**
  * How the demo draws `graph`, as code: a full-window canvas, the view (modules/view) with the
- * demo's style module options, labels and the camera fit. `state`: {springLength, fileStyle (the
+ * demo's style module options, labels, icons (when the graph's file has them) and the camera fit. `state`: {springLength, fileStyle (the
  * graph's colours come with its file), view (the view's options as Settings has them, see
  * drawing.js)}. `viewAt` is the index of the line that creates the view, which Settings shows
  * with its options as values to change.
@@ -172,7 +174,7 @@ export function drawingProgram(graph, state) {
     packages: ['w-gl@0.21'], addons: ['view'],
     imports: [
       `import {createScene} from 'w-gl';`,
-      `import createView, {styleNodes, fitLayout, labelNodes, hoverNodes, dragNodes, selectNodes, inspectNodes} from 'ngraph.forcelayout.view';`
+      `import createView, {styleNodes, fitLayout, labelNodes, ${hasIcons(graph) ? 'iconNodes, ' : ''}hoverNodes, dragNodes, selectNodes, inspectNodes} from 'ngraph.forcelayout.view';`
     ],
     lines: [], helpers: []
   };
@@ -197,6 +199,8 @@ export function drawingProgram(graph, state) {
     `view.use(fitLayout); // the whole drawing in view, until you move the camera`
   );
   if (named) lines.push(meta.importance ? `view.use(labelNodes, {importance: '${jsString(meta.importance)}'});` : `view.use(labelNodes);`);
+  // As drawing.js iconOptions() gives the demo: the file's pictograms, in the ink that reads on a node
+  if (hasIcons(graph)) lines.push(`view.use(iconNodes, {icon: node => icons[node.data._icon], tint: 'auto'}); // a picture in each node: SVG text, a URL or an image`);
   lines.push(`[hoverNodes, dragNodes, selectNodes, inspectNodes].forEach(module => view.use(module));`);
   part.viewAt = lines.findIndex(line => line.startsWith('const view = '));
   return part;
@@ -208,6 +212,11 @@ function viewLine(graph, settings) {
     .map(option => `${option.key}: ${option.choices ? `'${settings[option.key]}'` : settings[option.key]}`);
   let why = isDirected(graph) && settings.linkArrow !== 'none' ? ' // the links have a direction' : '';
   return `const view = createView(scene, {${['graph', 'layout', ...changed].join(', ')}});${why}`;
+}
+
+// Whether the graph's file came with icons for its nodes (loadLabelledGraph.js)
+function hasIcons(graph) {
+  return !!(graph && graph.meta && graph.meta.icons);
 }
 
 function firstUrl(text) {

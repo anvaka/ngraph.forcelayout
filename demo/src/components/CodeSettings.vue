@@ -186,7 +186,7 @@ export default {
     program() {
       let gpu = this.backend === 'webgpu', pivot = this.placement === 'pivot';
       let d = this.describe ? this.describe() : {};
-      let graphPart = graphProgram(d.name || '', d.fileName || '', d.base || '');
+      let graphPart = graphProgram(d.name || '', d.fileName || '', d.base || '', d.graph);
       let drawing = drawingProgram(d.graph, {springLength: this.settings.springLength, fileStyle: !!graphPart.fileStyle, view: this.viewSettings});
       let core = {packages: [], addons: [], imports: [`import createLayout from 'ngraph.forcelayout';`]};
       if (pivot) {
