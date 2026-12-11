@@ -46,7 +46,7 @@ export const POSITION_OF = `
 
 // Fog in depth (3D): what is farther from the camera fades, from full at fog.x to fog.z at fog.y
 // (clip w). fog.z = 1 turns it off.
-const FOG = `
+export const FOG = `
   uniform vec3 fog;
   float fogOf(float w) {
     if (fog.z >= 1.0) return 1.0;
@@ -79,9 +79,10 @@ export function uprightOf(m, hasDepth) {
   return !hasDepth && m[0] * m[5] - m[4] * m[1] < 0 ? -1 : 1;
 }
 
-// A node's sides as drawn, for the nodes and for the links that end at their borders. A shader
-// that includes it has \`modelViewProjection\`, \`resolution\` and POSITION_OF.
-const NODE_SIDES = `
+// A node's sides as drawn, for the nodes, for the links that end at their borders and for what a
+// module draws in a node (an icon). A shader that includes it has \`modelViewProjection\`,
+// \`resolution\` and POSITION_OF.
+export const NODE_SIDES = `
   ${NODE_PLANE}
   // Sizes of flagged nodes: x scales the node, y is the smallest diameter in pixels
   uniform vec2 pointedSize;

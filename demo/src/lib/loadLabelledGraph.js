@@ -2,8 +2,10 @@ import createGraph from 'ngraph.graph';
 
 // Graphs with real names, served from demo/public/graphs/data. Each file is
 // {title, about, source, license, fields, nodes: [[...fields]], links: [from, to, ...],
-//  colorBy?, palette?, importance?, linkData?, linkColors?, directed?}. `directed` says that a
-// link points from its first node to its second (the drawing gives it an arrow head). Node rows hold `fields` in order;
+//  colorBy?, palette?, importance?, linkData?, linkColors?, directed?, icons?}. `directed` says that a
+// link points from its first node to its second (the drawing gives it an arrow head). `icons` are
+// pictograms by name (the markup of an SVG each), and a node's "_icon" field names its own.
+// Node rows hold `fields` in order;
 // "id" (or else the row number) is the node id, and the other fields become node.data, which
 // the view shows in tooltips (label first, for search and labels).
 export const labelledGraphs = {
@@ -53,6 +55,7 @@ function toGraph(doc) {
     title: doc.title, about: doc.about, source: doc.source, license: doc.license,
     importance: doc.importance,
     directed: !!doc.directed,
+    icons: doc.icons,
     colorBy: doc.colorBy, palette: doc.palette, linkColors: doc.linkData ? doc.linkColors : undefined,
   };
   return graph;

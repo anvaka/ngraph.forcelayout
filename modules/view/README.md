@@ -612,6 +612,59 @@ named here alone.
 `font`, `weight`, `pad` and `line` are what `nameBox()` takes. API: `update(options)`,
 `refresh()` (read the names again), `count()`, `has(node)`, `stats()` (`{names, glyphs, ms}`).
 
+### icons
+
+`view.use(iconNodes, {icon, size, tint, dark, light, minPixels, fullPixels, cell, maxCell, atlasSize})`:
+a picture in each node.
+
+``` js
+import createView, {iconNodes} from 'ngraph.forcelayout.view';
+
+const heart = '<svg viewBox="0 0 24 24"><path d="M12 20.5C5 15.5 2.5 12 2.5 8.5a5 5 0 0 1 9.5-2.2A5 5 0 0 1 21.5 8.5C21.5 12 19 15.5 12 20.5z"/></svg>';
+view.use(iconNodes, {icon: node => node.data.kind === 'heart' ? heart : node.data.photo});
+```
+
+`icon(node)` (default: `node.data.icon`) gives what to draw, and the browser reads it: the
+markup of an SVG, the URL of any image (SVG, PNG, a photo, a `data:` URL), or an image, a canvas
+or an `ImageBitmap` the page has already. Nothing leaves the node as it is. Nodes that give the
+same source share one image.
+
+* **Part of the node.** An icon lies in its node's plane, in the middle of the room the node's
+  [shape](#shapes) leaves (the square inside a disc, the lower half of a triangle), and keeps
+  its own proportions. `size` (0.85) is its share of that room. It moves, grows, dims and fades
+  into the fog with its node, and nothing is computed per frame on the CPU. It stands upright on
+  the screen when the view shows a flat drawing turned.
+* **Icons come with the zoom.** Icons shorter than `minPixels` (6) CSS pixels are not drawn;
+  they are at full strength from `fullPixels` (10).
+* **One texture, drawn by the browser.** Every source is drawn into a square cell of one
+  texture with the canvas 2D API, at the size it shows at (`cell`, 64 texels, at first). When
+  the camera comes closer, the cells are drawn again, larger (up to `maxCell`, 256): an SVG is
+  drawn from its shapes each time, so it stays sharp, and the view needs no SVG renderer of its
+  own. The new texture is drawn a few cells per frame while the old one shows.
+* **Many icons get fewer texels each.** A texture of `atlasSize` (2048) holds 64 icons at 256
+  texels, 1,000 at 64 and 16,000 at 16; past that the last ones are left out.
+* **One ink, or the icon's colors.** `tint: null` (the default) draws an icon as it is.
+  `tint: 'auto'` draws its shape in one ink, `dark` or `light`, whichever reads on the node's
+  color, as the names module does: for pictograms. A number (`0xRRGGBBAA`) is the ink for all.
+* **Costs nothing when it is not used.** A page that doesn't import `iconNodes` carries none of
+  it (8 bytes of the view know of it). With it a page is 14 kB larger (5.5 kB gzipped).
+
+What a source may be has three limits, all the browser's:
+
+* An image from another site needs that site's leave (CORS headers), or WebGL may not read it.
+  SVG markup, `data:` URLs and images of the page's own site have no such limit.
+* An SVG must not point to other files (fonts, images, style sheets): a browser doesn't load
+  them for an SVG it draws as an image.
+* A source loads when a node first asks for it; until then its node shows without an icon.
+
+A source that can't be read is counted in `stats().failed` and listed by `failed()`. API:
+`update(options)`, `refresh()` (read the icons again), `has(node)` (its icon is drawn),
+`stats()` (`{icons, loading, failed, drawn, cell, width, height}`), `failed()`.
+
+A node that has its name written in it (the names module) has no room of its own for an icon
+yet: give a node one or the other. Pictures of the drawing (`createPicture()`, `toSVG()`) don't
+show icons yet.
+
 ### labels
 
 `view.use(labelNodes, {importance, max, tiers, font, color, halo, haloWidth, gap, every, fade, maxLength})`:
@@ -798,7 +851,8 @@ view.use(pinOnDoubleTap);
 flags go to the GPU), `onCamera(fn)`, `setCursor(value, priority)`, `provide(name, api)` and
 `get(name)` (APIs modules share: navigate provides `focus` and `announce`), `gl` and `instancing`,
 `addLayer({order, draw(frame), dispose()})` (draw after the nodes, as labels do; `frame` has the
-positions texture, `mvp`, `drawContext`, `style` and `time`), `animate()` (ask for the next frame
+positions texture, `nodes` (the view's buffers of rows, shapes and rooms), `mvp`, `drawContext`,
+`style` and `time`), `animate()` (ask for the next frame
 too, while a fade runs), and `input`:
 
 * `input.add(handler)`: a handler is an object with any of `priority` (lower is asked first),
@@ -879,7 +933,7 @@ use the same copy of w-gl (the demo's `vite.config.js` dedupes it).
 ## Not done yet
 
 Names on more than one line and shaped text (Arabic, Devanagari) in boxes, links without a head
-that end at a node's border, curved links, shapes of your own at run time, icons and images in nodes, a shape that turns
+that end at a node's border, curved links, shapes of your own at run time, an icon beside a name in one box, an image that fills its node (cut by the node's outline), icons in pictures, a shape that turns
 with the view, group (cluster) labels over the node labels, zoom ranges fixed once the layout settles (so
 zooming in never removes a label), clicking on label text, picking links, cooperative gestures
 for graphs embedded in a scrolling page, and a 2D canvas drawer for pictures (the fallback where

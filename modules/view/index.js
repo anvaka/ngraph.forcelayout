@@ -561,7 +561,8 @@ export default function createView(scene, options = {}) {
       instancing,
       /**
        * Draws `layer.draw(frame)` after the nodes, in `layer.order` (default 0). `frame` has gl,
-       * instancing, positions (the texture, see positions.js), mvp, drawContext, style and time.
+       * instancing, positions (the texture, see positions.js), nodes (the view's buffers with a
+       * row, a shape and a room per node, and their count), mvp, drawContext, style and time.
        * A layer with `top: true` is drawn after the highlighted nodes, which are drawn over the
        * other layers. `layer.dispose()` runs when the module goes.
        */
@@ -886,7 +887,7 @@ export default function createView(scene, options = {}) {
     if (nodeData.boxed) drawEdges(top.edges, 1, mvp, drawContext);
     nodeProgram.draw(nodes, positions, mvp, drawContext, style, 0);
     if (!nodeData.boxed) drawEdges(top.edges, 1, mvp, drawContext);
-    let frame = layers.length ? {gl, instancing, positions, mvp, drawContext, style, time: performance.now()} : null;
+    let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, time: performance.now()} : null;
     layers.forEach(layer => { if (!layer.top) layer.draw(frame); });
     // Highlighted nodes last, over the labels too: a found or selected node is never under a label
     nodeProgram.draw(top.nodes, positions, mvp, drawContext, style, 1);
@@ -1283,6 +1284,7 @@ export {default as navigateNodes, nearestInDirection, neighboursOf} from './modu
 export {default as searchNodes, buildSearchIndex, findNodes} from './modules/search.js';
 export {default as labelNodes} from './modules/labels.js';
 export {default as nameNodes} from './modules/names.js';
+export {default as iconNodes} from './modules/icons.js';
 export {nameBox} from './names/text.js';
 export {default as pulseNodes} from './modules/pulse.js';
 export {default as styleNodes, PALETTE, OTHER, colorsOf, sizeByLinks, linkCrowding, readable, parseColor} from './modules/style.js';
