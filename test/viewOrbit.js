@@ -306,6 +306,44 @@ test('an eased zoom gets there in steps, also while the view moves', function (t
   });
 });
 
+test('eased zooms add up', function (t) {
+  return orbit.then(function (m) {
+    var scene = fakeScene();
+    var camera = m.createOrbit(scene, scene.env);
+    camera.zoomToClientCoordinates(400, 300, 0.5, true);
+    scene.frame(0);
+    scene.frame(100);
+    var onTheWay = camera.getDistance();
+    t.ok(onTheWay < 100 && onTheWay > 50, 'the first is on its way (' + onTheWay + ')');
+    camera.zoomToClientCoordinates(400, 300, 0.5, true);
+    scene.frame(0);
+    scene.frame(200);
+    scene.frame(200);
+    near(t, camera.getDistance(), 25, 'two steps that began 100 ms apart get as far as two steps');
+    t.equal(scene.frame(16), 0, 'and it asks for no more frames');
+
+    camera.zoomToClientCoordinates(400, 300, 0.5, true);
+    scene.frame(0);
+    scene.frame(100);
+    camera.zoomToClientCoordinates(400, 300, -1, true);
+    scene.frame(0);
+    scene.frame(200);
+    scene.frame(200);
+    near(t, camera.getDistance(), 25, 'a step in and a step out end where they began');
+
+    camera.zoomToClientCoordinates(400, 300, 0.5, true);
+    scene.frame(0);
+    scene.frame(400);
+    near(t, camera.getDistance(), 12.5, 'a zoom that has ended leaves nothing to the next');
+    camera.zoomToClientCoordinates(400, 300, 0.5, true);
+    scene.frame(0);
+    scene.frame(400);
+    near(t, camera.getDistance(), 6.25);
+    camera.dispose();
+    t.end();
+  });
+});
+
 test('the camera stays between the nearest and the farthest it may go', function (t) {
   return orbit.then(function (m) {
     var scene = fakeScene({minZoom: 40, maxZoom: 300});

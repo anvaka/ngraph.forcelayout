@@ -46,9 +46,14 @@ const READ_WIDTH = 0.56, READ_HEIGHT = 0.62, READ_MIN = 120, READ_MAX = 260;
 // A board that a tap was at stays where it is when it shows whole and this large, of the size
 // it would be brought to: the map doesn't move under the finger that explores it
 const ENOUGH = 0.6;
-// A board narrower than this many pixels is a dot. A finger that taps one was not aiming at
-// it (dozens are in its reach): the map comes closer to the place instead
-const SEEN = 8;
+// A board narrower than this many pixels is not what a finger chooses: it is smaller than a
+// fingertip, several are in its reach, and what it shows can't be made out yet. A tap there
+// opens nothing: the map comes CLOSER times closer about the finger (but not past where the
+// board under the finger can be read)
+const SEEN = 44, CLOSER = 4;
+// ...and for this long (ms) the map is still on its way: a tap then is one more step closer,
+// since a finger can't choose a board that moves under it
+const SETTLES = 400;
 
 const DATA = `${import.meta.env.BASE_URL}graphs/data/`;
 
@@ -126,16 +131,39 @@ function show(graph, map) {
 
   let fingers = e => e.pointerType === 'touch' || e.pointerType === 'pen';
   let reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // What the last tap did: 'opened' a board, came 'closer', or nothing. And the steps closer:
+  // when the last one began, and the pixels per layout unit once they are done
+  let did = null, cameCloser = -Infinity, heading = 0;
   view.on('tap', e => {
-    if (!fingers(e)) return;
-    // A finger misses a small board easily: its miss closes nothing (the close button and
-    // Back do)
-    if (!e.node) {
+    // The second of two quick taps on a board that the first one opened: the camera is on its
+    // way there, and whatever passes under the pointer was not chosen
+    if (e.count > 1 && did === 'opened') {
       e.preventDefault();
-    } else if (!(e.hit && e.hit.label) && widthOnScreen(e.node) < SEEN) {
-      e.preventDefault();
-      view.getCamera().zoomToClientCoordinates(e.clientX, e.clientY, 0.75, !reducedMotion());
+      return;
     }
+    did = e.node ? 'opened' : null;
+    if (!fingers(e)) return;
+    let onTheWay = performance.now() - cameCloser < SETTLES;
+    let small = e.node && !(e.hit && e.hit.label) && widthOnScreen(e.node) < SEEN;
+    if (small || onTheWay) {
+      e.preventDefault();
+      did = 'closer';
+      let scale = onTheWay ? heading : unitOnScreen();
+      let step = e.node ? Math.min(CLOSER, readingWidth(e.node) / (sizeOf(e.node)[0] * scale)) : CLOSER;
+      if (step > 1) {
+        heading = scale * step;
+        cameCloser = performance.now();
+        view.getCamera().zoomToClientCoordinates(e.clientX, e.clientY, 1 - 1 / step, !reducedMotion());
+      }
+    } else if (!e.node) {
+      // A finger misses a board easily: its miss closes nothing (the close button and Back do)
+      e.preventDefault();
+    }
+  });
+  // Two quick taps zoom in where one tap does nothing (beside the boards). Where the first one
+  // opened a board or came closer, the two have done what they do
+  view.on('doubletap', e => {
+    if (did) e.preventDefault();
   });
   // (a board that was pointed at on the map: see ENOUGH)
   view.on('select', () => setTimeout(() => open(selection.get()[0] || null, undefined, true)));
@@ -244,6 +272,12 @@ function show(graph, map) {
     let place = layout.getNodePosition(node.id);
     let at = view.toScreen(place.x, place.y);
     return at ? sizeOf(node)[0] * at.scale : Infinity;
+  }
+
+  // Pixels that a unit of the layout takes on the screen (the map is flat: the same everywhere)
+  function unitOnScreen() {
+    let at = view.toScreen(0, 0);
+    return at ? at.scale : 1;
   }
 
   // A step of the panel under the pointer shows on the map as a board that is pointed at

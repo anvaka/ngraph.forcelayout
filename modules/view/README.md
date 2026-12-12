@@ -356,7 +356,9 @@ screen's shape). When a 3D layout is replaced by a 2D one (`setLayout()`), the c
 to how it saw the drawing before it had depth, and looks at the drawing's plane again: how the 3D
 view was turned doesn't stay where nobody can undo it. Turning works only where the scene allows
 rotation. The zoom of a double tap eases in, and a fling glides on (a pan and a turn alike),
-unless the user prefers reduced motion.
+unless the user prefers reduced motion. Eased zooms add up (`zoomToClientCoordinates(x, y,
+share, true)`): one that starts while another is on its way takes over what that one still had
+to do, so two quick steps get as far as two slow ones.
 
 What a scroll does is the camera's `wheel` option:
 
@@ -861,6 +863,13 @@ larger, so going from node to node shows each the same. With `enough`, say 0.6, 
 already shows whole at that share of the size asked for stays where it is, and the call returns
 false: for a node the user has just pointed at). `fit()` and `zoomTo()` measure what shows of the
 canvas anew, so a panel that the app opened just before the call is seen.
+
+The glide of `zoomTo()` is straight to a node that is near. To one that is screens away the
+camera moves out until both places show, goes across and comes in (`flight.js`, the path of van
+Wijk and Nuij), so the visitor sees where the new place is from the old one and not a streak.
+`duration` (450 ms) is the time of a glide no longer than a screen and a half; a longer one
+takes longer in proportion, up to three times. The glide ends where it is as soon as the user
+moves the camera: a pan, a pinch or the wheel wins.
 
 ### Writing a module
 

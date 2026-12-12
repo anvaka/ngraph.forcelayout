@@ -52,6 +52,9 @@ export function createOrbit(scene, env = {}) {
   // glides watch how fast these grow
   let panned = [0, 0], turned = [0, 0];
   let zooming = 0;
+  // What an eased zoom that is on its way still has to do: the share of the distance it will
+  // leave (1: none is on its way)
+  let left = 1;
 
   let panAnimation = createGlide(() => panned, (dx, dy) => {
     panByAbsoluteOffset(dx, dy);
@@ -90,6 +93,7 @@ export function createOrbit(scene, env = {}) {
     rotateAnimation.cancel();
     if (zooming) clock.cancelRaf(zooming);
     zooming = 0;
+    left = 1;
   }
 
   /** Straight above the point of the plane z = 0 that the scene's camera is over, as far as it is */
@@ -208,15 +212,21 @@ export function createOrbit(scene, env = {}) {
     }
     // The point stays put while the zoom eases in steps, so it goes on through a pan or a turn
     let point = [center[0] + toward[0], center[1] + toward[1], center[2] + toward[2]];
-    let whole = within(r * (1 - scaleFactor)) / r;
-    if (!(whole > 0) || whole === 1) return;
+    // Eased zooms add up: one that starts while another is on its way takes over what that one
+    // still had to do, so two quick steps get as far as two slow ones
+    let whole = within(r * (1 - scaleFactor) * left) / r;
+    if (!(whole > 0)) return;
     if (zooming) clock.cancelRaf(zooming);
+    zooming = 0;
+    left = whole;
+    if (whole === 1) return;
     let start = clock.now(), done = 0;
     let step = () => {
       let t = Math.min(1, (clock.now() - start) / ZOOM_TIME);
       let eased = 1 - Math.pow(1 - t, 3);
       zoomBy(1 - Math.pow(whole, eased - done), [point[0] - center[0], point[1] - center[1], point[2] - center[2]]);
       done = eased;
+      left = t < 1 ? Math.pow(whole, 1 - eased) : 1;
       redraw();
       zooming = t < 1 ? clock.raf(step) : 0;
     };
