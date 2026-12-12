@@ -26,6 +26,12 @@
   --accent-field: rgba(127, 231, 239, 0.12);
   --help: rgba(127, 231, 239, 0.07);
   --danger: #ff9b8f;
+  /* Code in Settings (contrast on --panel: keyword 8.0, string 10.1, number 9.0, call 11.4).
+     None of them is the accent: in the code the accent is a value you changed. */
+  --code-keyword: #c3a6f0;
+  --code-string: #a8d5a2;
+  --code-number: #f0b27a;
+  --code-call: #e6d591;
   --radius: 12px;
   --radius-field: 7px;
   --row: 30px;
@@ -486,12 +492,16 @@ input[type='checkbox'] { accent-color: var(--accent); margin: 0; }
   color: var(--accent-ink);
 }
 
-/* Settings as code: syntax in text tones, so the drawing stays the most colorful thing on the
-   page; a value you changed is the accent, on a faint accent field. Colors only: sizes, lines
-   and touch targets are layout (styles/layout.css). */
+/* Settings as code, in the colours of its syntax (lib/highlight.js names the kinds): keywords,
+   strings, numbers and the names that are called have a soft colour each, the names of options
+   are the brightest text, comments the dimmest. A value you changed is the accent, on a faint
+   accent field. Colors only: sizes, lines and touch targets are layout (styles/layout.css). */
 .code { font-family: var(--mono); color: var(--text-2); }
-.code .kw { color: var(--text-3); }
-.code .str { color: var(--text-2); }
+.code .kw { color: var(--code-keyword); }
+.code .str { color: var(--code-string); }
+.code .num { color: var(--code-number); }
+.code .fn { color: var(--code-call); }
+.code .prop, .code label.prop { color: var(--text); }
 .code .comment, .code .line.comment { color: var(--text-3); }
 .code label { color: var(--text-2); }
 .code .value, .code input:not([type='checkbox']), .code select {
@@ -501,6 +511,9 @@ input[type='checkbox'] { accent-color: var(--accent); margin: 0; }
   color: var(--text);
   font: inherit;
 }
+/* A value has the colour of what it is, as in the code around it */
+.code .value.num { color: var(--code-number); }
+.code .value.str { color: var(--code-string); }
 .code .value:hover, .code select:hover { background: var(--field-hover); }
 .code .value:focus, .code select:focus {
   outline: 2px solid var(--accent);

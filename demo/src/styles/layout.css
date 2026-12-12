@@ -195,8 +195,8 @@ body.drag-over::after {
   }
 }
 
-/* Settings as code (full). Colours are ui's tokens; these fallbacks keep it quiet: keywords and
-   comments dim, values bright, changed values in the accent. */
+/* Settings as code (full). Colours are the theme's (theme.css); the fallbacks here are for a
+   page without it. */
 .code-settings {
   font-size: 13px;
 }
@@ -225,11 +225,8 @@ body.drag-over::after {
 .code .line.help[hidden] {
   display: none;
 }
-.code .kw, .code .comment {
+.code .comment {
   color: var(--text-3, #8a9ab0);
-}
-.code .str {
-  color: var(--text-2, #c9d4e3);
 }
 .code label {
   cursor: default;
