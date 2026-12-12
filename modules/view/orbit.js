@@ -7,6 +7,12 @@
 // glides), so they need not know which camera they drive. It listens to no input: camera.js
 // drives it. It needs nothing of WebGL or of the page beyond what `scene` gives it, so it runs
 // in tests (test/viewOrbit.js).
+//
+// It keeps the drawing in reach (limits.js) when the view tells it where the drawing is: a zoom
+// stops where the drawing would get too small or the smallest node too large, and a pan stops
+// where the drawing would leave what shows.
+
+import {drawingOnScreen, zoomRoom, outOfReach, pullBack} from './limits.js';
 
 const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1];
 // How a glide fades: the speed at the release falls by e every GLIDE_TIME ms, and the glide
@@ -18,7 +24,8 @@ const ZOOM_TIME = 400;
 
 /**
  * A camera for `scene` that starts where the scene's camera is. `env`: {now(),
- * requestAnimationFrame, cancelAnimationFrame}, for tests.
+ * requestAnimationFrame, cancelAnimationFrame} for tests, and `limits()`: what the camera keeps
+ * in reach, {box, round, smallest, free} (see limits.js), or null when it may go anywhere.
  *
  * Angles are radians, and pixels are CSS pixels. Nothing here draws by itself, except the glides
  * and the eased zoom: call redraw() after a move.
@@ -55,6 +62,10 @@ export function createOrbit(scene, env = {}) {
   // What an eased zoom that is on its way still has to do: the share of the distance it will
   // leave (1: none is on its way)
   let left = 1;
+  // What the camera keeps in reach, and where the last redraw left it: a move is measured
+  // against that, so it takes the drawing no farther out than it was
+  let reachOf = env.limits || (() => null);
+  let last = null;
 
   let panAnimation = createGlide(() => panned, (dx, dy) => {
     panByAbsoluteOffset(dx, dy);
@@ -94,6 +105,7 @@ export function createOrbit(scene, env = {}) {
     if (zooming) clock.cancelRaf(zooming);
     zooming = 0;
     left = 1;
+    last = null;
   }
 
   /** Straight above the point of the plane z = 0 that the scene's camera is over, as far as it is */
@@ -110,6 +122,7 @@ export function createOrbit(scene, env = {}) {
 
   /** Puts the scene's camera where this one is, and draws */
   function redraw() {
+    keepInReach();
     let back = rotate(q, Z), p = view.position, o = view.orientation;
     for (let i = 0; i < 3; ++i) p[i] = center[i] + r * back[i];
     for (let i = 0; i < 4; ++i) o[i] = q[i];
@@ -184,10 +197,49 @@ export function createOrbit(scene, env = {}) {
     q = unit(q);
   }
 
+  // A move takes the drawing no farther out of reach than it was: what it went too far along the
+  // screen's axes is taken back
+  function keepInReach() {
+    let reach = reachOf();
+    let before = last;
+    last = {center: Array.from(center), r, q: q.slice()};
+    if (!reach || !before) return;
+    let now = drawingOnScreen(placed(center, r, q), reach);
+    let then = drawingOnScreen(placed(before.center, before.r, before.q), reach);
+    if (!now || !then) return;
+    let back = pullBack(outOfReach(now, reach.free), outOfReach(then, reach.free));
+    if (!back[0] && !back[1]) return;
+    // Pixels of the canvas in the scene, as far away as the drawing's middle: it moves back by
+    // exactly that much
+    let k = 2 * now.depth * Math.tan(drawContext.fov / 2) / (drawContext.height / drawContext.pixelRatio);
+    let right = rotate(q, X), up = rotate(q, Y);
+    for (let i = 0; i < 3; ++i) center[i] += (back[0] * right[i] - back[1] * up[i]) * k;
+    last.center = Array.from(center);
+  }
+
+  // The share of its distance `ratio` the camera may go to, as near or as far as the limits let
+  // it from where it is
+  function reachable(ratio) {
+    let reach = reachOf();
+    let shown = reach && drawingOnScreen(placed(center, r, q), reach);
+    if (!shown) return ratio;
+    let room = zoomRoom(shown, reach.free);
+    return Math.max(1 / room.closer, Math.min(room.farther, ratio));
+  }
+
+  // A camera at `c`, `distance` from it, turned by the quaternion `way`, as limits.js takes it
+  function placed(c, distance, way) {
+    return {
+      center: c, r: distance, right: rotate(way, X), up: rotate(way, Y), back: rotate(way, Z),
+      width: drawContext.width / drawContext.pixelRatio, height: drawContext.height / drawContext.pixelRatio,
+      fov: drawContext.fov
+    };
+  }
+
   // Zooms in by `scaleFactor` (the distance to the pivot becomes 1 - scaleFactor of itself) and
   // moves the pivot that share of `toward` (in the scene), so the point `toward` away stays put
   function zoomBy(scaleFactor, toward) {
-    let next = within(r * (1 - scaleFactor));
+    let next = within(r * reachable(1 - scaleFactor));
     if (next === r) return;
     let share = 1 - next / r;
     r = next;
@@ -214,7 +266,7 @@ export function createOrbit(scene, env = {}) {
     let point = [center[0] + toward[0], center[1] + toward[1], center[2] + toward[2]];
     // Eased zooms add up: one that starts while another is on its way takes over what that one
     // still had to do, so two quick steps get as far as two slow ones
-    let whole = within(r * (1 - scaleFactor) * left) / r;
+    let whole = within(r * reachable((1 - scaleFactor) * left)) / r;
     if (!(whole > 0)) return;
     if (zooming) clock.cancelRaf(zooming);
     zooming = 0;
