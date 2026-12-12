@@ -11,7 +11,10 @@ An opening that is selected fills a panel with the line that leads to it and the
 continue it, each a step to take. On a small screen the panel is a sheet at the bottom (a column
 at the left when a phone lies on its side) without a board of its own: the board on the map is
 the one that is read, the line is one row of moves, and the lines that continue it are what
-scrolls.
+scrolls. A finger opens a board that is at least as wide as a fingertip (44 pixels), or a name
+beside a board; a tap on smaller boards brings the map four times closer about the finger, so
+taps alone go from the whole map to one opening. Two quick taps do what one does where one does
+something, and zoom in beside the boards.
 
 The map's layout is computed ahead of time, so the page shows it at once:
 `node demo/src/chess/bake.mjs` runs the layout the page would run and writes

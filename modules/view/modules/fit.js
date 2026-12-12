@@ -32,11 +32,20 @@
 //   height]): boxes lie along the layout's axes and their names read level, so the view stays
 //   level, and a turn this module made before the boxes came is taken back.
 // - Boxes are wide: the frame leaves room for half the widest and half the highest of them.
+// - zoomTo(node) glides to one node. To a node nearby the glide is straight; to one that is
+//   screens away the camera moves out until both places show, goes across and comes in
+//   (flight.js), and takes up to three times as long. The glide ends where it is as soon as the
+//   user moves the camera.
 
 import {HOVERED, SELECTED, DRAGGED, FOCUSED} from '../flags.js';
+import {createFlight} from '../flight.js';
 
 // Pixels the middle of the free area may move, as it grows, before the drawing follows it
 const SMALL_SHIFT = 32;
+// A glide to a node (zoomTo) takes the time it was given when its way is no longer than STEP (a
+// pan of a screen and a half, or a zoom of 8 times: see flight.js), and longer in proportion
+// when the way is longer, up to FAR times: what is far away is not reached in a blink
+const STEP = 1.5, FAR = 3;
 
 const DEFAULTS = {
   // pixels between the drawing and the edges of what shows
@@ -418,23 +427,48 @@ export default {
       stopCamera();
       tracking = null;
       if (gliding) cancelAnimationFrame(gliding);
+      // The way there (flight.js): straight to a node that is near, and out, across and in to one
+      // that is screens away. What shows is measured across the shorter side of the free area
+      let shows = Math.min(free.width, free.height) / ppu(1);
+      let way = () => {
+        let to = target();
+        let apart = Math.hypot(to[0] - from.center[0], to[1] - from.center[1], to[2] - from.center[2]);
+        return {to, flight: createFlight(apart, shows * from.r, shows * r)};
+      };
+      // A way that is longer than a step takes longer, up to FAR times
+      let stretch = Math.min(FAR, Math.max(1, way().flight.length / STEP));
+      let far = (stretch - 1) / (FAR - 1);
       let start = performance.now();
-      let time = reduced && reduced.matches ? 0 : duration;
+      let time = reduced && reduced.matches ? 0 : duration * stretch;
+      let placed = false;
       let step = () => {
         gliding = 0;
-        let t = time > 0 ? Math.min(1, (performance.now() - start) / time) : 1;
-        let e = t < 1 ? 1 - Math.pow(1 - t, 3) : 1;
-        let to = target();
-        place(from.center.map((v, i) => v + (to[i] - v) * e), from.r * Math.pow(r / from.r, e));
-        if (t < 1) {
-          gliding = requestAnimationFrame(step);
-        } else {
-          tracking = target;
-          mine = cameraState();
+        // The camera is not where the last frame left it: the user's hand has it, and the glide
+        // is over
+        if (placed && moved()) {
+          tracking = null;
+          return;
         }
+        let t = time > 0 ? Math.min(1, (performance.now() - start) / time) : 1;
+        let {to, flight} = way();
+        let at = flight.at(t < 1 ? pace(t, far) : 1);
+        place(from.center.map((v, i) => v + (to[i] - v) * at.share), at.width / shows);
+        mine = cameraState();
+        placed = true;
+        if (t < 1) gliding = requestAnimationFrame(step);
+        else tracking = target;
       };
       step();
       return true;
+    }
+
+    // How far along its way a glide is at the share `t` of its time. A short one starts at once
+    // and settles, as a thing that was pushed; the longer it is (`far`, 0 to 1), the more it
+    // also starts gently, so that what it leaves is seen leaving.
+    function pace(t, far) {
+      let pushed = 1 - Math.pow(1 - t, 3);
+      let gentle = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(2 - 2 * t, 3) / 2;
+      return pushed + (gentle - pushed) * far;
     }
 
     function setFollowing(on) {
