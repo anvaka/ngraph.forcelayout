@@ -296,7 +296,10 @@ export function createIconAtlas(gl, limit, wake) {
     let at = cellOf(plan, index, entry.aspect);
     if (!scratch) {
       scratch = document.createElement('canvas');
-      pen = scratch.getContext('2d');
+      // A canvas the CPU draws: every icon goes from it into the texture, and from a canvas the
+      // GPU draws that is a pass of its own and a copy between two GPU contexts for each icon
+      // (3,866 icons kept the GPU process busy for a second, and the page waiting for it)
+      pen = scratch.getContext('2d', {willReadFrequently: true});
     }
     if (scratch.width !== plan.cell) scratch.width = scratch.height = plan.cell;
     try {
