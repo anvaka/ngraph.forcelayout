@@ -86,6 +86,7 @@ export default {
     let areaTimer = setInterval(checkArea, 400);
     let turning = 0;          // the animation frame of a turn
     let turned = 0;           // how far orient() has turned the camera about the vertical, in all
+    let asked = false;        // fit() was called: the next fit measures what shows anew
     let gliding = 0;          // the animation frame of a glide to a node (zoomTo)
     let tracking = null;      // after zoomTo: () => where the camera looks to keep the node in place
     let held = false;         // a fit waits for a dragged node to be let go
@@ -148,6 +149,8 @@ export default {
       fit() {
         stopCamera();
         tracking = null;
+        // (the app asks, perhaps right after it changed the page: what shows is measured anew)
+        asked = true;
         pending = true;
         mine = null;
         setFollowing(true);
@@ -169,7 +172,13 @@ export default {
        * default: its width does not matter; for nodes that hold something to read). It never
        * moves out: a node already that close is only centred. Following stops, as after any
        * camera move; fit() brings the whole drawing back.
-       * It glides over `duration` ms, or jumps when the user prefers reduced motion.
+       * `exact` (false): the camera also moves out, when the node shows larger than asked: for
+       * going from node to node, each shown the same.
+       * `enough` (0: off): a node that already shows whole, at this share or more of the size
+       * asked for, stays where it is and the call returns false. For a node the user has just
+       * pointed at: the drawing they are looking at doesn't move under them.
+       * What shows of the canvas is measured anew, so a panel the app opened just before the
+       * call is seen. It glides over `duration` ms, or jumps when the user prefers reduced motion.
        */
       zoomTo(node, how = {}) {
         return zoomTo(node, how);
@@ -359,7 +368,7 @@ export default {
       if (cam && cam.rotateAnimation) cam.rotateAnimation.cancel();
     }
 
-    function zoomTo(node, {linkPixels = 40, nodePixels = 0, duration = 450} = {}) {
+    function zoomTo(node, {linkPixels = 40, nodePixels = 0, exact = false, enough = 0, duration = 450} = {}) {
       let cam = controls(), layout = ctx.layout;
       if (!cam || !layout || !node || !layout.getBody(node.id)) return false;
       let p = layout.getNodePosition(node.id);
@@ -381,14 +390,21 @@ export default {
       let ppu = r => (rect.height / 2) / (r * Math.tan(fov / 2));
       let want = linkPixels / length;
       // ...or the node itself as wide as asked, when that is closer
-      let disc = nodePixels > 0 && ctx.discsOf ? ctx.discsOf([node])[0] : null;
-      let wide = disc ? (disc.width || 2 * disc.radius) / ppu(from.r) : 0;
+      let disc = ctx.discsOf ? ctx.discsOf([node])[0] : null;
+      let wide = disc && nodePixels > 0 ? (disc.width || 2 * disc.radius) / ppu(from.r) : 0;
       if (wide > 0) want = Math.max(want, nodePixels / wide);
-      let r = Math.min(from.r, (rect.height / 2) / (want * Math.tan(fov / 2)));
-      if (ppu(from.r) >= want) r = from.r;
-      // The node at the middle of the free area (out from under a panel)
-      let area = ctx.visibleArea && ctx.visibleArea();
+      let there = (rect.height / 2) / (want * Math.tan(fov / 2));
+      let r = exact ? there : Math.min(from.r, there);
+      if (!exact && ppu(from.r) >= want) r = from.r;
+      // The node at the middle of the free area (out from under a panel), as the page is now
+      let area = ctx.visibleArea && ctx.visibleArea(true);
       let free = (area && area.largestRect()) || {x: 0, y: 0, width: rect.width, height: rect.height};
+      if (enough > 0 && disc && ppu(from.r) >= enough * want) {
+        let halfWidth = (disc.width || 2 * disc.radius) / 2, halfHeight = (disc.height || 2 * disc.radius) / 2;
+        let whole = disc.x - halfWidth >= free.x && disc.x + halfWidth <= free.x + free.width &&
+          disc.y - halfHeight >= free.y && disc.y + halfHeight <= free.y + free.height;
+        if (whole) return false;
+      }
       let dx = -(free.x + free.width / 2 - rect.width / 2) / ppu(r);
       let dy = -(free.y + free.height / 2 - rect.height / 2) / ppu(r);
       let m = Array.from(view.cameraWorld);
@@ -498,7 +514,8 @@ export default {
         bounds.maxY += reach.y;
       }
       let rect = canvas.getBoundingClientRect();
-      let area = ctx.visibleArea && ctx.visibleArea();
+      let area = ctx.visibleArea && ctx.visibleArea(asked);
+      asked = false;
       let open = area && area.largestRect();
       // Nothing, or only a sliver, of the canvas shows (Settings and a soft keyboard cover it):
       // keep the camera until there is room again

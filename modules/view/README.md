@@ -410,7 +410,8 @@ Hit testing costs a few µs a point. `reveal()` first looks at 25 points around 
 would go; only when one of them is covered does it measure the whole visible area, on a grid of
 about 1500 cells (30 px on a 1440 × 900 canvas, 3 to 12 ms). What covers the canvas changes almost
 only when the visitor does something, so the area is kept until a click, a key, a resize, a
-scroll or the end of a transition, and at most a second. Labels use the same area: none goes
+scroll or the end of a transition, and at most a second (the fit module's `fit()` and `zoomTo()`
+measure anew: an app often calls them right after it changed the page). Labels use the same area: none goes
 under the panel.
 
 Elements marked `data-graph-overlay` don't count as covering (the view's tooltip, search box and
@@ -418,7 +419,7 @@ help card have it: they move with what they show), nor do elements with `pointer
 Pass `occlusion: (x, y) => boolean` if the page can't be hit tested, such as an opaque element
 that lets clicks through, or `occlusion: false`.
 
-`view.visibleArea()` (and `ctx.visibleArea()`) returns the measured area: `isHidden(x, y)`,
+`view.visibleArea()` (and `ctx.visibleArea()`; `visibleArea(true)` measures now) returns the measured area: `isHidden(x, y)`,
 `nearest(x, y, margin)` (the visible point nearest a canvas point, `margin` inside),
 `center()` (the visible point farthest from covers and edges), `anyHidden`, and the grid (`cell`,
 `cols`, `rows`, `hidden`).
@@ -790,8 +791,8 @@ null. Hover tooltips need the hover module. API: `show(node)`, `hide()`, `get()`
 
 ### navigate
 
-`view.use(navigateNodes, {pinOnDrop, help, announce})`: keyboard and screen-reader access. The
-canvas is one tab stop (`role="application"`, described as a graph with its size), and Tab always
+`view.use(navigateNodes, {pinOnDrop, help, announce, label})`: keyboard and screen-reader access. The
+canvas is one tab stop (`role="application"`, described as a graph with its size, or by `label`), and Tab always
 leaves it.
 
 | Key | Does |
@@ -816,17 +817,25 @@ move fires `dragstart`, `drag` and `dragend` with `pointerType: 'keyboard'`. API
 
 ### search
 
-`view.use(searchNodes, {limit, key, placeholder, text, detail})`: `/` on the canvas opens a search box (an ARIA
-combobox). Typing lists the best matches: labels that start with the text, then labels with a
-word that does, then labels that contain it, then ids; nodes with more links first. `text(node)`
-gives more of a node to look in, after its label (a description, the moves of a chess opening),
-and `detail(node)` what a match shows beside its label in place of its number of links. Up and Down
-choose, Enter or a click goes to the node: it is tapped (so selected, with the select module), and
-with navigate it gets keyboard focus too. The camera brings it into view; with fit, listen to
-`search` and call `fit.zoomTo(e.node)` to bring it close (the demo does). The box goes where the
-canvas shows, and again after the window resizes. Escape gives the keys back to the canvas. A
-query scans every node: 1.6 ms at 100k nodes (17 ms at 1M), after a 31 ms index built when the
-box first opens. Fires `search` ({node, query}). API: `open(text)`, `close()`, `find(text)`.
+`view.use(searchNodes, {limit, key, placeholder, label, text, detail})`: `/` on the canvas opens a
+search box (an ARIA combobox, named `label` for screen readers). Typing lists the best matches: a
+node that is named exactly so, then labels that start with the text, then labels with a word that
+does, then labels that contain it, then ids; nodes with more links first. Case, accents and
+punctuation don't count: "caro kann" finds "Caro-Kann", "grunfeld" finds "Grünfeld". `text(node)`
+gives more of a node to look in, after its label (a string or several: a description, the moves
+of a chess opening; a node comes first when one of them is exactly what was typed), and
+`detail(node)` what a match shows beside its label in place of its number of links. A label that
+doesn't fit its row wraps, since names often differ at their ends, and the detail then goes under
+it. The list shows `limit` matches (8) and scrolls when they don't fit. Up and Down choose, Enter
+or a click goes to the node: it is tapped (so selected, with the select module), and with
+navigate it gets keyboard focus too. The camera brings it into view; with fit, listen to `search`
+and call `fit.zoomTo(e.node)` to bring it close (the demo does). The box goes where the canvas
+shows, and again after the window resizes. Where fingers point (the main pointer is coarse) it is
+as wide as the screen allows, its rows are 44 pixels high and its text 16 pixels (iOS zooms the
+page into a field with smaller text), and the list ends above a soft keyboard. Escape gives the
+keys back to the canvas. A query scans every node: about 2.4 ms at 100k nodes (18 ms at 1M),
+after an index built in about 60 ms when the box first opens. Fires `search` ({node, query}).
+API: `open(text)`, `close()`, `find(text)`.
 
 ### fit
 
@@ -845,8 +854,13 @@ camera holds still, so the drawing doesn't shrink under the hand that moves it; 
 when the node is let go. It snaps under
 `prefers-reduced-motion`. API: `fit()` (back to the whole drawing, following again; also the `0`
 key), `follow(on)`, `following()`, `on(fn)` (`fn(following)`), `zoomTo(node, {linkPixels,
-nodePixels, duration})` (bring a node close: its links about `linkPixels` long, 40, and the node
-itself `nodePixels` wide when that is given, for nodes that hold something to read).
+nodePixels, exact, enough, duration})` (bring a node close: its links about `linkPixels` long, 40,
+and the node itself `nodePixels` wide when that is given, for nodes that hold something to read.
+It only comes closer, unless `exact` is set: then it also moves out from a node that shows
+larger, so going from node to node shows each the same. With `enough`, say 0.6, a node that
+already shows whole at that share of the size asked for stays where it is, and the call returns
+false: for a node the user has just pointed at). `fit()` and `zoomTo()` measure what shows of the
+canvas anew, so a panel that the app opened just before the call is seen.
 
 ### Writing a module
 

@@ -12,7 +12,9 @@
 // visible area is measured on a grid of about 1500 cells (30 px on a 1440×900 canvas, 3 to 12 ms)
 // only when asked. What covers the canvas changes almost only when the visitor does something
 // (a click, a key, a resize, a scroll) or when a transition ends, so a measured area is kept
-// until one of those happens, and at most a second (for pages that change on their own).
+// until one of those happens, and at most a second (for pages that change on their own). A
+// camera move that the app asks for (the fit module's fit() and zoomTo()) measures anew: the
+// app often asks right after it changed the page itself.
 
 export const OVERLAY_ATTRIBUTE = 'data-graph-overlay';
 
@@ -67,11 +69,15 @@ export function createVisibility(canvas, covered) {
       }
       return false;
     },
-    /** The visible area, measured now or a moment ago (see measureArea) */
-    area() {
+    /**
+     * The visible area, measured now or a moment ago (see measureArea). `fresh`: measured now,
+     * for a caller that acts on a request of the app, which may have changed the page (opened a
+     * panel, moved one) just before it asked
+     */
+    area(fresh) {
       let rect = canvasRect();
       let now = Date.now();
-      if (!cached || now - cached.time > MAX_AGE || cached.width !== rect.width || cached.height !== rect.height) {
+      if (fresh || !cached || now - cached.time > MAX_AGE || cached.width !== rect.width || cached.height !== rect.height) {
         cached = measureArea(rect.width, rect.height, (x, y) => test(x, y, rect));
         cached.time = now;
       }

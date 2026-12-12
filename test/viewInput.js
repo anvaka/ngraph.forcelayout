@@ -801,6 +801,41 @@ test('findNodes: label starts, then word starts, then contains, then ids; more l
     t.same(m.findNodes(more, 'digne', 10).map(function (f) { return f.label; }), ['Gervais'], 'the extra text of a node is searched');
     t.equal(m.findNodes(more, 'digne', 10)[0].rank, 1, 'as a word of the label is');
     t.equal(m.findNodes(more, 'va', 10).length, m.findNodes(index, 'va', 10).length, 'and labels match as before');
+    return undefined;
+  });
+});
+
+test('findNodes: case, accents and punctuation do not count, and an exact name comes first', function (t) {
+  return search.then(function (m) {
+    t.equal(m.searchable('Caro-Kann Defense'), 'caro kann defense');
+    t.equal(m.searchable('  Grünfeld:  Exchange '), 'grunfeld exchange');
+    t.equal(m.searchable("King's Gambit"), 'kings gambit', 'an apostrophe joins');
+    t.equal(m.searchable('1.e4 e5 2.f4'), m.searchable('1. e4 e5 2. f4'));
+    t.equal(m.searchable(42), '42');
+
+    var graph = createGraph();
+    graph.addNode('kg', {name: "King's Gambit", moves: 'e4 e5 f4'});
+    graph.addNode('kga', {name: "King's Gambit Accepted", moves: 'e4 e5 f4 exf4'});
+    graph.addNode('ck', {name: 'Caro-Kann Defense', moves: 'e4 c6'});
+    graph.addNode('gr', {name: 'Grünfeld Defense', moves: 'd4 Nf6 c4 g6 Nc3 d5'});
+    graph.addNode('x1', {name: 'Other', moves: 'a3'});
+    graph.addNode('x2', {name: 'Another', moves: 'a4'});
+    // The longer line has more links: without the exact match it would come first
+    graph.addLink('kga', 'x1');
+    graph.addLink('kga', 'x2');
+    graph.addLink('kga', 'kg');
+    var labelOf = function (node) { return node.data.name; };
+    var index = m.buildSearchIndex(graph, labelOf, function (node) { return [node.data.moves, '1. ' + node.data.moves]; });
+    var labels = function (text) { return m.findNodes(index, text, 10).map(function (f) { return f.label; }); };
+    t.same(labels('caro kann'), ['Caro-Kann Defense']);
+    t.same(labels('GRUNFELD'), ['Grünfeld Defense']);
+    t.same(labels('kings gambit'), ["King's Gambit", "King's Gambit Accepted"], 'the name that is all of it first');
+    t.same(labels('e4 e5 f4'), ["King's Gambit", "King's Gambit Accepted"], 'so with another text of the node');
+    t.same(labels('1.e4 e5'), ["King's Gambit Accepted", "King's Gambit"], 'no exact one: more links first');
+    var found = m.findNodes(index, 'e4 e5 f4', 10);
+    t.same(found.map(function (f) { return f.exact; }), [true, false]);
+    t.same(found.map(function (f) { return f.rank; }), [1, 1], 'a text after the label never ranks as a label that starts with it');
+    t.same(labels('king e4'), [], 'a match does not run from one text into the next');
   });
 });
 
@@ -1099,6 +1134,8 @@ test('createVisibility: a function can say what is hidden; the area is measured 
     t.equal(calls, measured, 'no new hit tests');
     visibility.forget();
     t.not(visibility.area(), first, 'measured again once forgotten');
+    var again = visibility.area();
+    t.not(visibility.area(true), again, 'and when a fresh one is asked for');
 
     // Listeners hear about it once, after the page had a chance to change
     var heard = 0;

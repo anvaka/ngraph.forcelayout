@@ -780,10 +780,11 @@ export default function createView(scene, options = {}) {
   /**
    * The part of the canvas the user can see (see visible.js): {isHidden(x, y), nearest(x, y,
    * margin), center(), anyHidden, ...}, measured by hit testing (about 3 ms) or a moment ago.
+   * `fresh`: measured now, for when the page has just changed what covers the canvas.
    * Null with `occlusion: false`.
    */
-  function visibleArea() {
-    return visibility ? visibility.area() : null;
+  function visibleArea(fresh) {
+    return visibility ? visibility.area(fresh) : null;
   }
 
   function labelOf(node) {

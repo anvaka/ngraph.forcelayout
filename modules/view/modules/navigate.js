@@ -31,6 +31,7 @@
 // - `pinOnDrop` (false): leave a node moved with the keys pinned.
 // - `help` (true): ? shows a card with the keys.
 // - `announce` (true): speak through a live region.
+// - `label`: what a screen reader calls the canvas ("Graph with 12 nodes and 20 links" without it).
 //
 // API: focus(node), get(), clear(), announce(text).
 import {FOCUSED, SELECTED, DRAGGED, HOVERED} from '../flags.js';
@@ -431,7 +432,8 @@ export default {
     }
 
     function describeCanvas() {
-      canvas.setAttribute('aria-label', `Graph with ${plural(graph.getNodesCount(), 'node')} and ${plural(graph.getLinksCount(), 'link')}`);
+      canvas.setAttribute('aria-label', options.label ||
+        `Graph with ${plural(graph.getNodesCount(), 'node')} and ${plural(graph.getLinksCount(), 'link')}`);
     }
 
     function onCanvasFocus() {

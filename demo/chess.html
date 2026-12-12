@@ -12,7 +12,7 @@
 </script>
 
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
     <title>Chess openings: a map of 3,866 named lines</title>
     <meta name="description" content="Every named chess opening as a board on one map. Choose an opening and walk its line move by move.">
     <meta property="og:title" content="Chess openings: a map of 3,866 named lines">
@@ -25,6 +25,10 @@
     <style>
 * {
   box-sizing: border-box;
+}
+html, body {
+  /* (a drag past the end of a list or at the edge of the map doesn't reload or bounce the page) */
+  overscroll-behavior: none;
 }
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -59,14 +63,17 @@ button:focus-visible, a:focus-visible {
 
 /* The panel: what the map is, or the opening that is selected */
 .panel {
-  position: absolute;
+  position: fixed;
   left: 12px;
   top: 12px;
   width: 320px;
   max-width: calc(100vw - 24px);
   max-height: calc(100vh - 24px);
   max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: #33415a transparent;
   padding: 14px 16px;
@@ -74,18 +81,28 @@ button:focus-visible, a:focus-visible {
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 12px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  /* Two fingers on the panel don't zoom the page: the map is what zooms */
+  touch-action: pan-x pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+.panel > * {
+  flex: none;
 }
 .panel h1 {
+  order: -2;
   margin: 0 0 10px;
   font-size: 17px;
   font-weight: 600;
 }
-.bar .actions, .starts {
+.actions {
+  order: -1;
+}
+.actions, .starts {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
-.bar button, .starts button, .foot button, .foot a {
+.actions button, .starts button, .foot a, .zoom button {
   font-size: 13px;
   line-height: 1.2;
   color: #e6ebf2;
@@ -96,7 +113,7 @@ button:focus-visible, a:focus-visible {
   cursor: pointer;
   text-decoration: none;
 }
-.bar button:hover, .starts button:hover, .foot button:hover, .foot a:hover {
+.actions button:hover, .starts button:hover, .foot a:hover, .zoom button:hover {
   background: #2a374d;
 }
 .about p {
@@ -142,30 +159,56 @@ button:focus-visible, a:focus-visible {
 .line {
   margin-top: 12px;
 }
+.line .head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.line .words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .line .family {
   font-size: 13px;
   line-height: 1.35;
   color: #a7b2c2;
 }
-.line .words {
-  /* (room for the button that closes) */
-  padding-right: 28px;
+.line .name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.25;
+  outline: none;
 }
-.line .close {
-  float: right;
-  width: 26px;
-  height: 26px;
+.line .facts {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #a7b2c2;
+}
+.line .tools {
+  flex: none;
+  display: flex;
+  align-items: center;
   margin: -3px -6px 0 0;
-  padding: 0;
-  font-size: 20px;
-  line-height: 1;
+}
+.line .tools button {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
   color: #a7b2c2;
   background: none;
   border: 0;
   border-radius: 6px;
   cursor: pointer;
 }
-.line .close:hover {
+.line .tools .share {
+  font-size: 13px;
+}
+.line .tools .close {
+  font-size: 20px;
+  line-height: 1;
+}
+.line .tools button:hover {
   color: #e6ebf2;
   background: #202b3d;
 }
@@ -176,17 +219,6 @@ button:focus-visible, a:focus-visible {
   margin-top: 10px;
   border-radius: 4px;
 }
-.line .name {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-.line .facts {
-  margin: 4px 0 0;
-  font-size: 13px;
-  color: #a7b2c2;
-}
 .line ol, .line ul {
   list-style: none;
   margin: 0 -8px;
@@ -196,6 +228,7 @@ button:focus-visible, a:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
+  align-content: center;
   column-gap: 8px;
   width: 100%;
   padding: 5px 8px;
@@ -229,20 +262,44 @@ button:focus-visible, a:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.line .more, .line h3 .count {
+.line .more, .line h3 .count, .line h3 .column {
   flex: none;
   font-size: 12px;
   font-weight: 400;
   color: #8f9bad;
 }
-.line h3 .count {
-  margin-left: 6px;
+.line .next h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.line h3 .column {
+  margin-left: auto;
 }
 .line .foot {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 14px;
+}
+
+/* Closer and farther with one finger, where there is no wheel */
+.zoom {
+  display: none;
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top));
+  right: max(8px, env(safe-area-inset-right));
+  flex-direction: column;
+  gap: 6px;
+}
+.zoom button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  font-size: 22px;
+  line-height: 1;
+  background: rgba(32, 43, 61, 0.92);
+  touch-action: manipulation;
 }
 
 /* The card of a board that is pointed at (the view's tooltip) */
@@ -278,74 +335,212 @@ button:focus-visible, a:focus-visible {
 .no-webgl #no-webgl {
   display: flex;
 }
-.no-webgl canvas#cnv, .no-webgl .panel {
+.no-webgl canvas#cnv, .no-webgl .panel, .no-webgl .zoom {
   display: none;
 }
 
-/* A phone: the panel is a strip at the top, and the selected opening a sheet at the bottom */
-@media (max-width: 640px) {
-  .panel {
-    left: 8px;
-    right: 8px;
-    top: 8px;
-    width: auto;
-    max-width: none;
-    padding: 10px 12px;
+/* Where fingers point, and on a small screen: everything to tap is 44 pixels high */
+@media (pointer: coarse), (max-width: 640px), (max-height: 520px) {
+  .zoom {
+    display: flex;
   }
-  .about .how, .about h2, .legend, .about .credit {
+  .actions button, .starts button, .foot a {
+    min-height: 44px;
+    padding: 6px 14px;
+    font-size: 14px;
+  }
+  .foot a {
+    display: inline-flex;
+    align-items: center;
+  }
+  .line .tools {
+    margin: -8px -8px 0 0;
+  }
+  .line .tools button {
+    min-width: 44px;
+    height: 44px;
+  }
+  .line .tools .share {
+    font-size: 14px;
+  }
+  .line .tools .close {
+    font-size: 24px;
+  }
+  .line .row {
+    min-height: 44px;
+    font-size: 15px;
+  }
+}
+
+/* A small screen (a phone, upright or on its side). The map is where the board is read, so the
+   panel has none: it is the opening's name, its line as one row of moves, and the lines that
+   continue it, which are the part that scrolls. What searches and what shows the whole map
+   stay at its end, under the thumb, whether an opening is open or not. */
+@media (max-width: 640px), (max-height: 520px) {
+  .panel {
+    padding: 0;
+    overflow: hidden;
+  }
+  /* (the first sentence says what the page is: the title is for who can't see it) */
+  .panel h1, .line .steps h3 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .visited .about p {
+    display: none;
+  }
+  .about {
+    flex: 0 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 0 14px;
+  }
+  .about .more, .about h2 {
     display: none;
   }
   .about p {
-    margin-top: 8px;
-    font-size: 13px;
+    margin-top: 12px;
+    font-size: 14px;
   }
   .starts {
     flex-wrap: nowrap;
     overflow-x: auto;
-    margin: 10px -12px 0;
-    padding: 0 12px;
+    overscroll-behavior-x: contain;
+    margin: 10px -14px 0;
+    padding: 0 14px;
     scrollbar-width: none;
+  }
+  .starts::-webkit-scrollbar, .line .steps ol::-webkit-scrollbar {
+    display: none;
   }
   .starts button {
     flex: none;
   }
-  .reading .panel {
-    top: auto;
-    bottom: 8px;
-    max-height: 46vh;
-    max-height: 46dvh;
+  .actions {
+    order: 9;
+    flex-wrap: nowrap;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
   }
-  .reading .bar {
-    display: none;
+  .actions button {
+    flex: 1 1 0;
+    padding: 6px 4px;
+    white-space: nowrap;
   }
   .line {
-    display: grid;
-    grid-template-columns: 112px 1fr auto;
-    column-gap: 12px;
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
     margin-top: 0;
   }
   .line > * {
-    grid-column: 1 / -1;
+    flex: none;
   }
-  .line .board {
-    grid-column: 1;
-    grid-row: 1;
-    margin-top: 0;
+  .line .head {
+    padding: 10px 8px 4px 14px;
   }
+  .line .tools {
+    margin: -6px 0 0;
+  }
+  /* (two lines: what it belongs to and its code, then its name) */
   .line .words {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: center;
-    padding-right: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 10px;
   }
-  .line .close {
-    grid-column: 3;
-    grid-row: 1;
-    float: none;
-    margin: -4px -4px 0 0;
+  .line .facts {
+    order: 1;
+    margin: 0;
   }
   .line .name {
-    font-size: 16px;
+    order: 2;
+    flex: 0 0 100%;
+    font-size: 17px;
+  }
+  .line .volume {
+    display: none;
+  }
+  .line .board {
+    display: none;
+  }
+  .line ol, .line ul {
+    margin: 0;
+  }
+  /* The line that leads here: one row of moves, each a step back, its end in view */
+  .line .steps ol {
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    padding: 2px 10px 6px;
+    scrollbar-width: none;
+  }
+  .line .steps li {
+    flex: none;
+  }
+  .line .steps .row {
+    width: auto;
+    min-height: 40px;
+    padding: 0 12px;
+    align-items: center;
+    background: #1b2536;
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  .line .steps .what {
+    display: none;
+  }
+  .line .steps [aria-current] .row {
+    background: #2b3d5e;
+  }
+  /* The lines that continue it: what there is to choose from, so what scrolls */
+  .line .rest {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 6px;
+  }
+  .line .next h3 {
+    margin: 6px 8px 2px;
+  }
+  .line .what {
+    white-space: normal;
+    overflow: visible;
+  }
+  .line .foot {
+    margin: 8px 8px 6px;
+  }
+}
+/* Upright: a sheet at the bottom */
+@media (max-width: 640px) {
+  .panel {
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    top: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    max-width: 520px;
+    margin: 0 auto;
+    max-height: 48vh;
+    max-height: 48dvh;
+  }
+}
+/* On its side: a column at the left */
+@media (min-width: 641px) and (max-height: 520px) {
+  .panel {
+    left: max(8px, env(safe-area-inset-left));
+    top: 8px;
+    width: 300px;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
   }
 }
     </style>
@@ -356,17 +551,10 @@ button:focus-visible, a:focus-visible {
     </noscript>
     <main><canvas id='cnv'></canvas></main>
     <aside class='panel'>
-      <header class='bar'>
-        <h1>Chess openings</h1>
-        <div class='actions'>
-          <button type='button' id='search'>Search</button>
-          <button type='button' id='surprise'>Surprise me</button>
-          <button type='button' data-whole>Whole map</button>
-        </div>
-      </header>
+      <h1>Chess openings</h1>
       <section class='about' aria-label='About this map'>
-        <p>Every named opening as a board: 3,866 of them. A board hangs from the shorter line it continues, so a path from the starting position is a game being opened.</p>
-        <p class='how'>Zoom in to read the boards, or choose an opening and walk its line move by move.</p>
+        <p>3,866 named chess openings, each a board. Zoom in to read them, or pick one and walk its line.</p>
+        <p class='more'>A board hangs from the shorter line it continues, so a path from the starting position is a game being opened.</p>
         <h2>Start from</h2>
         <div class='starts'>
           <button type='button' data-line='e4_c5'>Sicilian Defense</button>
@@ -379,12 +567,21 @@ button:focus-visible, a:focus-visible {
           <button type='button' data-line='d4_Nf6_c4_e6_Nc3_Bb4'>Nimzo-Indian</button>
           <button type='button' data-line='c4'>English Opening</button>
         </div>
-        <h2>Colors</h2>
-        <ul id='legend' class='legend'></ul>
-        <p class='credit'>Openings: <a href='https://github.com/lichess-org/chess-openings' target='_blank' rel='noopener'>lichess</a> (CC0). Layout and drawing: <a href='https://github.com/anvaka/ngraph.forcelayout' target='_blank' rel='noopener'>ngraph.forcelayout</a>.</p>
+        <h2 class='more'>Colors</h2>
+        <ul id='legend' class='legend more'></ul>
+        <p class='credit more'>Openings: <a href='https://github.com/lichess-org/chess-openings' target='_blank' rel='noopener'>lichess</a> (CC0). Layout and drawing: <a href='https://github.com/anvaka/ngraph.forcelayout' target='_blank' rel='noopener'>ngraph.forcelayout</a>.</p>
       </section>
       <section id='line' class='line' aria-label='The selected opening'></section>
+      <nav class='actions' aria-label='The map'>
+        <button type='button' id='search'>Search</button>
+        <button type='button' id='surprise'>Surprise me</button>
+        <button type='button' data-whole>Whole map</button>
+      </nav>
     </aside>
+    <div class='zoom' data-graph-overlay>
+      <button type='button' data-zoom='in' aria-label='Zoom in'>+</button>
+      <button type='button' data-zoom='out' aria-label='Zoom out'>−</button>
+    </div>
     <div id='no-webgl'>
       <p>This page draws with WebGL, which is not available in this browser.</p>
     </div>

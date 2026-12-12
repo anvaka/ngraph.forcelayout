@@ -32,13 +32,23 @@ import {SPRING, STRIP, sizeOf, createMapLayout} from './shape.js';
 const READS = 140;
 // ...and one narrower than this share of the canvas's shorter side gets none: the whole map
 // names its landmarks, and the sidelines get their names as the camera comes closer
-const NAMED = 0.005;
+const NAMED = 0.0044;
 // The side of the board in the card of a board that is pointed at, in CSS pixels
 const CARD_BOARD = 200;
 // How close a chosen opening comes: its board this many pixels wide, enough to read its name
 // under it, but a layout unit no more than NEAR_UNIT pixels (a sideline is a small board, and
 // the line it hangs from should stay in sight)
 const NEAR = 150, NEAR_UNIT = 14;
+// ...and where the panel has no room for a board of its own (a phone), the board on the map is
+// the one that is read: it takes this share of the width and of the height that the panel
+// leaves of the map, within these pixels
+const READ_WIDTH = 0.56, READ_HEIGHT = 0.62, READ_MIN = 120, READ_MAX = 260;
+// A board that a tap was at stays where it is when it shows whole and this large, of the size
+// it would be brought to: the map doesn't move under the finger that explores it
+const ENOUGH = 0.6;
+// A board narrower than this many pixels is a dot. A finger that taps one was not aiming at
+// it (dozens are in its reach): the map comes closer to the place instead
+const SEEN = 8;
 
 const DATA = `${import.meta.env.BASE_URL}graphs/data/`;
 
@@ -90,16 +100,20 @@ function show(graph, map) {
   // Pointing at a board shows it large; choosing it fills the panel, so a tap keeps no card
   let shown = null;
   let inspect = view.use(inspectNodes, {content: node => (node === shown ? null : cardOf(node)), tap: false, style: look.inspect.style + 'max-width:none;'});
-  view.use(navigateNodes);
+  view.use(navigateNodes, {label: 'A map of 3,866 chess openings, each a board'});
+  // An opening is found by its name, by its moves with or without their numbers, and by its
+  // code; a match shows its moves, since many lines share a name
   let search = view.use(searchNodes, {
     placeholder: 'A name or moves: Najdorf, e4 c5',
-    text: node => `${lines.plain(node)} ${node.data.moves} ${node.data.eco || ''}`,
-    detail: node => lines.added(node)
+    label: 'Find an opening',
+    limit: 24,
+    text: node => [lines.plain(node), node.data.moves, node.data.eco],
+    detail: node => node.data.moves
   });
   view.use(pulseNodes, {color: 0x7fe7efff});
   // Names beside the boards that are too small to show their own, and never over a board
   let shorter = Math.min(canvas.clientWidth, canvas.clientHeight) || 800;
-  view.use(labelNodes, {...labelOptions(graph), text: lines.short, maxLength: 48, clear: 20, from: NAMED * shorter, upTo: READS});
+  view.use(labelNodes, {...labelOptions(graph), text: lines.short, maxLength: 56, clear: 20, from: NAMED * shorter, upTo: READS});
 
   let panel = createPanel(document.getElementById('line'), {
     lines,
@@ -110,7 +124,21 @@ function show(graph, map) {
     close: () => choose(null)
   });
 
-  view.on('select', () => setTimeout(() => open(selection.get()[0] || null)));
+  let fingers = e => e.pointerType === 'touch' || e.pointerType === 'pen';
+  let reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  view.on('tap', e => {
+    if (!fingers(e)) return;
+    // A finger misses a small board easily: its miss closes nothing (the close button and
+    // Back do)
+    if (!e.node) {
+      e.preventDefault();
+    } else if (!(e.hit && e.hit.label) && widthOnScreen(e.node) < SEEN) {
+      e.preventDefault();
+      view.getCamera().zoomToClientCoordinates(e.clientX, e.clientY, 0.75, !reducedMotion());
+    }
+  });
+  // (a board that was pointed at on the map: see ENOUGH)
+  view.on('select', () => setTimeout(() => open(selection.get()[0] || null, undefined, true)));
   view.on('search', e => { if (e.node) choose(e.node); });
   document.getElementById('search').addEventListener('click', () => search.open(''));
   // The keys of the map, also while the keyboard is not on it: / searches, Escape closes
@@ -129,6 +157,12 @@ function show(graph, map) {
     choose(all[Math.floor(Math.random() * all.length)]);
   });
   document.querySelectorAll('[data-whole]').forEach(button => button.addEventListener('click', () => fit.fit()));
+  // Closer and farther about the middle of what shows of the map
+  document.querySelectorAll('[data-zoom]').forEach(button => button.addEventListener('click', () => {
+    let rect = canvas.getBoundingClientRect(), free = freeArea();
+    view.getCamera().zoomToClientCoordinates(rect.left + free.x + free.width / 2, rect.top + free.y + free.height / 2,
+      button.dataset.zoom === 'in' ? 0.5 : -1, !reducedMotion());
+  }));
   document.querySelectorAll('[data-line]').forEach(button => {
     button.addEventListener('click', () => choose(lines.find(button.dataset.line)));
   });
@@ -176,18 +210,40 @@ function show(graph, map) {
     open(node, duration);
   }
 
-  // Shows `node` in the panel and in the address, and brings its board close enough to read
-  function open(node, duration = 450) {
+  // Shows `node` in the panel and in the address, and brings its board close enough to read.
+  // `pointedAt`: the visitor chose it on the map itself
+  function open(node, duration = 450, pointedAt = false) {
     if (node === shown) return;
     shown = node;
     document.body.classList.toggle('reading', !!node);
+    // (who has opened one knows what the map is: a small screen then drops its introduction)
+    if (node) document.body.classList.add('visited');
     if (node) panel.show(node);
     else panel.clear();
     // A step of its own in the browser's history, so Back returns to the opening before
     let address = node ? '#' + lines.key(node) : location.pathname + location.search;
     if (location.hash !== (node ? address : '')) history.pushState(null, '', address);
     document.title = node ? `${node.data.label} · Chess openings` : 'Chess openings: a map of 3,866 named lines';
-    if (node) fit.zoomTo(node, {nodePixels: Math.min(NEAR, sizeOf(node)[0] * NEAR_UNIT), linkPixels: 0, duration});
+    if (node) fit.zoomTo(node, {nodePixels: readingWidth(node), linkPixels: 0, exact: true, enough: pointedAt ? ENOUGH : 0, duration});
+  }
+
+  // How wide the board of an opening that is shown should be on the map
+  function readingWidth(node) {
+    if (panel.showsBoard()) return Math.min(NEAR, sizeOf(node)[0] * NEAR_UNIT);
+    let free = freeArea();
+    return Math.max(READ_MIN, Math.min(READ_MAX, READ_WIDTH * free.width, READ_HEIGHT * free.height / (1 + STRIP)));
+  }
+
+  // The part of the canvas that the panel leaves, as the page is now
+  function freeArea() {
+    let area = view.visibleArea(true);
+    return (area && area.largestRect()) || {x: 0, y: 0, width: canvas.clientWidth, height: canvas.clientHeight};
+  }
+
+  function widthOnScreen(node) {
+    let place = layout.getNodePosition(node.id);
+    let at = view.toScreen(place.x, place.y);
+    return at ? sizeOf(node)[0] * at.scale : Infinity;
   }
 
   // A step of the panel under the pointer shows on the map as a board that is pointed at

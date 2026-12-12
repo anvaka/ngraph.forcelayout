@@ -8,6 +8,12 @@ import {LINES} from './shape.js';
 // A line that this many named lines continue keeps its whole name on the map: it is a landmark,
 // read from far away, where "Najdorf Variation" alone would not say of what
 const LANDMARK = 8;
+// ...unless the whole name is longer than this: then it goes without its first part ("Winawer
+// Variation, Advance Variation" of the French Defense), so its end, where it differs, is read
+const LONG = 40;
+// A name that says little away from the board it hangs from ("Main Line", "with Bf5") keeps
+// the name before it
+const BARE = /^with |(^| )Line$/;
 
 export function createLines(graph) {
   let moves = new Map(), parents = new Map(), children = new Map(), byKey = new Map();
@@ -71,9 +77,18 @@ export function createLines(graph) {
      */
     short(node) {
       let label = node.data.label, above = parent(node);
-      let whole = after(node) >= LANDMARK || !above;
-      if (above && above.data.label === label) return `${whole ? label : last(label)}, ${added(node)}`;
-      return whole ? label : names(node).name;
+      let same = above && above.data.label === label;
+      let name;
+      if (after(node) >= LANDMARK || !above) {
+        let at = label.indexOf(': ');
+        name = label.length > LONG && at > 0 ? label.slice(at + 2) : label;
+      } else if (same) {
+        name = tail(label);
+      } else {
+        let own = names(node);
+        name = own.family && BARE.test(own.name) ? `${last(own.family)}, ${own.name}` : own.name;
+      }
+      return same ? `${name}, ${added(node)}` : name;
     },
     /** The name of a step in a list, where the moves stand beside it */
     step(node) {
@@ -100,6 +115,14 @@ export function createLines(graph) {
 // "Sicilian Defense: Najdorf Variation, English Attack"
 function last(label) {
   return label.slice(Math.max(label.lastIndexOf(': '), label.lastIndexOf(', ')) + 1).trim();
+}
+
+// The last part of a name, with the part before it when it says little alone: "Mieses-Kotroc
+// Variation, with Bf5"
+function tail(label) {
+  let parts = label.split(/: |, /);
+  let end = parts[parts.length - 1];
+  return BARE.test(end) && parts.length > 1 ? `${parts[parts.length - 2]}, ${end}` : end;
 }
 
 // "1. e4 c5 2. Nf3" as ['e4', 'c5', 'Nf3']

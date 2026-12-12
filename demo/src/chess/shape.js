@@ -8,7 +8,7 @@ export const SPRING = 10;
 /** The strip under a board that holds its name, as a share of the board's side */
 export const STRIP = 0.34;
 // The side of a line that nothing continues, and how much every doubling of the lines after it adds
-const SMALLEST = 6, GROWTH = 3;
+const SMALLEST = 9, GROWTH = 2.2;
 
 /**
  * [width, height] of the node of an opening, in layout units: a board with a strip for its name
