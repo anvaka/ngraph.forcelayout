@@ -113,8 +113,14 @@ button:focus-visible, a:focus-visible {
   cursor: pointer;
   text-decoration: none;
 }
-.actions button:hover, .starts button:hover, .foot a:hover, .zoom button:hover {
+/* A finger has no hover: where a tap leaves one behind, a button would stay lit. */
+.actions button:active, .starts button:active, .foot a:active, .zoom button:active {
   background: #2a374d;
+}
+@media (hover: hover) {
+  .actions button:hover, .starts button:hover, .foot a:hover, .zoom button:hover {
+    background: #2a374d;
+  }
 }
 .about p {
   margin: 12px 0 0;
@@ -208,9 +214,15 @@ button:focus-visible, a:focus-visible {
   font-size: 20px;
   line-height: 1;
 }
-.line .tools button:hover {
+.line .tools button:active {
   color: #e6ebf2;
   background: #202b3d;
+}
+@media (hover: hover) {
+  .line .tools button:hover {
+    color: #e6ebf2;
+    background: #202b3d;
+  }
 }
 .line .board {
   display: block;
@@ -242,8 +254,13 @@ button:focus-visible, a:focus-visible {
 .line button.row {
   cursor: pointer;
 }
-.line button.row:hover {
+.line button.row:active {
   background: #202b3d;
+}
+@media (hover: hover) {
+  .line button.row:hover {
+    background: #202b3d;
+  }
 }
 .line [aria-current] .row {
   background: #1d2b42;
