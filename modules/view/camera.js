@@ -37,6 +37,10 @@ const DEFAULTS = {
   twoFingerTapZoom: true,
   inertia: true,
   keys: true,
+  // Keep the drawing in reach (limits.js): no zoom out past half the size at which it fills
+  // what shows, no zoom in past the smallest node filling it, no pan that leaves it out of view.
+  // false: the camera goes anywhere
+  limits: true,
   // Degrees the view turns for each pixel of a drag. In pixels of the page, so a phone's dense
   // screen turns as fast as any other: half a turn takes 450 pixels
   rotateSpeed: 0.4,
@@ -69,15 +73,20 @@ const SCROLL_GAP = 200;
  * scene back its own controls.
  * `env`: {is3D() (whether the drawing has depth; default true), depthAt(clientX, clientY) (how
  * far from the camera the nodes near that point are, or null), shownAt() (the middle of the
- * nodes that show: {clientX, clientY, depth}, or null), now(), reducedMotion(),
- * requestAnimationFrame, cancelAnimationFrame}, for the view and for tests.
+ * nodes that show: {clientX, clientY, depth}, or null), limits() (what to keep in reach, see
+ * limits.js, or null), now(), reducedMotion(), requestAnimationFrame, cancelAnimationFrame}, for
+ * the view and for tests.
  */
 export function createCamera(scene, options = {}, env = {}) {
   let settings = checked({...DEFAULTS, ...options});
   let raf = env.requestAnimationFrame || (fn => requestAnimationFrame(fn));
   let cancelRaf = env.cancelAnimationFrame || (handle => cancelAnimationFrame(handle));
   let now = env.now || (() => performance.now());
-  scene.setCameraController(() => createOrbit(scene, {now, requestAnimationFrame: raf, cancelAnimationFrame: cancelRaf}));
+  let reach = env.limits || (() => null);
+  scene.setCameraController(() => createOrbit(scene, {
+    now, requestAnimationFrame: raf, cancelAnimationFrame: cancelRaf,
+    limits: () => settings.limits ? reach() : null
+  }));
   let controls = scene.getCameraController();
 
   let is3D = env.is3D || (() => true);
