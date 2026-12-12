@@ -37,7 +37,16 @@ export default defineConfig({
     dedupe: ['w-gl']
   },
   // The dev server may serve files from the whole repository, not only demo/
-  server: { port: 8080, host: true, fs: { allow: [libraryRoot] } }
+  server: { port: 8080, host: true, fs: { allow: [libraryRoot] } },
+  // Two pages: the demo, and the chess openings map (chess.html), which stands on its own
+  build: {
+    rolldownOptions: {
+      input: {
+        main: fileURLToPath(new URL('./index.html', import.meta.url)),
+        chess: fileURLToPath(new URL('./chess.html', import.meta.url))
+      }
+    }
+  }
 });
 
 /**

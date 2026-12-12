@@ -291,3 +291,25 @@ test('picture: boxes with their names, in a frame that holds them', function (t)
     layout.dispose();
   });
 });
+
+test('labels: the nodes that are large on the screen, for labels to keep clear of', function (t) {
+  return import('../modules/view/labels/rules.js').then(function (m) {
+    // Three nodes: a box of 20 by 30 units, a disc of 10, a box off the canvas. A unit is 4 pixels
+    var screen = {
+      x: [100, 300, -200], y: [100, 100, 100],
+      // (a node's size is the circle around it: the diagonal of a box)
+      sizes: [Math.hypot(20, 30), 10, Math.hypot(20, 30)],
+      radius: [2 * Math.hypot(20, 30), 20, 2 * Math.hypot(20, 30)],
+      width: 400, height: 300
+    };
+    var shapes = [20, 30, 10, 0, 20, 30];
+    t.same(Array.from(m.sidesOn(screen, shapes, 0)).map(Math.round), [80, 120], 'a box: its sides in pixels');
+    t.same(Array.from(m.sidesOn(screen, shapes, 1)).map(Math.round), [40, 40], 'a disc: its diameter both ways');
+    t.same(m.largeNodes(screen, shapes, 50).map(Math.round), [61, 41, 78, 118], 'the box that shows, a pixel inside its border');
+    t.equal(m.largeNodes(screen, shapes, 30).length, 8, 'and the disc, when 30 pixels count as large');
+    t.same(m.largeNodes(screen, shapes, 200), [], 'none is that large');
+    t.same(Array.from(m.sidesOn({radius: [5]}, [10, 0], 0)), [0, 0], 'no sizes: no sides');
+    t.equal(m.labelSettings().clear, 0, 'off unless asked for');
+    t.equal(m.labelSettings().upTo, 0);
+  });
+});

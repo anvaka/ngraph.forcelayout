@@ -6,11 +6,11 @@ import findLargestComponent from './findLargestComponent';
 // Add-ons from modules/ in this repository (see vite.config.js), not part of ngraph.forcelayout
 import placeNodes from 'ngraph.forcelayout.pivot';
 import {createWebGPUBackend, runOnGpu} from 'ngraph.forcelayout.gpu';
-import createView, {hoverNodes, dragNodes, selectNodes, inspectNodes, navigateNodes, searchNodes, labelNodes, nameNodes, fitLayout, pulseNodes} from 'ngraph.forcelayout.view';
+import createView, {hoverNodes, dragNodes, selectNodes, inspectNodes, navigateNodes, searchNodes, labelNodes, nameNodes, iconNodes, isBox, fitLayout, pulseNodes} from 'ngraph.forcelayout.view';
 import createGraph from 'ngraph.graph';
 import {stepsForFrame} from './deviceDefaults';
 import look, {hasNames} from './look.js';
-import {viewOptions, viewSettings, labelOptions, attachDrawing} from './drawing.js';
+import {viewOptions, viewSettings, labelOptions, iconOptions, attachDrawing} from './drawing.js';
 
 const NODE_COLOR = 0x90f8fcff;
 const layoutProps = ['timeStep', 'springLength', 'springCoefficient', 'dimensions', 'dragCoefficient', 'gravity', 'theta', 'maxVelocity', 'integrator', 'nbody'];
@@ -146,6 +146,10 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     view.use(labelNodes, labelOptions(graph));
     // A node that an idea makes a box gets its name in it (the view draws the boxes itself)
     view.use(nameNodes);
+    // A graph whose data has a pictogram for each node shows it in the node, where the node is
+    // a disc (a box is the room of its name)
+    let icons = iconOptions(graph, node => !isBox(sizeOf(node)));
+    if (icons) view.use(iconNodes, icons);
     showNodeSizes();
     window.view = view;
 
@@ -194,6 +198,12 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     let nodeSize = prototypeControl && prototypeControl.nodeSize;
     let nodeShape = prototypeControl && prototypeControl.nodeShape;
     drawing.setNodeSize(nodeSize ? node => nodeSize(node.id) : null, nodeShape ? node => nodeShape(node.id) : null);
+  }
+
+  // The size an idea gives a node (see showNodeSizes), or nothing
+  function sizeOf(node) {
+    let nodeSize = prototypeControl && prototypeControl.nodeSize;
+    return nodeSize ? nodeSize(node.id) : undefined;
   }
 
   // A prototype may color nodes, e.g. by the groups it found. Its colors are read once per

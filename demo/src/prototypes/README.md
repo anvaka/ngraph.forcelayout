@@ -25,7 +25,8 @@ export default {
   tryGraphs: ['Benchmark: starOfStars', 'Benchmark: grid20'],
   // Numbers the viewer can change, at the top of Settings. Each one shows up as an input;
   // `help` is its help text. With `options: [{value: 0, label: 'off'}, {value: 1, label: 'on'}]`
-  // it is a list to pick from instead.
+  // it is a list to pick from instead. `note({params, dimensions})` may give a line to show
+  // under the value, about what is on screen now: why the value is not used, say.
   params: [{ key: 'strength', label: 'Strength', value: 1, step: '0.1', help: '...' }],
   // Label of the final-step button, when attach() returns finish()
   finishLabel: 'Run final step',

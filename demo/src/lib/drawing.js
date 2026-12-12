@@ -34,6 +34,17 @@ export function isDirected(graph) {
   return !!(graph && graph.meta && graph.meta.directed);
 }
 
+/**
+ * Options for the icons module, or null for a graph whose data has no icons: each node's
+ * pictogram, in the ink that reads on the node's color. `plain(node)` says whether the node is
+ * drawn with room for one (a box holds its name).
+ */
+export function iconOptions(graph, plain) {
+  let icons = graph.meta && graph.meta.icons;
+  if (!icons) return null;
+  return {icon: node => (plain(node) && node.data && icons[node.data._icon]) || null, tint: 'auto'};
+}
+
 /** Options for the labels module: names only, the look's typography */
 export function labelOptions(graph) {
   let meta = graph.meta || {};

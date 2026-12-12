@@ -2,7 +2,8 @@
 // around its name when the graph has names, and a disc that grows with its number of links
 // otherwise. One function gives the size to the layout (modules/sizes) and to the drawing
 // (modules/view draws a box for [width, height] and writes the node's name in it). What is
-// drawn in that room is the view's `nodeShape`: a box, a pill, an ellipse, or a shape by what the node is.
+// drawn in that room is the view's `nodeShape`: a box, a pill, an ellipse, or a shape by what the
+// node is. "Nodes are" chooses the room and the shape together, so each of its choices shows.
 import addSizes from 'ngraph.forcelayout.sizes';
 import {nameBox} from 'ngraph.forcelayout.view';
 import {hasNames} from '../../lib/look.js';
@@ -31,13 +32,13 @@ ends.</p>`,
   params: [
     {
       key: 'shape', label: 'Nodes are', value: 0,
-      options: [{value: 0, label: 'auto'}, {value: 1, label: 'discs'}, {value: 2, label: 'names'}],
-      help: 'auto: a box around the name when the graph has names and at most 5,000 nodes, a disc otherwise. discs: a disc that grows with the number of links. names: a box around the name (the id, when there is no name). In 3D nodes are always discs.'
-    },
-    {
-      key: 'outline', label: 'Shape', value: 0,
-      options: [{value: 0, label: 'box'}, {value: 1, label: 'pill'}, {value: 2, label: 'oval'}, {value: 3, label: 'data'}],
-      help: 'What is drawn in a node\'s room (the view\'s nodeShape). box, pill and oval give every node with a name that shape. data gives each node a shape by what it is. London Underground: an interchange is a pill and a station of one line a rectangle, so the color says the line and the shape says where to change. Other graphs have no such field, and get a shape by the number of links: 1 an ellipse, 2 a diamond, 3 to 5 a box, 6 to 9 a hexagon, more a pill.'
+      options: [
+        {value: 0, label: 'auto'}, {value: 1, label: 'discs'}, {value: 2, label: 'names in boxes'},
+        {value: 3, label: 'names in pills'}, {value: 4, label: 'names in ovals'}, {value: 5, label: 'shapes by data'}
+      ],
+      help: 'auto: a box around the name when the graph has names and at most 5,000 nodes, a disc otherwise. discs: a disc that grows with the number of links, with the node\'s icon in it when the data has icons (ALARM Bayesian network). names in boxes, pills or ovals: that shape around the name (the id, when there is no name); the shape is the view\'s nodeShape. shapes by data: sized as auto, and each node gets a shape by what it is. London Underground: an interchange is a pill and a station of one line a rectangle, so the color says the line and the shape says where to change. Other graphs have no such field, and get a shape by the number of links: 1 an ellipse, 2 a diamond, 3 to 5 a box, 6 to 9 a hexagon, more a pill.',
+      // A name is read level, on a flat drawing
+      note: ({params, dimensions}) => dimensions !== 2 && params.shape !== 1 ? 'In 3D a node does not hold its name: it is sized as a disc.' : ''
     },
     {
       key: 'aware', label: 'Layout knows sizes', value: 1,
@@ -57,11 +58,12 @@ ends.</p>`,
 
   attach({ layout, graph, params }) {
     const unit = Math.max(0, params.size);
+    const look = LOOKS[params.shape] || LOOKS[0];
     // Names are read level, on a flat drawing: in 3D the nodes are discs
-    const boxes = params.shape === 2 || (params.shape !== 1 && hasNames(graph) && graph.getNodesCount() <= MOST_NAMES);
+    const boxes = look.names === undefined ? hasNames(graph) && graph.getNodesCount() <= MOST_NAMES : look.names;
     const named = boxes && layout.simulator.store.D === 2;
     // The shape of each node, and nothing when every node is a box or a disc
-    const shapeOf = params.outline === 3 ? shapeByData(graph) : OUTLINES[params.outline] || null;
+    const shapeOf = look.shape === 'data' ? shapeByData(graph) : look.shape ? () => look.shape : null;
     const box = node => nameBox(nameOf(node), unit, {shape: shapeOf ? shapeOf(node) : 'box'});
     const disc = node => unit * Math.sqrt(Math.max(1, linksOf(node)));
     // Read once per node: measuring a name is not free
@@ -90,11 +92,17 @@ ends.</p>`,
 // discs, unless names are asked for
 const MOST_NAMES = 5000;
 
-// "Shape": what the view draws in a node's room (its nodeShape), by the choice's value
-const OUTLINES = {
-  1: () => 'pill',
-  2: () => 'ellipse'
-};
+// "Nodes are", by the choice's value. `names`: whether a node is the box of its name (auto when
+// it is not said). `shape`: what the view draws in a node's room (its nodeShape), 'data' for a
+// shape by what the node is; without it a disc is a disc and a box is a box.
+const LOOKS = [
+  {},
+  {names: false},
+  {names: true},
+  {names: true, shape: 'pill'},
+  {names: true, shape: 'ellipse'},
+  {shape: 'data'}
+];
 
 // "data": a shape by what a node is, for the graphs whose nodes say it in a field
 const BY_FIELD = [

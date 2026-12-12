@@ -11,7 +11,8 @@
 // time. Once one card is open, the next node's opens at once. Keyboard focus (the navigate module) shows it too, while the
 // node has focus. A tap on a node, or Enter on a focused one, keeps the tooltip open until a tap
 // elsewhere or Escape; that is how touch shows it. The tooltip follows its node as the layout and the camera
-// move, beside the node rather than over it, inside the canvas.
+// move, beside the node rather than over it (past the side of a node that is large on the
+// screen), inside the canvas.
 //
 // Where it goes: beside the node, on the side that covers the fewest of the node's neighbours
 // (what a selection lights up), never under what covers the canvas; when every side covers some,
@@ -37,8 +38,9 @@ const STYLE = 'position:fixed;z-index:2147483646;max-width:280px;padding:6px 8px
   'pointer-events:auto;user-select:text;-webkit-user-select:text;overflow-wrap:anywhere;display:none;' +
   // A finger may scroll a docked card, but a pinch on it must not zoom the page
   'touch-action:pan-y;';
-// Pixels between a node and its tooltip
-const OFFSET = 14;
+// Pixels between the middle of a node and its tooltip, and between the side of a node that is
+// larger than that and its tooltip
+const OFFSET = 14, EDGE = 8;
 // After the pointer leaves a node, how long the tooltip waits for it to reach the tooltip
 const LINGER = 200;
 // A hovered node's card opens this long after the hover, unless a card was open less than WARM ms
@@ -66,11 +68,16 @@ const COMPACT = [{width: 220, height: 110}, {width: 160, height: 72}];
 // Pixels of a scrolling card's fade at its bottom edge
 const FADE = 28;
 
+// `at`: the middle of the node, and half its width and height on the screen (`rx`, `ry`). The
+// card is OFFSET from the middle of a dot; beside a node that is larger it starts past the
+// node's side, a little under its top (or ends a little over its bottom)
 function boxBeside(side, at, width, height) {
   let right = side.endsWith('right'), below = side.startsWith('below');
+  let dx = Math.max(OFFSET, (at.rx || 0) + EDGE);
+  let dy = Math.min(OFFSET, 2 * OFFSET - (at.ry || 0));
   return {
-    x: right ? at.x + OFFSET : at.x - OFFSET - width,
-    y: below ? at.y + OFFSET : at.y - OFFSET - height,
+    x: right ? at.x + dx : at.x - dx - width,
+    y: below ? at.y + dy : at.y - dy - height,
     width, height
   };
 }
@@ -264,6 +271,9 @@ export default {
         return;
       }
       card.style.display = 'block';
+      // How much of the canvas the node takes: the card goes beside all of it
+      let disc = ctx.discsOf ? ctx.discsOf([shown.node])[0] : null;
+      at = {x: at.x, y: at.y, rx: disc ? (disc.width || 2 * disc.radius) / 2 : 0, ry: disc ? (disc.height || 2 * disc.radius) / 2 : 0};
       let narrow = rect.width < NARROW;
       if (narrow !== shown.narrow) {
         shown.narrow = narrow;
@@ -295,10 +305,10 @@ export default {
       if (!best) {
         // Nowhere good: beside the node, inside the canvas, at the smallest size
         let width = card.offsetWidth, height = card.offsetHeight;
-        let x = at.x + OFFSET, y = at.y + OFFSET;
-        if (x + width > rect.width) x = at.x - OFFSET - width;
-        if (y + height > rect.height) y = at.y - OFFSET - height;
-        best = {side: null, box: {x: Math.max(0, x), y: Math.max(0, y)}};
+        let box = boxBeside('below-right', at, width, height);
+        if (box.x + width > rect.width) box.x = boxBeside('below-left', at, width, height).x;
+        if (box.y + height > rect.height) box.y = boxBeside('above-right', at, width, height).y;
+        best = {side: null, box: {x: Math.max(0, box.x), y: Math.max(0, box.y)}};
       }
       fadeIfMore();
       shown.side = best.side;
