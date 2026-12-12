@@ -1,16 +1,41 @@
 # Add-on modules
 
-Code that works with `ngraph.forcelayout` but is not part of it. Each folder is its own package;
-none of them ships inside the `ngraph.forcelayout` npm package, and none is published yet
-(they are marked `private`).
+These modules work with `ngraph.forcelayout`, but they are not part of it. Each folder is its
+own package. None of them ships inside the `ngraph.forcelayout` npm package, and none is on npm
+yet.
 
 | Folder | Package name | What it does |
 |---|---|---|
-| [pivot](pivot) | `ngraph.forcelayout.pivot` | Places nodes before the first step so that distances on screen follow graph distances. The layout then only needs to polish. |
-| [gpu](gpu) | `ngraph.forcelayout.gpu` | Runs a layout of the library on WebGPU: the GPU runs the layout's own simulator, and `plan()` says what it cannot run yet. |
-| [gridfield](gridfield) | `ngraph.forcelayout.gridfield` | A density of the bodies on a grid, read back at every body as two columns that formulas can use. |
-| [sizes](sizes) | `ngraph.forcelayout.sizes` | Nodes with a size (a disc, a box, a name): links are as long as the part of them that shows, larger nodes push harder, and no two nodes overlap when the layout has settled. |
-| [view](view) | `ngraph.forcelayout.view` | Draws the graph a layout moves on a w-gl scene, reading positions straight from the layout's store, and only when something changed. Nodes are discs, or boxes with their names in them, at the sizes the sizes module lays out. |
+| [view](view) | `ngraph.forcelayout.view` | Draws the graph that a layout moves, with WebGL ([w-gl](https://github.com/anvaka/w-gl)). Hover, drag, select, labels, search and keyboard navigation come with it. |
+| [sizes](sizes) | `ngraph.forcelayout.sizes` | Gives nodes a size (a disc, a box, a name). Links are measured from border to border, and no two nodes overlap once the layout settles. |
+| [gpu](gpu) | `ngraph.forcelayout.gpu` | Runs a layout on WebGPU. `plan()` tells what it can't run yet. |
+| [pivot](pivot) | `ngraph.forcelayout.pivot` | Places nodes before the first step, so that distances on the screen follow graph distances and the layout only needs to polish. |
+| [gridfield](gridfield) | `ngraph.forcelayout.gridfield` | Measures how crowded the bodies are on a grid, and gives each body two columns that formulas can read. |
 
-The [demo](../demo) imports pivot, gpu and view by package name (see `demo/vite.config.js`). It shows
-pivot and gpu in its "Add-ons" section, and draws every graph with view. Two of its ideas, ru-4 and v1-6, import gridfield by its path.
+## How to use them today
+
+Until the modules are on npm, install the library from GitHub at a commit, and import a module by
+its path. This is what [VivaGraph](https://github.com/anvaka/VivaGraphJS) does:
+
+``` json
+"dependencies": {
+  "ngraph.forcelayout": "https://codeload.github.com/anvaka/ngraph.forcelayout/tar.gz/<commit>",
+  "w-gl": "^0.21.1"
+}
+```
+
+``` js
+import createLayout from 'ngraph.forcelayout';
+import createView from 'ngraph.forcelayout/modules/view/index.js';
+import addSizes from 'ngraph.forcelayout/modules/sizes/index.js';
+```
+
+The view needs `w-gl` next to it. The other modules need nothing else, and the gpu module needs a
+browser with WebGPU.
+
+The examples in each module's README import it by its package name, e.g.
+`import createView from 'ngraph.forcelayout.view'`. That works once a module is published, or
+today with an alias in your bundler. The [demo](../demo) does it this way (see
+`demo/vite.config.js`). It draws every graph with view, uses sizes for the chess openings map, and
+shows pivot and gpu in its "Add-ons" section. Two of its ideas, ru-4 and v1-6, import gridfield by
+its path.

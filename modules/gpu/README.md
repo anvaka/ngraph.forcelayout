@@ -1,44 +1,17 @@
 # ngraph.forcelayout.gpu
 
-Runs a layout of `ngraph.forcelayout` on WebGPU. The layout keeps its API. The GPU runs the
-layout's own simulator, the stages you added included, and positions come back into the layout
-after every batch of steps. Ask `layout.simulator.plan(backend)` first: it says whether the GPU
-can run this layout's step, and if not, why.
+This module runs an `ngraph.forcelayout` layout on WebGPU. The layout keeps its API. The GPU runs
+the layout's own simulator, including the stages you added, and positions come back into the
+layout after every batch of steps. Ask `layout.simulator.plan(backend)` first. It tells whether
+the GPU can run this layout's step, and if not, why.
 
-There is no fallback. A step the GPU cannot run is refused before it starts, or halts the runner
-with a message if it shows up later; your app decides what to do (usually `await gpu.stop()` and
-carry on with `layout.step()`).
+There is no fallback. A step the GPU can't run is refused before it starts, or it halts the runner
+with a message if it shows up later. Your app decides what to do then. Usually that is
+`await gpu.stop()` and carrying on with `layout.step()`.
 
-## What runs on the GPU
-
-These stages run, in the CPU's order and with their `when` gates (what does not run is listed
-under "What is refused"):
-
-| Shape | On the GPU |
-|---|---|
-| The built-in step | springs, repulsion with any law the library takes (lookup tables included), drag, Euler or FIRE, any inertia column |
-| Extra repulsion passes (`addRepulsion`) | their own charge and sensitivity columns, own or shared centre; passes next to each other walk together (K charges at once) |
-| Node formulas | read and write body columns, sums, settings, parameters (host functions included), `step`, `dt` |
-| Link formulas | ones that pull (in place of the springs or beside them), add into body columns at either end (`hits_i += 1`, `force_i += …`), or write their link's own columns, `length` and `coefficient` included |
-| Links with their own length and stiffness | the springs read them |
-| Pair formulas | every pair within the radius, with the CPU's i/j roles, one-sided stages, accumulators |
-| Sums | over all bodies, or per group of a column the host sets; formulas read `name` or `name[group]` |
-| Lookup tables | in formulas and in laws |
-| Host steps (`addHostStep`) | the batch stops at the steps where one runs; it runs on the host with the device's numbers in the store, then the step goes on. Each host step's `when` is asked at its turn, after the ones before it ran, as on the CPU |
-| Grid fields (`modules/gridfield`) | every option: both anchors, both weights, smoothing, self included or left out |
-
-How it runs, by size and dimension:
-
-| Layout | How |
-|---|---|
-| Up to 1,024 bodies (2,560 in 3D) | the whole step in one kernel when nothing splits it; repulsion and pair formulas exact over all pairs |
-| 2D and 3D, larger | repulsion through a grid pyramid (one group of tree passes per step above 16,384 bodies); pair formulas through a cell sort with a bounded work list (2D to 4D) |
-| The plain stock step in 2D, larger | today's grid kernels, byte for byte, with today's origin: the same layout as today's module, step for step, while every link has the default length and stiffness and nothing is added to the step |
-| 4D and up | exact pairs, up to 16,384 bodies |
-| Grid fields | 2D and 3D |
-
-On the demo's 23 ideas, 21 run on WebGPU in 2D; v1-4 and v1-7 are refused by design (below). In
-3D, 8 of the 9 ideas that do something there run (v1-7 again).
+The [live demo](https://anvaka.github.io/ngraph.forcelayout/) runs its layouts on it whenever the
+browser has a GPU adapter. The module is not on npm yet. The
+[modules page](../README.md#how-to-use-them-today) says how to use it today.
 
 ## Usage
 
@@ -83,7 +56,7 @@ if (plan.runs) {
   **`gpu.on('error', e => …)`** when the runner halts. `gpu.off(event, callback)`.
 - **`gpu.stats()`**: `{msPerStep, source, steps, engine, nodes, stepsPerSubmit, slowdown, halted}`.
   `msPerStep` is GPU time from timestamp queries when the device has them, else wall clock.
-  `engine` is `'grid'` (today's kernels) or `'pairs'` / `'pyramid'` (the generic engine).
+  `engine` is `'grid'` (the original kernels) or `'pairs'` / `'pyramid'` (the generic engine).
 - **`gpu.halted`**: the halt, or null.
 
 ### Who owns the store
@@ -106,9 +79,41 @@ if (plan.runs) {
   the runner: on the CPU it would run after every step, here only once per batch. Use a formula,
   a sum, a host step or a `'settings'` listener instead.
 
+## What runs on the GPU
+
+These stages run, in the CPU's order and with their `when` gates (what does not run is listed
+under "What is refused"):
+
+| Shape | On the GPU |
+|---|---|
+| The built-in step | springs, repulsion with any law the library takes (lookup tables included), drag, Euler or FIRE, any inertia column |
+| Extra repulsion passes (`addRepulsion`) | their own charge and sensitivity columns, own or shared centre; passes next to each other walk together (K charges at once) |
+| Node formulas | read and write body columns, sums, settings, parameters (host functions included), `step`, `dt` |
+| Link formulas | ones that pull (in place of the springs or beside them), add into body columns at either end (`hits_i += 1`, `force_i += …`), or write their link's own columns, `length` and `coefficient` included |
+| Links with their own length and stiffness | the springs read them |
+| Pair formulas | every pair within the radius, with the CPU's i/j roles, one-sided stages, accumulators |
+| Sums | over all bodies, or per group of a column the host sets; formulas read `name` or `name[group]` |
+| Lookup tables | in formulas and in laws |
+| Host steps (`addHostStep`) | the batch stops at the steps where one runs; it runs on the host with the device's numbers in the store, then the step goes on. Each host step's `when` is asked at its turn, after the ones before it ran, as on the CPU |
+| Grid fields (`modules/gridfield`) | every option: both anchors, both weights, smoothing, self included or left out |
+
+How it runs, by size and dimension:
+
+| Layout | How |
+|---|---|
+| Up to 1,024 bodies (2,560 in 3D) | the whole step in one kernel when nothing splits it; repulsion and pair formulas exact over all pairs |
+| 2D and 3D, larger | repulsion through a grid pyramid (one group of tree passes per step above 16,384 bodies); pair formulas through a cell sort with a bounded work list (2D to 4D) |
+| The plain stock step in 2D, larger | the original grid kernels, byte for byte, with their origin: the same layout as the first version of this module, step for step, while every link has the default length and stiffness and nothing is added to the step |
+| 4D and up | exact pairs, up to 16,384 bodies |
+| Grid fields | 2D and 3D |
+
+The demo has 23 ideas whose names start with `ru-` or `v` (`test/t8.js` checks them). In 2D, 21 of
+them run on WebGPU, and v1-4 and v1-7 are refused by design (below). In 3D, 8 of the 9 ideas that
+do something there run (v1-7 again).
+
 ## When the runner halts
 
-The `'error'` event gets `{message, kernel, stages, status?, lost?}`. Stepping stops; `stop()`
+The `'error'` event gets `{message, kernel, stages, status?, lost?}`. Stepping stops, and `stop()`
 still works.
 
 | Halt | What it means |
@@ -145,7 +150,7 @@ A pair step that needs more than its cap runs in several submits ("slices") rath
 
 ## What is refused, and why
 
-`plan()` names the stage and the reason. Today's refusals:
+`plan()` names the stage and the reason. These are refused now:
 
 | Refused | Why |
 |---|---|
@@ -172,12 +177,12 @@ A pair step that needs more than its cap runs in several submits ("slices") rath
 
 ## Known limits
 
-- **The plain stock 2D step above 1,024 bodies keeps today's grid kernels.** On relaxed layouts
+- **The plain stock 2D step above 1,024 bodies keeps the original grid kernels.** On relaxed layouts
   with big hubs their force error is up to 3.19× the CPU tree's (megaStars), 1.25–1.28× on
   starOfStars, where the generic pyramid stays within 1.25×. The pyramid is as fast or faster
   from 2k to 100k bodies, but 1.26–1.45× slower on hub graphs (megaStars, EVA) from a random
-  start. So the switch
-  (`isStockStep()` in `schedule.js`) still sends that one step to the old kernels.
+  start. So the switch (`isStockStep()` in `schedule.js`) still sends that one step to the old
+  kernels.
 - **32-bit floats.** Positions go up as f32 relative to an f64 origin and come back as f64. One
   step matches the CPU to 1e-5 of the column's RMS (1e-4 with `exp`, `log`, `pow`, `sqrt`,
   `tanh`). A body with k > 64 links may differ by √(k/64) times that: its force sums thousands of
@@ -224,7 +229,7 @@ the same lowering, so they cannot disagree.
 | `device.js` | The device: limits, `uncapturederror` and loss watching, pipelines compiled with `createComputePipelineAsync` and cached per device by their WGSL text, the submit cost, the speed probe. |
 | `wgsl/print.js` | The WGSL printer of the formula language: prefixed user names, safe builtins, f32 literal rules, the law helpers. |
 | `check.js` | The lowering table: what each stage needs, checked against a set of limits with no device; budgets (storage buffers per kernel, buffer sizes, workgroup memory). |
-| `schedule.js` | From an accepted step to a plan: today's grid kernels for the plain stock 2D step above 1,024 bodies (`isStockStep()`, the one switch), a generic plan for everything else. |
+| `schedule.js` | From an accepted step to a plan: the original grid kernels for the plain stock 2D step above 1,024 bodies (`isStockStep()`, the one switch), a generic plan for everything else. |
 | `generic/plan.js` | The step's stages as sections in CPU order, fused into as few kernels as the reads allow; where every column lives; the per-step slot of numbers. |
 | `generic/emit.js` | The WGSL of a generic plan: node kernels, the exact all-pairs tile loop for any law, charge and sensitivity, fixed-order reductions for sums and FIRE. |
 | `generic/links.js`, `generic/common.js` | Links (both ends evaluate a link with its true roles; chunks of 8 links for hubs), link-column kernels, pair formulas over all pairs, sums per group; names and column places. |
@@ -233,7 +238,7 @@ the same lowering, so they cannot disagree.
 | `pyramid/` | The grid pyramid for tree passes (2D and 3D, K charges, any law): exact crowded cells under a cap, far fields of their own for hubs. |
 | `pairs/` | Pair formulas above N*: a cell sort per radius, a work list of 256-test chunks with a cap and slices, a gather per stage; the pair-formula printer both regimes share. |
 | `grid/` | Grid fields: a deposit into 64-bit fixed-point sums, smoothing, the value and slope gathered back per body; a lattice wider than `maxCells` halts; a per-device check of its exact arithmetic (`canary.js`). |
-| `templates/grid.js`, `templates/stock.js` | Today's grid kernels, WGSL byte for byte, and the engine around them. |
+| `templates/grid.js`, `templates/stock.js` | The original grid kernels, WGSL byte for byte, and the engine around them. |
 | `buffers.js`, `rows.js` | Store to device and back: the f64 origin, the device's row order (a Hilbert curve in 2D, Morton order in 3D), rows the host wrote found and uploaded one by one (one scatter dispatch for many). |
 | `runner.js` | `runOnGpu`: the guard stage, uploads, batching, readbacks, `sync`, `stop`, events, the listener check, status and device errors, sync points. It drives either engine through one interface. |
 | `program.js` | Reading the step as data; the guard stage's name. |
@@ -253,7 +258,7 @@ Text only, with plain node (no device):
 node modules/gpu/test/check.js    # plan() verdicts, refusals and budgets
 node modules/gpu/test/print.js    # the printer: numbers agree with JS, literals, names, every builtin
 node modules/gpu/test/t3.js       # law WGSL against what the library printed (48 pairs)
-node modules/gpu/test/t4.js       # today's grid kernels, byte for byte (16 laws)
+node modules/gpu/test/t4.js       # the original grid kernels, byte for byte (16 laws)
 node modules/gpu/test/pyramid.js  # the pyramid's plans, refusals and WGSL
 node modules/gpu/test/pairs.js    # the pair lowering's plans and WGSL
 node modules/gpu/test/grid.js     # the grid field's plans and WGSL
@@ -265,4 +270,4 @@ node modules/gpu/test/t8.js <demo root>   # every idea of the demo: active and r
 Device tests (one step against the CPU per shape, the runner's contract, halts, speed) run in
 headless Chrome through the harness this work was built with; they are not in the repository.
 
-Part of the [ngraph.forcelayout](../..) repository. Not published to npm yet.
+This module is part of the [ngraph.forcelayout](../..) repository.

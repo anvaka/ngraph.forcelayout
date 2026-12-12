@@ -1,7 +1,7 @@
 # ngraph.forcelayout.sizes
 
-Nodes with a size, for `ngraph.forcelayout`. The layout sees a node as a point. With this module
-a node is a disc or a box around its position (a name, an icon, a disc that grows with the
+This module gives the nodes of an `ngraph.forcelayout` layout a size. The layout sees a node as a
+point. With this module a node is a disc or a box around its position (a name, an icon, a disc that grows with the
 number of links), and the layout makes room for it:
 
 1. A link is as long as the part of it that shows between its two nodes: the length of a spring
@@ -37,11 +37,11 @@ Sizes are in layout units, the units of `springLength`, and so are the positions
 length is now the part of a link that shows: with names that are 80 wide and a `springLength` of
 30, two linked names side by side are 110 apart. A box has its sides along the axes.
 
-The module places nodes; it draws nothing. [modules/view](../view) draws them at the same
-sizes, when it gets the same function: a number is a disc there too, and `[width, height]` a
-box, with the node's name in it if you add its names module. What the view draws in that room
-is its own choice (`nodeShape`: a box, a pill, an ellipse, a diamond...); the layout makes room
-for the disc or the box, whatever the outline.
+The module places nodes, but it draws nothing. [modules/view](../view) draws them at the same
+sizes when it gets the same function: a number is a disc there too, and `[width, height]` is a
+box, with the node's name in it if you add the view's names module. The view can draw any outline
+in that room (`nodeShape`: a box, a pill, an ellipse, a diamond...), and the layout makes room
+for the disc or the box around it.
 
 ``` js
 import createView, {nameNodes, nameBox} from 'ngraph.forcelayout.view';
@@ -52,7 +52,7 @@ const view = createView(scene, {graph, layout, nodeSize: size});
 view.use(nameNodes);
 ```
 
-Options:
+`addSizes(layout, options)` takes these options:
 
 * `size(node)`: the size of a node, see above. It is read for every node when the module is
   added, when the graph changes, and when `refresh()` is called.
@@ -78,7 +78,7 @@ Options:
   * `'auto'`: the grid while no node is more than twice as large as another, the levels
     otherwise.
 
-It returns:
+It returns an object with these methods:
 
 * `separate({ maxSweeps })`: moves the nodes that overlap, or are closer than the margin, until
   none is. Returns `{sweeps, overlaps}`: how many times it went over the pairs, and how many
@@ -94,7 +94,7 @@ It returns:
 
 The springs, the charges and the push are formulas of the simulator:
 
-* `sizeSprings` replaces `springs`. The stock spring is `pull = coefficient * (r - length)`; here
+* `sizeSprings` replaces `springs`. The stock spring is `pull = coefficient * (r - length)`. Here
   `r` is shortened by the way from each center to its border along the link. For a disc that is
   its radius, for a box `r` times the least, over the axes, of half a side divided by the
   distance along that axis.
@@ -120,7 +120,7 @@ by that, which makes no new overlaps and ends it.
 
 ## How small and how large a node can be
 
-The module sets no limit of its own: a size is any finite number that is not negative, and
+The module sets no limit of its own. A size is any finite number that is not negative, and
 anything else throws. What limits sizes is how the layout moves nodes. The numbers below are
 from a grid of 900 nodes and a random tree of 900 nodes on the CPU, with the default settings
 (a spring length of 10), unless they say otherwise.
@@ -134,8 +134,8 @@ from a grid of 900 nodes and a random tree of 900 nodes on the CPU, with the def
   as settled when its nodes move less than 0.2% of the drawing's width in 100 steps, and a node
   moves at most 200 units in 100 steps. With discs of 4,000 the grid is 256,000 wide, and the
   layout fires `'stable'` after 201 steps with the nodes where they started. Nothing warns
-  about it. Sizes in the hundreds are safe on graphs of this size; divide larger ones by a
-  constant and multiply the positions back.
+  about it. Sizes in the hundreds are safe on graphs of this size. Divide larger ones by a
+  constant, and multiply the positions back.
 * **One node much larger than the others.** It works, and it needs more steps: the grid with a
   corner node of 400 among nodes of 4 settles in 1,601 steps, with one of 4,000 in 3,801 and
   with one of 40,000 in 28,501, without overlaps. Sizes spread evenly between 1 and 1,000 on
@@ -165,7 +165,7 @@ Measured in 2D on the CPU, with the dual tree (`nbody: 'dualtree'`), on an Apple
 
 On WebGPU (`modules/gpu`) the whole step runs on the GPU, the push included. WordNet's 74,241
 nouns, as discs that grow with their links, run 600 steps a second there (the demo's cap) and
-settle in 17 s; the CPU does 33 steps a second on the same graph.
+settle in 17 s. The CPU does 33 steps a second on the same graph.
 
 The graph with hubs has two links per new node, attached by the number of links (a few nodes
 get hundreds). The layouts of 10,000 nodes were stopped after 1,500 steps and those of 100,000
@@ -184,8 +184,8 @@ hubs every node overlaps a dozen others while the layout runs.
     every step. On that graph a node then moves 0.94 units per step for good, against 0.07 with
     the default and 0.04 without sizes, and about as many pairs overlap.
   * Springs that pull less by how deep their nodes overlap (the first version of this module had
-    it, as `ease`). It left a quarter of the pairs on that graph, but one unit of overlap took most of the
-    pull of all springs of a hub away: the neighbors flew out, the pull came back, and on Les
+    it, as `ease`). It left a quarter of the pairs on that graph, but one unit of overlap took
+    most of the pull of all springs of a hub away: the neighbors flew out, the pull came back, and on Les
     Misérables the nodes moved 0.8 units per step without end. With the overlap averaged over
     a hundred steps nothing shakes and a quarter to a half of the pairs are left, but the layout
     drifts instead and takes up to four times the steps to settle. With an easing that only
@@ -211,4 +211,5 @@ hubs every node overlaps a dozen others while the layout runs.
   does, or call `separate()` again. A view that draws on the layout's steps has to draw once
   more after it (`view.invalidate()` in `modules/view`).
 
-Part of the [ngraph.forcelayout](../..) repository. Not published to npm yet.
+This module is part of the [ngraph.forcelayout](../..) repository. It is not on npm yet, and the
+[modules page](../README.md#how-to-use-them-today) says how to use it today.

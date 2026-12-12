@@ -72,11 +72,12 @@ forces over `store.pos` and `store.force` (axis `k` of body `i` is at `i * D + k
 in any number of dimensions.
 
 Physics that other engines (the GPU) should run too goes into formulas, sums, stages gated with
-`when` (e.g. every 25 steps) and host steps, never into a `'step'` listener: on the GPU that
-listener runs once per readback, not once per step. Parameter functions get the step context
-(the step, the settings), not the positions; JS that needs positions in the middle of a step is
-a host step.
+`when` (e.g. every 25 steps) and host steps. Never put it into a `'step'` listener: on the GPU
+that listener runs once per readback, not once per step. Parameter functions get the step context
+(the step, the settings), not the positions. JS that needs positions in the middle of a step is a
+host step.
 
 On WebGPU the demo asks `simulator.plan(gpuBackend)` whether the GPU module can run what an idea
-changed. If it can (today, ideas that only change the repulsion law), the GPU runs the idea;
-otherwise the GPU runs the layout without it and the demo says why.
+changed. If it can, the GPU runs the layout with the idea. In 2D, 21 of the 23 ideas whose names
+start with `ru-` or `v` run there (see the [gpu module](../../../modules/gpu)). If it can't, the layout stays on the CPU and the demo
+says why.
