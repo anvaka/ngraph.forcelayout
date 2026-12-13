@@ -359,6 +359,114 @@ test('the camera stays between the nearest and the farthest it may go', function
   });
 });
 
+// A camera that keeps a drawing in reach: `drawing` is what the view would tell it
+function limited(m, scene, drawing) {
+  var env = {limits: function () { return drawing; }};
+  Object.keys(scene.env).forEach(function (key) { env[key] = scene.env[key]; });
+  return m.createOrbit(scene, env);
+}
+
+// Pixels a unit of the scene takes `r` away
+function pixelsPerUnit(r) {
+  return HEIGHT / 2 / Math.tan(FOV / 2) / r;
+}
+
+test('the camera keeps the drawing in reach', function (t) {
+  return orbit.then(function (m) {
+    var scene = fakeScene();
+    var drawing = {box: [-10, -10, 0, 10, 10, 0], smallest: 1, free: {x: 0, y: 0, width: WIDTH, height: HEIGHT}};
+    var camera = limited(m, scene, drawing);
+    camera.redraw();
+
+    camera.panByAbsoluteOffset(5000, 0);
+    camera.redraw();
+    near(t, project(m, scene, [0, 0, 0]).x, WIDTH, 'a pan stops with the middle of the drawing at the edge of the canvas');
+    camera.panByAbsoluteOffset(0, -5000);
+    camera.redraw();
+    near(t, project(m, scene, [0, 0, 0]).y, 0, 'up too');
+    camera.panByAbsoluteOffset(-100, 100);
+    camera.redraw();
+    var middle = project(m, scene, [0, 0, 0]);
+    near(t, middle.x, WIDTH - 100, 'a pan back goes all the way');
+    near(t, middle.y, 100, 'both ways');
+
+    camera.zoomToClientCoordinates(400, 300, -1);
+    near(t, camera.getDistance(), 100, 'a drawing at a quarter of the size that fills the canvas gets no smaller');
+    camera.zoomToClientCoordinates(400, 300, 0.9);
+    near(t, camera.getDistance(), 10, 'it gets larger');
+    camera.panByAbsoluteOffset(5000, 0);
+    camera.redraw();
+    near(t, project(m, scene, [-10, 0, 0]).x, WIDTH / 2, 'a drawing larger than the canvas pans until its far edge is in the middle');
+    camera.zoomToClientCoordinates(400, 300, -100);
+    near(t, 20 * pixelsPerUnit(camera.getDistance()), HEIGHT / 2, 'and shrinks to half the size at which it fills the canvas');
+    camera.zoomToClientCoordinates(400, 300, 0.999999);
+    near(t, pixelsPerUnit(camera.getDistance()), WIDTH, 'it grows until the smallest node is as large as the canvas');
+    t.end();
+  });
+});
+
+test('a zoom at the limit keeps the point under the pointer', function (t) {
+  return orbit.then(function (m) {
+    var scene = fakeScene();
+    var camera = limited(m, scene, {box: [-1000, -1000, 0, 1000, 1000, 0], smallest: 1, free: {x: 0, y: 0, width: WIDTH, height: HEIGHT}});
+    camera.redraw();
+    var before = project(m, scene, [20, 0, 0]);
+    camera.zoomToClientCoordinates(before.x, before.y, 0.999999);
+    var after = project(m, scene, [20, 0, 0]);
+    near(t, pixelsPerUnit(camera.getDistance()), WIDTH, 'the zoom stops at the limit');
+    near(t, after.x, before.x, 'and what was under the pointer is still there', 1e-6);
+    near(t, after.y, before.y, 'up and down too', 1e-6);
+    t.end();
+  });
+});
+
+test('an eased zoom stops at the limit, and the next one goes all the way', function (t) {
+  return orbit.then(function (m) {
+    var scene = fakeScene();
+    var camera = limited(m, scene, {box: [-1000, -1000, 0, 1000, 1000, 0], smallest: 1, free: {x: 0, y: 0, width: WIDTH, height: HEIGHT}});
+    camera.redraw();
+    var closest = pixelsPerUnit(1) / WIDTH;
+    camera.zoomToClientCoordinates(400, 300, 0.99, true);
+    camera.zoomToClientCoordinates(400, 300, 0.99, true);
+    for (var i = 0; i < 40 && scene.frame(16); ++i);
+    near(t, camera.getDistance(), closest, 'two quick steps stop at the closest the camera goes', 1e-9);
+    camera.zoomToClientCoordinates(400, 300, -1, true);
+    for (i = 0; i < 40 && scene.frame(16); ++i);
+    near(t, camera.getDistance(), 2 * closest, 'a step out after them is a whole step', 1e-9);
+    t.end();
+  });
+});
+
+test('a camera out of reach stays where it is until it comes back', function (t) {
+  return orbit.then(function (m) {
+    var scene = fakeScene();
+    var drawing = {box: [-10, -10, 0, 10, 10, 0], smallest: 1, free: {x: 0, y: 0, width: WIDTH, height: HEIGHT}};
+    var camera = limited(m, scene, drawing);
+    var view = scene.getDrawContext().view;
+    camera.redraw();
+    // The layout moves the drawing far to the right
+    drawing.box = [990, -10, 0, 1010, 10, 0];
+    camera.redraw();
+    near(t, view.center[0], 0, 'the camera isn\'t pulled after it');
+    camera.panByAbsoluteOffset(100, 0);
+    camera.redraw();
+    near(t, view.center[0], 0, 'a pan away from it does nothing');
+    camera.panByAbsoluteOffset(-100, 0);
+    camera.redraw();
+    near(t, view.center[0], 100 / pixelsPerUnit(100), 'a pan toward it goes');
+    camera.zoomToClientCoordinates(400, 300, 0.5);
+    near(t, camera.getDistance(), 50, 'and so does a zoom in');
+
+    var free = limited(m, fakeScene(), null);
+    free.redraw();
+    free.panByAbsoluteOffset(5000, 0);
+    free.redraw();
+    free.zoomToClientCoordinates(400, 300, -9);
+    near(t, free.getDistance(), 1000, 'without a drawing to keep, the camera goes anywhere');
+    t.end();
+  });
+});
+
 test('the pivot moves along the line of sight and the picture stays', function (t) {
   return orbit.then(function (m) {
     var scene = fakeScene();

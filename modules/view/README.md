@@ -360,6 +360,24 @@ unless the user prefers reduced motion. Eased zooms add up (`zoomToClientCoordin
 share, true)`): one that starts while another is on its way takes over what that one still had
 to do, so two quick steps get as far as two slow ones.
 
+The camera keeps the drawing in reach (`limits.js`), so the user can't lose it:
+
+* A zoom out stops when the drawing is half the size at which it would fill what shows.
+* A zoom in stops when the smallest node is as large as what shows.
+* A pan stops when the drawing's middle would leave what shows. Once the drawing is larger than
+  that, it stops when the middle of what shows would leave the drawing's box.
+
+"What shows" is the part of the canvas no panel covers, as last measured (see [What the user
+sees](#what-the-user-sees)). A drawing with depth is taken as the ball around its box, so it
+looks the same from every side, and a camera inside the ball has only the zoom-in limit.
+
+The limits only stop a move; they never pull the camera. A camera that is already out of reach,
+because the layout moved the drawing or a new graph came, stays where it is, and every move back
+toward the drawing is allowed. Empty space inside the drawing's box, such as the gaps between a
+tree's branches, is in reach: a rule that wanted a node on the screen would put walls inside
+the drawing wherever a gap is wider than the screen. `camera: {limits: false}` lets the camera
+go anywhere.
+
 What a scroll does is the camera's `wheel` option:
 
 * `'zoom'` (the default): every scroll zooms about the pointer, as on a map.
@@ -375,7 +393,7 @@ of the page.
 
 `camera` options: `wheel` ('zoom'), `rotate` (true; 'always' lets a right or Alt drag and a twist
 turn a 2D view too; false: never), `doubleTapZoom` (true), `twoFingerTapZoom` (true), `inertia`
-(true), `keys` (true), `rotateSpeed` (0.4: degrees the view turns for each pixel of a drag, in
+(true), `keys` (true), `limits` (true: keep the drawing in reach, see above), `rotateSpeed` (0.4: degrees the view turns for each pixel of a drag, in
 pixels of the page, so half a turn takes 450 px on any screen), `rotateArc` (25: pixels of arc
 two fingers twist before the view rolls).
 

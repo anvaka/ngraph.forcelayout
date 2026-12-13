@@ -32,6 +32,8 @@ const STALE_ON = ['pointerup', 'keyup', 'click', 'scroll', 'transitionend', 'ani
 export function createVisibility(canvas, covered) {
   let test = covered || hitTest(canvas);
   let cached = null;
+  // The area measured before `cached` was let go, for callers that may not wait (see last())
+  let previous = null;
   let listeners = new Set();
   let notifying = 0;
   // After the page had a chance to change: the app's own handlers of this event, and its
@@ -41,6 +43,7 @@ export function createVisibility(canvas, covered) {
     listeners.forEach(fn => fn());
   };
   let forget = () => {
+    if (cached) previous = cached;
     cached = null;
     if (listeners.size && !notifying) notifying = setTimeout(notify, 0);
   };
@@ -83,6 +86,14 @@ export function createVisibility(canvas, covered) {
       }
       return cached;
     },
+    /**
+     * The area as last measured, even if the page may have changed since (null before the first
+     * measure). It costs nothing, for callers that can't wait for a measure: the camera's limits
+     * look at it on every move
+     */
+    last() {
+      return cached || previous;
+    },
     forget,
     /** `fn()` runs when what covers the canvas may have changed; returns a function that stops it */
     onChange(fn) {
@@ -90,7 +101,7 @@ export function createVisibility(canvas, covered) {
       return () => listeners.delete(fn);
     },
     dispose() {
-      cached = null;
+      cached = previous = null;
       listeners.clear();
       clearTimeout(notifying);
       if (doc && doc.removeEventListener) STALE_ON.forEach(name => doc.removeEventListener(name, forget, true));

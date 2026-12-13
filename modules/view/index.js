@@ -182,8 +182,11 @@ export default function createView(scene, options = {}) {
   // Rooms of the nodes (room.js), when they were measured, what that took, and a timer for the
   // measure after the drawing stopped moving
   let rooms = {data: new Float32Array(0), reach: new Float32Array(0), cache: {}, at: -Infinity, ms: 0, timer: 0, stale: true};
-  // The box of the drawn positions (for the fog), updated with them
-  let bounds = {cx: 0, cy: 0, cz: 0, radius: 0};
+  // The box of the drawn positions (for the fog, the rooms and the camera's limits): its middle,
+  // half its diagonal and its sides. `at`: the positions it was measured for (see `packed`)
+  let bounds = {cx: 0, cy: 0, cz: 0, radius: 0, box: [0, 0, 0, 0, 0, 0], at: -1, found: false};
+  // How many times the positions were packed for the GPU
+  let packed = 0;
   // `heads`: which ends any link has a head at (0: none, see collectEdges), `head`: a head's length
   let edges = {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: gl.createBuffer(), width: settings.linkWidth, heads: 0, head: 0};
   // Nodes and links drawn again on top (see flags.js)
@@ -193,7 +196,7 @@ export default function createView(scene, options = {}) {
   };
   // What the last build read: the node of each row, sizes, shapes and colors (see collectNodes)
   let nodeData = {nodes: [], sizes: new Float32Array(0), shapes: new Float32Array(0), kinds: new Float32Array(0), colors: new Uint32Array(0),
-    maxSize: 0, boxed: 0, cornered: 0, extent: {x: 0, y: 0}};
+    maxSize: 0, smallest: 0, boxed: 0, cornered: 0, extent: {x: 0, y: 0}};
   // Counts the builds of the nodes, for modules that draw something per node (names)
   let nodesBuilt = 0;
 
@@ -237,7 +240,7 @@ export default function createView(scene, options = {}) {
   let camera = null, input = null;
   if (options.input !== false) {
     // The user turns only a drawing with depth: a 2D one stays as it is under the hands
-    camera = createCamera(scene, options.camera, {is3D: () => !!layout && layout.simulator.store.D >= 3, depthAt, shownAt});
+    camera = createCamera(scene, options.camera, {is3D: () => !!layout && layout.simulator.store.D >= 3, depthAt, shownAt, limits: toKeep});
     input = createInput(canvas, {
       pick: pressHit,
       emit: (name, e) => events.emit(name, e),
@@ -927,6 +930,7 @@ export default function createView(scene, options = {}) {
     if (positionsDirty) {
       packPositions(layout.simulator.store.pos, layout.simulator.store.D, Math.min(layout.simulator.store.n, nodes.count), positions.data);
       positions.hasDepth = layout.simulator.store.D >= 3;
+      packed += 1;
       if (positions.hasDepth && settings.fog < 1) updateBounds();
       textureDirty = true;
       positionsDirty = false;
@@ -1009,6 +1013,10 @@ export default function createView(scene, options = {}) {
       if (built.sizes[i] > 0 && built.sizes[i] < smallest && !(built.shapes[2 * i + 1] > 0)) smallest = built.sizes[i];
     }
     built.minSize = Number.isFinite(smallest) ? smallest : 1;
+    // The smallest node of any shape, for the camera's closest zoom (0: none has a size)
+    let least = Infinity;
+    for (let i = 0; i < count; ++i) if (built.sizes[i] > 0 && built.sizes[i] < least) least = built.sizes[i];
+    built.smallest = Number.isFinite(least) ? least : 0;
     rooms.stale = true;
     nodeData = built;
     ensureTexture(count);
@@ -1064,11 +1072,39 @@ export default function createView(scene, options = {}) {
       if (z < minZ) minZ = z;
       if (z > maxZ) maxZ = z;
     }
-    if (!(maxX >= minX)) return;
+    bounds.at = packed;
+    bounds.found = maxX >= minX;
+    if (!bounds.found) return;
+    let box = bounds.box;
+    box[0] = minX; box[1] = minY; box[2] = minZ;
+    box[3] = maxX; box[4] = maxY; box[5] = maxZ;
     bounds.cx = (minX + maxX) / 2;
     bounds.cy = (minY + maxY) / 2;
     bounds.cz = (minZ + maxZ) / 2;
     bounds.radius = 0.5 * Math.hypot(maxX - minX, maxY - minY, maxZ - minZ);
+  }
+
+  // What the camera keeps in reach (see limits.js): the box around the nodes out to their sides,
+  // the smallest node, and the part of the canvas that shows, as last measured (measuring takes
+  // milliseconds, and a gesture can't wait for it). Null before anything is drawn
+  function toKeep() {
+    if (!layout || !nodes.count || !packed) return null;
+    if (bounds.at !== packed) updateBounds();
+    if (!bounds.found) return null;
+    let b = bounds.box;
+    // Nodes reach past their middles: in 2D boxes lie along the axes, in 3D they face the viewer
+    let side = positions.hasDepth ? nodeData.maxSize / 2 : 0;
+    let x = Math.max(nodeData.extent.x, side), y = Math.max(nodeData.extent.y, side);
+    let drawContext = scene.getDrawContext();
+    let width = drawContext.width / drawContext.pixelRatio, height = drawContext.height / drawContext.pixelRatio;
+    let area = visibility && visibility.last();
+    let open = area && area.largestRect();
+    return {
+      box: [b[0] - x, b[1] - y, b[2] - side, b[3] + x, b[4] + y, b[5] + side],
+      round: positions.hasDepth,
+      smallest: nodeData.smallest,
+      free: open && open.width > 0 && open.height > 0 ? open : {x: 0, y: 0, width, height}
+    };
   }
 
   // Fog runs from the nearest to the farthest point of the drawing's box, as the camera sees it
