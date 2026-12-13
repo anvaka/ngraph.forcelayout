@@ -1,7 +1,7 @@
 # ngraph.forcelayout.pivot
 
-Starting positions for `ngraph.forcelayout`. By default the layout puts every node at random
-near its already placed neighbours, and spends hundreds of steps untangling. This module
+This module gives `ngraph.forcelayout` good starting positions. By default the layout puts every
+node at random near its already placed neighbours, and spends hundreds of steps untangling. This module
 places nodes so that distances on screen roughly follow graph distances (number of hops), so
 the layout only needs to polish the result.
 
@@ -25,7 +25,8 @@ const choice = placeNodes(graph, layout, {unit: 10}); // 'pivot MDS' or 'radial 
 for (let i = 0; i < 300; ++i) layout.step();
 ```
 
-Options:
+`placeNodes(graph, layout, options)` returns the name of the candidate it kept, and takes these
+options:
 
 * `dimensions` (2): must match the layout's `dimensions`.
 * `unit` (10): length of one hop in layout units. Pass the layout's `springLength`.
@@ -39,4 +40,5 @@ Options:
 * Pinned nodes are moved like any other node.
 * Nodes added to the graph later are placed by the layout, not by this module.
 
-Part of the [ngraph.forcelayout](../..) repository. Not published to npm yet.
+This module is part of the [ngraph.forcelayout](../..) repository. It is not on npm yet, and the
+[modules page](../README.md#how-to-use-them-today) says how to use it today.

@@ -4,22 +4,25 @@ This folder contains a demo of the `ngraph.forcelayout` package.
 
 If you drop any `.dot` file into the browser window the demo will attempt to visualize it.
 
-A second page, `chess.html` (`src/chess/`), is a map of 3,866 named chess openings: every node
-is a board with the position after the opening's moves, drawn by code from the moves, with the
-name under it. It shows a layout that knows the size of its nodes and a picture in each node.
-An opening that is selected fills a panel with the line that leads to it and the lines that
-continue it, each a step to take. On a small screen the panel is a sheet at the bottom (a column
-at the left when a phone lies on its side) without a board of its own: the board on the map is
-the one that is read, the line is one row of moves, and the lines that continue it are what
-scrolls. A finger opens a board that is at least as wide as a fingertip (44 pixels), or a name
-beside a board; a tap on smaller boards brings the map four times closer about the finger, so
-taps alone go from the whole map to one opening. Two quick taps do what one does where one does
-something, and zoom in beside the boards.
+There is a second page, `chess.html` (the code is in `src/chess/`). It is a map of 3,866 named
+chess openings. Every node is a board with the position after the opening's moves, drawn by code
+from the moves, with the name under it. The page shows a layout that knows the size of its nodes,
+and a picture in each node.
 
-The map's layout is computed ahead of time, so the page shows it at once:
+When you select an opening, a panel shows the line that leads to it and the lines that continue
+it, so you can step along them. On a small screen the panel is a sheet at the bottom (or a column
+at the left when the phone lies on its side). It has no board of its own there: you read the
+board on the map, the line is one row of moves, and the lines that continue it scroll.
+
+On a phone, a tap on a board that is at least as wide as a fingertip (44 pixels), or on a name
+beside a board, opens it. A tap on smaller boards brings the map four times closer about the
+finger, so you can go from the whole map to one opening with taps alone. A double tap does what a
+tap does where a tap does something, and zooms in elsewhere.
+
+The map's layout is computed ahead of time, so the page shows it at once.
 `node demo/src/chess/bake.mjs` runs the layout the page would run and writes
 `public/graphs/data/chess-openings.layout.json`. Run it again after the openings or
-`src/chess/shape.js` change; without the file the page runs the layout itself.
+`src/chess/shape.js` change. Without the file the page runs the layout itself.
 
 
 ### Compiles and hot-reloads for development
@@ -53,8 +56,9 @@ The demo always bundles the library from the same commit (see `vite.config.js`).
 * [ngraph.forcelayout](https://github.com/anvaka/ngraph.forcelayout) for the basic graph layout
 * Add-ons from [modules](../modules), shown in the "Add-ons" section: pivot start and a WebGPU
   layout. They are not part of ngraph.forcelayout.
-* [modules/view](../modules/view) draws the graph: it reads positions straight from the layout and
+* [modules/view](../modules/view) draws the graph. It reads positions straight from the layout and
   draws only when the layout steps or the camera moves.
+* [modules/sizes](../modules/sizes) gives the chess boards their size in the layout.
 * [w-gl](https://github.com/anvaka/w-gl) - super duper obscure (and fast) WebGL renderer.
 * vue.js powered UI and dev tools.
 

@@ -1,42 +1,56 @@
 # ngraph.forcelayout.view
 
-Draws a graph that an `ngraph.forcelayout` layout moves, on a [w-gl](https://github.com/anvaka/w-gl)
-scene: nodes as round dots, links as lines of a fixed width on screen. Modules add interaction on
-top: labels, hover, drag, select, inspect (tooltips), navigate (keyboard and screen readers) and
-search come with it. Pointer modules work the same with a mouse, a pen or a finger, and the keyboard
-reaches the same actions.
+This module draws the graph that an `ngraph.forcelayout` layout moves. It uses WebGL through
+[w-gl](https://github.com/anvaka/w-gl), and it draws every graph in the
+[demo](https://anvaka.github.io/ngraph.forcelayout/) and on the
+[map of chess openings](https://anvaka.github.io/ngraph.forcelayout/chess.html).
 
-It is built so that drawing stays cheap at hundreds of thousands of nodes:
+Nodes are dots, boxes with their names in them, or pictures. Links are lines of a fixed width on
+the screen, with arrow heads if you want them. On top of that you can attach modules: labels,
+hover, drag, select, tooltips, keyboard and screen reader navigation, search, and a camera that
+keeps the whole drawing in view. They work the same with a mouse, a pen or a finger.
 
-* **Positions are a texture.** Each frame copies the first three axes of the layout's
-  `simulator.store.pos` into a float texture in one loop, and uploads it once. Nodes and links
-  read their positions there, so a link is just the two rows it joins, and the CPU never touches
-  it after it is built.
-* **Frames are drawn only when something changed:** a layout step (its `'step'` event, also fired
-  once per readback when the layout runs on WebGPU), a camera move, or a call below. A paused
-  layout costs nothing.
-* **Colors and sizes are read once**, when the view builds its buffers, not on every frame.
-* **Edges are smoothed in the shaders, not by multisampling.** Links fade over half a pixel on
-  each side, and nodes fade at their round edge (in 3D in two passes, so an edge never hides a node
-  behind it). Create the scene without multisampling (below): with it, every blended link fragment
-  is written to every sample. On a 100k-node graph at pixel ratio 2, that made a frame about 2.5
-  times slower and looked no better.
+The module is not on npm yet. The [modules page](../README.md#how-to-use-them-today) says how to
+install it today.
 
-Node `i` of the drawing is body `i` of the layout (row `i` of `simulator.store`). When the graph
-changes, the view drops removed rows (`simulator.applyEdits()`) and rebuilds at the next frame;
-it also rebuilds on the simulator's `'topology'` event.
+* [Usage](#usage): a page that draws a graph, then all options and methods
+* What nodes and links look like: [boxes](#boxes), [shapes](#shapes), [arrows](#arrows)
+* [Input](#input): the [camera](#camera), [gestures](#gestures),
+  [what the user sees](#what-the-user-sees), [events](#events), [picking](#picking),
+  [flags](#flags)
+* [Light and dark](#light-and-dark) backgrounds
+* [Modules](#modules): [style](#style), [pulse](#pulse), [names](#names), [icons](#icons),
+  [labels](#labels), [hover](#hover), [drag](#drag), [select](#select), [inspect](#inspect),
+  [navigate](#navigate), [search](#search), [fit](#fit), and
+  [how to write your own](#writing-a-module)
+* [Pictures without WebGL](#pictures-without-webgl): the same drawing as SVG, in Node too
+* [How it stays fast](#how-it-stays-fast), [requirements](#requirements) and
+  [what is not done yet](#not-done-yet)
 
 ## Usage
 
+Here is a page that draws a small graph, with labels, hover, drag, selection, tooltips, keyboard
+navigation and search. The fit module brings the drawing into view, and keeps it there until the
+user moves the camera. Without it the camera stays where the scene put it, which is often far
+from your graph.
+
 ``` js
 import {createScene} from 'w-gl';
+import createGraph from 'ngraph.graph';
 import createLayout from 'ngraph.forcelayout';
-import createView, {labelNodes, hoverNodes, dragNodes, selectNodes, inspectNodes, navigateNodes, searchNodes} from 'ngraph.forcelayout.view';
+import createView, {fitLayout, labelNodes, hoverNodes, dragNodes, selectNodes, inspectNodes, navigateNodes, searchNodes} from 'ngraph.forcelayout.view';
+
+const graph = createGraph();
+graph.addLink('Valjean', 'Javert');
+graph.addLink('Valjean', 'Cosette');
+graph.addLink('Cosette', 'Marius');
 
 // No multisampling: the view smooths its own edges
+const canvas = document.querySelector('canvas');
 const scene = createScene(canvas, {wglContextOptions: {antialias: false}});
 const layout = createLayout(graph);
 const view = createView(scene, {graph, layout});
+view.use(fitLayout);
 view.use(labelNodes);
 view.use(hoverNodes);
 view.use(dragNodes);
@@ -53,14 +67,17 @@ function frame() {
 frame();
 ```
 
-Options:
+The canvas should fill its box in the page (e.g. `width: 100%; height: 100%` in CSS). w-gl sizes
+the drawing buffer to the canvas.
+
+`createView(scene, options)` takes these options:
 
 * `graph`, `layout` (required): the graph and the layout that positions it.
 * `nodeColor` (`0x90f8fcff`): a color as `0xRRGGBBAA`, or `node => color`. A function that returns
   0 (or nothing) gives the default color for that node.
 * `linkColor` (`0xffffff10`): a color, or `link => color`.
-* `theme` (`'dark'`): `'dark'` or `'light'`, for the background the canvas has. The colors nobody
-  set follow it: nodes, links and highlights here, label text, and the panels modules put on the
+* `theme` (`'dark'`): `'dark'` or `'light'`, for the background the canvas has. The colors you didn't
+  set follow it: nodes, links and highlights, label text, and the panels that modules put on the
   page (see [Light and dark](#light-and-dark)).
 * `nodeSize`: a size, or `node => size`, in scene units. Default: `node.data.size`, or 1. A
   number is the diameter of a dot. `[width, height]` is the box a node takes, see
@@ -93,13 +110,13 @@ Options:
 * `styles`: how flagged nodes and links look (see [Flags](#flags)).
 * `camera`: camera input, see [Camera](#camera).
 * `input`: gesture thresholds, see [Gestures](#gestures). `input: false` leaves the scene's own
-  w-gl controls in place; modules can't be used then.
+  w-gl controls in place, and modules can't be used then.
 * `reach`: how far from a node, in pixels, a pointer still picks it (see [Picking](#picking)).
 * `occlusion` (true): what hides parts of the canvas, so the camera brings nodes out from under
-  it (see [What the user sees](#what-the-user-sees)). `false`: only the canvas edges count; a
+  it (see [What the user sees](#what-the-user-sees)). `false`: only the canvas edges count. A
   function `(x, y) => boolean` says yourself whether a canvas point (CSS pixels) is hidden.
 
-Methods:
+The view has these methods:
 
 * `setLayout(layout)`: draw another layout of the same graph, e.g. after a reset or a change of
   dimensions.
@@ -117,7 +134,7 @@ Methods:
 * `invalidate()`: positions changed outside of a step, e.g. after `layout.setNodePosition()` or
   code that wrote `store.pos`.
 * `refresh()`: call the color and size functions again, e.g. when the data they read changed.
-* `use(module, options)`: attach a module; returns its API (see [Modules](#modules)).
+* `use(module, options)`: attach a module. It returns the module's API (see [Modules](#modules)).
 * `on(name, fn)`, `off(name, fn)`: listen to [events](#events).
 * `pick(x, y, options)`: the node under a canvas point (see [Picking](#picking)).
 * `flags`: per-node flags (see [Flags](#flags)).
@@ -138,7 +155,23 @@ Methods:
 * `dispose()`: detach the modules, give the scene its own camera controls back, stop listening
   to the graph and the layout, and free the GPU resources.
 
-Only x, y and z are drawn; a layout in more dimensions shows its first three axes.
+Only x, y and z are drawn. A layout in more dimensions shows its first three axes.
+
+Besides `createView` (the default export), the module exports:
+
+* the modules: `styleNodes`, `labelNodes`, `nameNodes`, `iconNodes`, `hoverNodes`, `dragNodes`,
+  `selectNodes`, `inspectNodes`, `navigateNodes`, `searchNodes`, `pulseNodes`, `fitLayout`;
+* the [flags](#flags): `HOVERED`, `SELECTED`, `DRAGGED`, `FOCUSED`, `NEIGHBOR`, `CUSTOM_1`,
+  `CUSTOM_2`, and `FLAGS` with all of them;
+* helpers that work without a view: `nameBox`, `themeOf`, `THEMES`, `PALETTE`, `OTHER`,
+  `colorsOf`, `sizeByLinks`, `linkCrowding`, `readable`, `parseColor`, `describeNode`,
+  `layoutBounds`, `findNodes`, `buildSearchIndex`, `placeLabels`, `computeImportance`,
+  `rankRows`, `largestOpenRect`, `nearestInDirection`, `neighboursOf`, and the lower level
+  `packPositions`, `collectNodes`, `collectEdges`, `isBox`, `textureRows`, `TEXTURE_WIDTH`,
+  `SHAPES`, `KINDS`, `kindOf`, `shapeDistance`.
+
+[Pictures](#pictures-without-webgl) come from `picture/index.js`: `toSVG`, `createPicture` and
+`pictureToSVG`.
 
 The first `getContext()` call on a canvas fixes its options. If you check for WebGL before
 creating the scene (e.g. with w-gl's `isWebGLEnabled()`), check on a separate canvas.
@@ -173,15 +206,15 @@ a rectangle: [`nodeShape`](#shapes) says what is drawn in its room. What holds f
 * **Picked as a box.** A point inside the box picks it, and the reach is measured from its
   border (see [Picking](#picking)). In 2D that is exact, in a turned view too. In 3D a box is
   taken as it would show from straight ahead.
-* **It keeps its size.** A hovered or selected disc grows; a box doesn't, because its size is
+* **It keeps its size.** A hovered or selected disc grows, but a box doesn't, because its size is
   the one the layout made room for. It gets its ring. `nodeMinSize` makes a box at least that
   many pixels on each side, and `nodeRoom` leaves boxes alone.
 * **Links run under boxes.** The lit links of a highlighted node go over discs on their way, so
-  a dot doesn't cut them. With boxes in the drawing they stay under every node, since a box is
-  read.
+  a dot doesn't cut them. With boxes in the drawing they stay under every node, because a box
+  holds text to read.
 * **Level.** Boxes lie along the layout's axes, so the [fit](#fit) module doesn't turn a view
-  that has boxes (or dots that are not discs), takes back a turn it made before they came, and leaves room in the frame for
-  half the widest and half the highest box.
+  that has boxes (or dots that are not discs). It takes back a turn it made before they came,
+  and leaves room in the frame for half the widest and half the highest box.
 * **In pictures too.** `createPicture()` and `toSVG()` take the same `nodeSize` and draw boxes
   with their names (see [Pictures without WebGL](#pictures-without-webgl)).
 
@@ -277,10 +310,9 @@ view.setDrawing({linkArrow: link => link.data.mutual ? 'both' : 'to'}); // or by
   links) with a head on every link, Chrome still draws 60 frames a second on an Apple M4 Max
   (a 2800 by 1800 canvas).
 
-What is not there: a link without a head still runs from middle to middle, under its nodes;
-links are straight; there is one head shape;
-and in 3D a link that runs into the depth is cut by the node's size across the screen, which is
-only right for a round node.
+What arrows don't do yet: a link without a head still runs from middle to middle, under its
+nodes. Links are straight, and there is one head shape. In 3D a link that runs into the depth is
+cut by the node's size across the screen, which is only right for a round node.
 
 ## Input
 
@@ -292,10 +324,10 @@ gesture:
   `pointerType` decides its reach, drag distance and long press, never the kind of device. On a
   laptop with a touch screen, or a tablet with a pen and a mouse, each pointer behaves as what it is.
 * **Every pointer has one owner**, decided when it goes down. Modules are asked in priority order
-  whether they want it, with the node under it already picked; the camera takes the rest.
+  whether they want it, with the node under it already picked. The camera takes the rest.
 * **What lights up is what a press takes.** A press on a node (its dot as drawn, its label, or
   within the pointer's reach of the dot) takes that node, and the node lifts at once, before the
-  pointer moves; anywhere else the press moves the camera. A mouse or pen takes the node it lit.
+  pointer moves. Anywhere else the press moves the camera. A mouse or pen takes the node it lit.
   There are no hidden modes: no timing decides between moving a node and moving the camera.
 * **Two fingers always pinch**, wherever they land. A finger that lands while another is down goes
   to the camera, and so does the other finger. A finger that holds a node (and has been down for
@@ -304,7 +336,7 @@ gesture:
   that went down a moment before is part of the pinch: what it lifted is let go.
 * **A press stays undecided** until it moves past a small distance (then it is a drag for its
   owner) or lifts (then it is a tap). A long press of a finger or a pen is offered to every module
-  while the press is undecided; a mouse has Shift and its other buttons instead, and a slow click
+  while the press is undecided. A mouse has Shift and its other buttons instead, and a slow click
   is a click. Taps fire on release, at once: a double tap doesn't make single taps wait.
 * **Every drag ends once**, with an end or a cancel: pointercancel, lost capture, leaving the
   window, a release outside the window, or Escape.
@@ -334,7 +366,7 @@ A flat drawing is a map and a drawing with depth is an object in the hand:
 A graph has no up, so the camera keeps none: it turns about the screen's axes from wherever it
 is, and a drawing that was turned upside down turns like any other.
 
-What a gesture is about is found when it begins:
+Each gesture finds the point it works about when it begins:
 
 * A turn is about the middle of the nodes that show (the middle one of their places on the
   screen and of their depths). What is in view stays in view while the drawing turns, also when
@@ -351,14 +383,16 @@ In 3D nodes face the viewer: a disc stays round and a box stays level from every
 are picked, and a link ends where it meets the node's border on the screen. In 2D nodes lie in
 the layout's plane, so a view that the fit module turned turns them with it.
 
-A 2D drawing doesn't turn under the user's hands (the fit module may still turn it to the
-screen's shape). When a 3D layout is replaced by a 2D one (`setLayout()`), the camera turns back
-to how it saw the drawing before it had depth, and looks at the drawing's plane again: how the 3D
-view was turned doesn't stay where nobody can undo it. Turning works only where the scene allows
-rotation. The zoom of a double tap eases in, and a fling glides on (a pan and a turn alike),
-unless the user prefers reduced motion. Eased zooms add up (`zoomToClientCoordinates(x, y,
-share, true)`): one that starts while another is on its way takes over what that one still had
-to do, so two quick steps get as far as two slow ones.
+The user can't turn a 2D drawing, though the fit module may turn it to the screen's shape. When
+a 3D layout is replaced by a 2D one (`setLayout()`), the camera turns back to how it saw the
+drawing before it had depth, and looks at the drawing's plane again. Otherwise a turn left over
+from 3D would stay, and the user would have no way to undo it. Turning works only where the scene
+allows rotation.
+
+The zoom of a double tap eases in, and a fling glides on (a pan and a turn alike), unless the user
+prefers reduced motion. Eased zooms add up (`zoomToClientCoordinates(x, y, share, true)`): one that
+starts while another is on its way takes over what that one still had to do, so two quick steps
+get as far as two slow ones.
 
 The camera keeps the drawing in reach (`limits.js`), so the user can't lose it:
 
@@ -371,7 +405,7 @@ The camera keeps the drawing in reach (`limits.js`), so the user can't lose it:
 sees](#what-the-user-sees)). A drawing with depth is taken as the ball around its box, so it
 looks the same from every side, and a camera inside the ball has only the zoom-in limit.
 
-The limits only stop a move; they never pull the camera. A camera that is already out of reach,
+The limits only stop a move. They never pull the camera. A camera that is already out of reach,
 because the layout moved the drawing or a new graph came, stays where it is, and every move back
 toward the drawing is allowed. Empty space inside the drawing's box, such as the gaps between a
 tree's branches, is in reach: a rule that wanted a node on the screen would put walls inside
@@ -381,7 +415,7 @@ go anywhere.
 What a scroll does is the camera's `wheel` option:
 
 * `'zoom'` (the default): every scroll zooms about the pointer, as on a map.
-* `'pan'`: every scroll pans, as in a drawing tool; a pinch or Cmd/Ctrl + wheel zooms.
+* `'pan'`: every scroll pans, as in a drawing tool, and a pinch or Cmd/Ctrl + wheel zooms.
 * `'auto'`: a mouse wheel zooms and a trackpad's two-finger scroll pans. Browsers don't say which
   device scrolled, so a trackpad is told by its sideways movement: a scroll gesture (events less
   than 200 ms apart) that moves sideways pans from then on, and one that goes only up or down
@@ -391,11 +425,16 @@ A trackpad pinch zooms in all three, and the help card of the navigate module na
 use. `view.setCameraOptions({wheel: 'pan'})` changes it while the view runs, e.g. from a setting
 of the page.
 
-`camera` options: `wheel` ('zoom'), `rotate` (true; 'always' lets a right or Alt drag and a twist
-turn a 2D view too; false: never), `doubleTapZoom` (true), `twoFingerTapZoom` (true), `inertia`
-(true), `keys` (true), `limits` (true: keep the drawing in reach, see above), `rotateSpeed` (0.4: degrees the view turns for each pixel of a drag, in
-pixels of the page, so half a turn takes 450 px on any screen), `rotateArc` (25: pixels of arc
-two fingers twist before the view rolls).
+`camera` options, with their defaults:
+
+* `wheel` (`'zoom'`): what a scroll does, see above.
+* `rotate` (true): whether a 3D view turns. `'always'` lets a right or Alt drag and a twist turn a
+  2D view too, and `false` never turns.
+* `doubleTapZoom` (true), `twoFingerTapZoom` (true), `inertia` (true), `keys` (true).
+* `limits` (true): keep the drawing in reach, see above.
+* `rotateSpeed` (0.4): degrees the view turns for each pixel of a drag, in pixels of the page, so
+  half a turn takes 450 px on any screen.
+* `rotateArc` (25): pixels of arc that two fingers twist before the view rolls.
 
 ### Gestures
 
@@ -407,7 +446,7 @@ two fingers twist before the view rolls).
   pointers long-press.
 * `twoFingerTapTime` (400 ms).
 * `pinchTime` (250 ms): a finger down for less than this when another lands joins the pinch, and
-  what it held is let go; one down longer keeps holding it through the pinch.
+  what it held is let go. One down longer keeps holding it through the pinch.
 
 The canvas gets `touch-action: none` (so the browser leaves gestures to the view), no text
 selection or iOS callout, and `tabindex="0"` so it takes keys after a press. Only keys a handler
@@ -427,7 +466,7 @@ a node under the panel comes out, `margin` from the panel's edge as from the can
 starts on the labelled node nearest the middle of what shows.
 
 Hit testing costs a few µs a point. `reveal()` first looks at 25 points around where the node
-would go; only when one of them is covered does it measure the whole visible area, on a grid of
+would go. Only when one of them is covered does it measure the whole visible area, on a grid of
 about 1500 cells (30 px on a 1440 × 900 canvas, 3 to 12 ms). What covers the canvas changes almost
 only when the visitor does something, so the area is kept until a click, a key, a resize, a
 scroll or the end of a transition, and at most a second (the fit module's `fit()` and `zoomTo()`
@@ -474,7 +513,7 @@ unambiguous: the point is on the disc, or the next nearest node is at least half
 
 The disc is the one drawn: at least `nodeMinSize` pixels wide (larger nodes by the square root of
 their size, as the node shader draws them) and no wider than its room (`nodeRoom`). So the dot
-that shows is the dot that picks, at any zoom; flags that draw a node larger (hovered, selected)
+that shows is the dot that picks, at any zoom. Flags that draw a node larger (hovered, selected)
 don't count.
 
 With the labels module, a label's text is part of its node: a point on a label picks its node
@@ -492,7 +531,7 @@ module lit, so what lights up is what a press takes.
 
 Picking runs on the CPU from the layout's own positions, and only when asked. In 2D the point is
 mapped to the plane of the graph and the positions are scanned there (0.27 ms per pick at 100k
-nodes in the demo); in 3D every node is projected.
+nodes in the demo). In 3D every node is projected.
 
 ### Flags
 
@@ -507,12 +546,13 @@ view.flags.ids(SELECTED);
 view.flags.clear(SELECTED);
 ```
 
-`HOVERED`, `DRAGGED` and `FOCUSED` nodes are drawn larger in `pointedColor`; `SELECTED` ones in
+`HOVERED`, `DRAGGED` and `FOCUSED` nodes are drawn larger in `pointedColor`, and `SELECTED` ones in
 `selectedColor`. Links that touch any of them are lit. While anything is selected, the nodes next to
 it (`NEIGHBOR`, set by the view) stay as they are and everything else fades to `dimAlpha`. Flagged
 nodes and their links are drawn a second time after everything else (the nodes after the labels
-too), so a highlight is never buried under faint links or other nodes' labels. Selected nodes are drawn on top only while there are at most 1,000 of
-them; past that, dimming the rest already shows them. `CUSTOM_1` and `CUSTOM_2` are free for
+too), so a highlight is never buried under faint links or other nodes' labels. Selected nodes
+are drawn on top only while there are at most 1,000 of them. Past that, dimming the rest already
+shows them. `CUSTOM_1` and `CUSTOM_2` are free for
 modules and not styled.
 
 `styles`, with their defaults: `pointedColor` (`0xffffffff`), `pointedScale` (1.5),
@@ -549,12 +589,12 @@ black text reads better on than white text is light (`themeOf(color)` is exporte
 set the `theme` option, or call `setTheme()`, to match the color the page gives the canvas.
 
 Colors the page set itself stay: `nodeColor`, `linkColor`, `styles`, a label `color`, a
-tooltip `style`. Panels take the theme when they next show; listeners of the view's `theme`
+tooltip `style`. Panels take the theme when they next show. Listeners of the view's `theme`
 event (`{theme}`) hear of a change at once.
 
 ## Modules
 
-Every module works the same with a mouse, a pen and a finger; only the picking reach differs.
+Every module works the same with a mouse, a pen and a finger. Only the picking reach differs.
 Where a mouse uses a key (Shift-drag for a box), a long press does the same for every pointer.
 
 ### style
@@ -565,7 +605,7 @@ on a dark background or a light one:
 
 * **Color from a category**: `colorBy`, a field of `node.data` (or `node => value`; default
   `group` when nodes have one). Categories take `PALETTE` (eight colors, exported) in order of
-  size, the biggest first; past it they share `OTHER`. `palette` (`{value: color}`) gives the
+  size, the biggest first. Past it they share `OTHER`. `palette` (`{value: color}`) gives the
   data's own colors, and values that are colors (`'#e42313'`, `'red'`) are drawn as they are. Any
   color too close to `background` is moved away from it, to 3:1 against it (lightened on a dark
   background, darkened on a light one). Links inside a category take
@@ -579,7 +619,7 @@ on a dark background or a light one:
   the drawing (each cell gets the length of link that crosses it; `linkCrowding()` is exported),
   and their alpha is set so the most crowded tenth of the cells gets `ink` (0.25; 0.35 on a light
   background, where dark links contrast less) of opacity, within `alpha` (`[0.05 / 255, 0.5]`). Below 1/255 a fixed share of the links is drawn
-  at 1/255. A 200k-link hairball keeps its texture; a sparse tree's links are bright, and so are
+  at 1/255. A 200k-link hairball keeps its texture, while a sparse tree's links are bright, and so are
   the links of a graph of four nodes.
 * **Nodes at least `minSize`** (3.5) CSS pixels wide, less where they crowd, and at most `room`
   (0.7) of the distance to their nearest neighbour as big (the view's `nodeRoom`).
@@ -613,23 +653,23 @@ name of a node, written in its box. Every node that is a [box](#boxes) gets its 
 (in the part of it that its [shape](#shapes) leaves), as high as the box allows and lower when
 the name is too wide, in dark or light ink (`dark`,
 `light`), whichever reads on the node's color (on the highlight's color, when a style gives
-flagged nodes one). Discs get no name here; the labels module names them, and leaves the nodes
+flagged nodes one). Discs get no name here. The labels module names them, and leaves the nodes
 named here alone.
 
 * **Part of the node.** A name is placed in scene units from its node's middle, so it moves and
   grows with the node and the camera. The shader reads the node's position from the positions
   texture, as the nodes do, and nothing is computed per frame on the CPU.
 * **Names come with the zoom.** Letters lower than `minPixels` (5) CSS pixels are not drawn, and
-  the boxes alone show; they are at full strength from `fullPixels` (7).
+  the boxes alone show. They are at full strength from `fullPixels` (7).
 * **One glyph atlas.** Each glyph is drawn once with the canvas 2D API, as a distance field, and
   serves every name at every size, sharp. The 269 station names of the London Underground need
-  58 glyphs, and 20,000 numbered nodes need 10; the atlas starts at
+  58 glyphs, and 20,000 numbered nodes need 10. The atlas starts at
   1024 x 1024 texels and doubles up to 4096 when an alphabet needs more.
 * **No shaping.** A name is drawn glyph by glyph (a letter with its accents, or an emoji, is one
   glyph), with no kerning. Scripts that join their letters (Arabic, Devanagari) show them apart.
   `nameBox()` measures names the same way, so its boxes fit.
 
-`text` is `node => string` (default: the view's `labelOf`); `''` leaves a box without a name.
+`text` is `node => string` (default: the view's `labelOf`), and `''` leaves a box without a name.
 `font`, `weight`, `pad` and `line` are what `nameBox()` takes. API: `update(options)`,
 `refresh()` (read the names again), `count()`, `has(node)`, `stats()` (`{names, glyphs, ms}`).
 
@@ -647,7 +687,7 @@ view.use(iconNodes, {icon: node => node.data.kind === 'heart' ? heart : node.dat
 
 `icon(node)` (default: `node.data.icon`) gives what to draw, and the browser reads it: the
 markup of an SVG, the URL of any image (SVG, PNG, a photo, a `data:` URL), or an image, a canvas
-or an `ImageBitmap` the page has already. Nothing leaves the node as it is. Nodes that give the
+or an `ImageBitmap` the page has already. A node whose `icon` gives nothing (null or `''`) stays as it is. Nodes that give the
 same source share one image.
 
 A source may also be a function that draws the icon with a canvas 2D context, in a box at the
@@ -675,7 +715,7 @@ Give a node the same function each time: the module knows an icon by its source.
   drawn from its shapes each time, so it stays sharp, and the view needs no SVG renderer of its
   own. The new texture is drawn a few cells per frame while the old one shows.
 * **Many icons get fewer texels each.** A texture of `atlasSize` (2048) holds 64 icons at 256
-  texels, 1,000 at 64 and 16,000 at 16; past that the last ones are left out.
+  texels, 1,000 at 64 and 16,000 at 16. Past that the last ones are left out.
 * **The icons the camera is close to are sharp all the same.** When the icons on the canvas
   show larger than their cells in the texture of all, those few are drawn again into a second
   texture, as large as they show (up to `maxCell`). Zooming into a dozen of 4,000 icons gives
@@ -689,11 +729,12 @@ Give a node the same function each time: the module knows an icon by its source.
 
 What a source may be has three limits, all the browser's:
 
-* An image from another site needs that site's leave (CORS headers), or WebGL may not read it.
+* An image from another site needs that site's permission (CORS headers), or WebGL may not read
+  it.
   SVG markup, `data:` URLs and images of the page's own site have no such limit.
 * An SVG must not point to other files (fonts, images, style sheets): a browser doesn't load
   them for an SVG it draws as an image.
-* A source loads when a node first asks for it; until then its node shows without an icon.
+* A source loads when a node first asks for it. Until then its node shows without an icon.
 
 A source that can't be read is counted in `stats().failed` and listed by `failed()`. API:
 `update(options)`, `refresh()` (read the icons again), `has(node)` (its icon is drawn),
@@ -763,7 +804,7 @@ without lighting them, bringing their labels in front or opening their tooltips:
 changes the picture. Leaving the hovered node puts it out at once.
 
 The node is picked again after every frame in which the layout or the camera moved, since nodes
-move under a still pointer; a still pointer keeps its node while the node stays within
+move under a still pointer. A still pointer keeps its node while the node stays within
 `stillReach` (20 px) of it or the pointer is on its label, so it doesn't hop between neighbours.
 `holdStill: true` pins the hovered node (it changes the physics, so it is off). API: `get()`.
 
@@ -775,7 +816,7 @@ pinned). Dragging a selected node moves the whole selection. Escape puts the nod
 
 One rule for a mouse, a pen and a finger: a press on a node takes it, a press anywhere else moves
 the camera. On a node means on its dot as drawn, on its label, or within the pointer's reach of the
-dot (see [Picking](#picking)); where several nodes are within reach the nearest takes the press,
+dot (see [Picking](#picking)). Where several nodes are within reach the nearest takes the press,
 and a mouse or pen takes the node it lit. The node lifts (`DRAGGED`: drawn larger, with a ring,
 its label in front) the moment the press lands, so a finger sees what it holds before it moves,
 and the hover cursor (`grab`) says it before a mouse presses. A press that lifts without moving is
@@ -789,9 +830,9 @@ through it that faces the camera. It works with the layout on the CPU or on WebG
 
 ### select
 
-`view.use(selectNodes, {box})`: a tap selects a node; Shift adds, Cmd or Ctrl toggles. A tap on
+`view.use(selectNodes, {box})`: a tap selects a node. Shift adds, and Cmd or Ctrl toggles. A tap on
 the background or Escape clears. A long press of a finger or pen on the background, then a drag, draws a box that
-selects the nodes whose disc touches it (a ring shows when the long press takes); Shift-drag
+selects the nodes whose disc touches it (a ring shows when the long press takes). Shift-drag
 draws one right away. With Shift, Cmd or Ctrl held the box adds to the selection. Fires `select`
 before a change is kept. API: `get()`, `set(nodesOrIds)`, `clear()`, `has(nodeOrId)`.
 
@@ -803,7 +844,7 @@ shows it `delay` (280) ms later, about Windows' 400 ms
 [hover time](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-trackmouseevent)
 from when the pointer stopped, since a card covers more than a label (once a card is open, the
 next one opens at once). It stays while the pointer is on the node or on the tooltip, beside the
-node but never over its label; a tap (mouse, pen or finger) keeps it open
+node but never over its label. A tap (mouse, pen or finger) keeps it open
 until a tap elsewhere or Escape. It follows its node as the layout and the camera move, beside the
 node (past the side of a node that is large on the screen) and inside the canvas. The wheel over it zooms the drawing, as it would without the tooltip,
 unless the tooltip has more to scroll. `content(node)` returns text (never parsed as HTML), an element, or
@@ -831,7 +872,7 @@ selected or pinned, and its place among the neighbours being walked ("Neighbour 
 Grantaire, link weight 3"). The camera keeps the focused node in view, and the tooltip follows
 focus. The focus ring (`FOCUSED`) shows only while the canvas has keyboard focus, and the keys
 act only while it shows: a click on a node moves the keyboard's place there, so Enter continues
-from it, while the arrows still move the camera. Fires `focus` ({node, previous, reason}); a
+from it, while the arrows still move the camera. Fires `focus` ({node, previous, reason}). A
 move fires `dragstart`, `drag` and `dragend` with `pointerType: 'keyboard'`. API: `focus(node)`,
 `get()`, `clear()`, `announce(text)`.
 
@@ -840,7 +881,7 @@ move fires `dragstart`, `drag` and `dragend` with `pointerType: 'keyboard'`. API
 `view.use(searchNodes, {limit, key, placeholder, label, text, detail})`: `/` on the canvas opens a
 search box (an ARIA combobox, named `label` for screen readers). Typing lists the best matches: a
 node that is named exactly so, then labels that start with the text, then labels with a word that
-does, then labels that contain it, then ids; nodes with more links first. Case, accents and
+does, then labels that contain it, then ids, and nodes with more links first. Case, accents and
 punctuation don't count: "caro kann" finds "Caro-Kann", "grunfeld" finds "Grünfeld". `text(node)`
 gives more of a node to look in, after its label (a string or several: a description, the moves
 of a chess opening; a node comes first when one of them is exactly what was typed), and
@@ -848,9 +889,9 @@ of a chess opening; a node comes first when one of them is exactly what was type
 doesn't fit its row wraps, since names often differ at their ends, and the detail then goes under
 it. The list shows `limit` matches (8) and scrolls when they don't fit. Up and Down choose, Enter
 or a click goes to the node: it is tapped (so selected, with the select module), and with
-navigate it gets keyboard focus too. The camera brings it into view; with fit, listen to `search`
+navigate it gets keyboard focus too. The camera brings it into view. With fit, listen to `search`
 and call `fit.zoomTo(e.node)` to bring it close (the demo does). The box goes where the canvas
-shows, and again after the window resizes. Where fingers point (the main pointer is coarse) it is
+shows, and again after the window resizes. On a touch screen (the main pointer is coarse) it is
 as wide as the screen allows, its rows are 44 pixels high and its text 16 pixels (iOS zooms the
 page into a field with smaller text), and the list ends above a soft keyboard. Escape gives the
 keys back to the canvas. A query scans every node: about 2.4 ms at 100k nodes (18 ms at 1M),
@@ -859,33 +900,63 @@ API: `open(text)`, `close()`, `find(text)`.
 
 ### fit
 
-`view.use(fitLayout, {padding, labelRoom, maxScale, ease, bulk, bulkSlack, tilt, key, orient, minRoom})`:
-the camera keeps the whole drawing in view, inside the part of the canvas that nothing covers
-(see [What the user sees](#what-the-user-sees)), until the user moves it. The drawing's bulk is
-framed (a few far pieces don't shrink the rest), labels get room at the sides, a 3D layout seen
-from straight above is tilted once (whether the fit follows it or not), a new layout is fitted
-at once while the fit follows, and a settled 2D drawing turns to the screen's long side (not while the visitor
-points at a node: it doesn't turn under a resting pointer, a focus or a selection; and not
-while nodes are [boxes](#boxes), which stay level). A free area smaller than
-`minRoom` (120 px) each way, such as the strip above a soft keyboard, doesn't move the camera, and
-neither does a free area that grows a little without making the drawing bigger (a line of a
-phone's panel folding away), so the labels stay where they are. While a node is dragged the
-camera holds still, so the drawing doesn't shrink under the hand that moves it; it catches up
-when the node is let go. It snaps under
-`prefers-reduced-motion`. API: `fit()` (back to the whole drawing, following again; also the `0`
-key), `follow(on)`, `following()`, `on(fn)` (`fn(following)`), `zoomTo(node, {linkPixels,
-nodePixels, exact, enough, duration})` (bring a node close: its links about `linkPixels` long, 40,
-and the node itself `nodePixels` wide when that is given, for nodes that hold something to read.
-It only comes closer, unless `exact` is set: then it also moves out from a node that shows
-larger, so going from node to node shows each the same. With `enough`, say 0.6, a node that
-already shows whole at that share of the size asked for stays where it is, and the call returns
-false: for a node the user has just pointed at). `fit()` and `zoomTo()` measure what shows of the
-canvas anew, so a panel that the app opened just before the call is seen.
+`view.use(fitLayout, options)`: the camera keeps the whole drawing in view, inside the part of the
+canvas that nothing covers (see [What the user sees](#what-the-user-sees)), until the user moves
+it.
+
+* The bulk of the drawing is framed, so a few far pieces don't shrink the rest to a dot.
+* With labels on, the outermost nodes get room for their labels.
+* A 3D layout seen from straight above is tilted once, so its depth shows.
+* While the fit follows, a new layout is fitted at once.
+* A settled 2D drawing turns to the long side of the screen. It doesn't turn while the visitor
+  points at a node (a resting pointer, a focus or a selection), or while nodes are
+  [boxes](#boxes), which stay level.
+* A free area that is too small, such as the strip above a soft keyboard, doesn't move the
+  camera. Neither does a free area that grows a little without making the drawing bigger (a line
+  of a phone's panel folding away), so the labels stay where they are.
+* While a node is dragged the camera holds still, so the drawing doesn't shrink under the hand
+  that moves it. It catches up when the node is let go.
+* When the user prefers reduced motion, the camera snaps instead of gliding.
+
+Options, with their defaults:
+
+* `padding` (24): pixels between the drawing and the edges of what shows.
+* `labelRoom` (`{x: 60, y: 12}`): more pixels at the sides, and at the top and bottom, while
+  labels are on.
+* `maxScale` (12): the closest the fit comes, in pixels per layout unit, so a graph of a few
+  nodes isn't blown up.
+* `ease` (0.08): the share of the way to the target the camera goes each frame when it moves in.
+  Moving out is immediate, so the drawing is never cut off.
+* `bulk` (0.01) and `bulkSlack` (2): frame the box that leaves out `bulk` of the nodes at each
+  end of each axis, unless the box of all nodes is at most `bulkSlack` times larger. A branch
+  that reaches out stays in the frame, and pieces thrown far away don't.
+* `tilt` (`{theta: 0.6, phi: 0.5}`): how the camera leans the first time it fits a 3D layout,
+  in radians from straight above and around the vertical axis. `null` keeps it as it is.
+* `orient` (1.25) and `orientTime` (400 ms): a settled 2D drawing turns to the long side of what
+  shows when that makes it at least this much larger by area. `false` never turns.
+* `minRoom` (120): pixels the free area needs each way before the fit moves into it.
+* `key` (`'0'`): the key on the canvas that fits again. `null`: none.
+* `follow` (true): whether the fit follows the drawing from the start.
+
+The fit module has these methods:
+
+* `fit()`: back to the whole drawing, following it again. The `key` does the same.
+* `follow(on)`, `following()`, and `on(fn)`, which calls `fn(following)` when that changes.
+* `zoomTo(node, {linkPixels, nodePixels, exact, enough, duration})`: bring a node close, so its
+  links are about `linkPixels` (40) long. With `nodePixels` the node itself is that many pixels
+  wide, for nodes that hold something to read. It only comes closer, unless `exact` is set: then
+  it also moves out from a node that shows larger, so going from node to node shows each at the
+  same size. With `enough`, say 0.6, a node that already shows whole at that share of the size
+  asked for stays where it is, and the call returns false. This is for a node the user has just
+  pointed at.
+
+`fit()` and `zoomTo()` measure what shows of the canvas anew, so they see a panel that the app
+opened just before the call.
 
 The glide of `zoomTo()` is straight to a node that is near. To one that is screens away the
 camera moves out until both places show, goes across and comes in (`flight.js`, the path of van
 Wijk and Nuij), so the visitor sees where the new place is from the old one and not a streak.
-`duration` (450 ms) is the time of a glide no longer than a screen and a half; a longer one
+`duration` (450 ms) is the time of a glide no longer than a screen and a half. A longer one
 takes longer in proportion, up to three times. The glide ends where it is as soon as the user
 moves the camera: a pan, a pinch or the wheel wins.
 
@@ -986,13 +1057,36 @@ y1, x2, y2, color, opacity, link, heads}], nodes: [{x, y, radius, color, opacity
 y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}`.
 `pictureToSVG(picture, {precision, title})` writes it (`precision`: decimals of coordinates, 1).
 
-A 74,000-node graph takes about 0.2 s and 5.5 MB of SVG; most of that is one path per link.
+A 74,000-node graph takes about 0.2 s and 5.5 MB of SVG. Most of that is one path per link.
+
+## How it stays fast
+
+The view is built so that drawing stays cheap at hundreds of thousands of nodes:
+
+* **Positions are a texture.** Each frame copies the first three axes of the layout's
+  `simulator.store.pos` into a float texture in one loop, and uploads it once. Nodes and links
+  read their positions there, so a link is just the two rows it joins, and the CPU never touches
+  it after it is built.
+* **Frames are drawn only when something changed:** a layout step (its `'step'` event, also fired
+  once per readback when the layout runs on WebGPU), a camera move, or a method such as
+  `invalidate()`. A paused layout costs nothing.
+* **Colors and sizes are read once**, when the view builds its buffers, not on every frame.
+* **Edges are smoothed in the shaders, not by multisampling.** Links fade over half a pixel on
+  each side, and nodes fade at their round edge (in 3D in two passes, so an edge never hides a node
+  behind it). This is why the [usage](#usage) example creates the scene with `antialias: false`.
+  With multisampling, every blended link fragment is written to every sample. On a 100k-node graph at pixel ratio 2, that made a frame about 2.5
+  times slower and looked no better.
+
+Node `i` of the drawing is body `i` of the layout (row `i` of `simulator.store`). When the graph
+changes, the view drops removed rows (`simulator.applyEdits()`) and rebuilds at the next frame;
+it also rebuilds on the simulator's `'topology'` event.
 
 ## Requirements
 
 WebGL 1 with `ANGLE_instanced_arrays`, `OES_texture_float` and texture reads in vertex shaders
-(all common). Smooth node edges also use `OES_standard_derivatives`; without it, they are hard. `createView()` throws an Error naming what is missing. Up to 2048 × the maximum
-texture size nodes (16M on most GPUs).
+(all common). Smooth node edges also use `OES_standard_derivatives`, and without it they are
+hard. `createView()` throws an Error that names what is missing. The view draws up to 2048 × the
+maximum texture size nodes (16M on most GPUs).
 
 `w-gl` is a peer dependency: the view adds itself to your scene as a w-gl element, so both must
 use the same copy of w-gl (the demo's `vite.config.js` dedupes it).
@@ -1000,8 +1094,9 @@ use the same copy of w-gl (the demo's `vite.config.js` dedupes it).
 ## Not done yet
 
 Names on more than one line and shaped text (Arabic, Devanagari) in boxes, links without a head
-that end at a node's border, curved links, shapes of your own at run time, an icon beside a name in one box, an image that fills its node (cut by the node's outline), icons in pictures, a shape that turns
-with the view, group (cluster) labels over the node labels, zoom ranges fixed once the layout settles (so
-zooming in never removes a label), clicking on label text, picking links, cooperative gestures
+that end at a node's border, curved links, shapes of your own at run time, an icon beside a name
+in one box, an image that fills its node (cut by the node's outline), icons in pictures, a shape
+that turns with the view, group (cluster) labels over the node labels, zoom ranges fixed once the layout settles (so
+zooming in never removes a label), picking links, cooperative gestures
 for graphs embedded in a scrolling page, and a 2D canvas drawer for pictures (the fallback where
 WebGL is missing; `createPicture()` already gives it what to draw).
