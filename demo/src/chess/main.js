@@ -22,7 +22,7 @@ import loadLabelledGraph from '../lib/loadLabelledGraph.js';
 import look from '../lib/look.js';
 import {attachDrawing, labelOptions} from '../lib/drawing.js';
 import {positionAfter} from './position.js';
-import {drawBoard} from './board.js';
+import {drawBoard, loadPieces} from './board.js';
 import {drawCaption} from './caption.js';
 import {createLines} from './lines.js';
 import {createPanel} from './panel.js';
@@ -60,7 +60,8 @@ const DATA = `${import.meta.env.BASE_URL}graphs/data/`;
 if (isWebGLEnabled(document.createElement('canvas'))) {
   // (without the layout's file the page runs the layout itself)
   let baked = fetch(DATA + 'chess-openings.layout.json').then(answer => (answer.ok ? answer.json() : null)).catch(() => null);
-  Promise.all([loadLabelledGraph('Chess openings'), baked]).then(([graph, map]) => show(graph, map));
+  let pieces = loadPieces(`${import.meta.env.BASE_URL}pieces/rhosgfx/`);
+  Promise.all([loadLabelledGraph('Chess openings'), baked, pieces]).then(([graph, map]) => show(graph, map));
 } else {
   document.body.classList.add('no-webgl');
 }
