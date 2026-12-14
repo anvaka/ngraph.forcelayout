@@ -7,7 +7,8 @@
 //   look(node)                   makes the node's marks and returns its port
 //   linkLook(link) (optional)    makes a link's marks and says where they go on it (linkMarks())
 //   options (optional): {theme: 'dark' | 'light', background: '#rrggbb', nodeColor: node => 0xRRGGBBAA
-//     (for ports without a color of their own), linkColor: 0xRRGGBBAA, linkArrow: true | false,
+//     (for ports without a color of their own), linkColor: 0xRRGGBBAA or link => that,
+//     linkArrow: as the view takes it (true without it),
 //     springLength, margin, view: {...} (more options of createView(), as given),
 //     marks: {...} (options of markNodes; its background is the page's unless they say)}
 import {createScene} from 'w-gl';

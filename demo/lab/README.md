@@ -7,8 +7,8 @@ without knowing it. It is not part of the demo's build: the dev server serves it
 ## What is here
 
 - `index.html` and `main.js` draw one look module from `looks/` on its few nodes.
-- `looks/` holds the look modules of the latest round. Each exports `nodes`, `links`,
-  `look(node)` and, if needed, `options`. The contract is at the top of `main.js`, and
+- `looks/` holds the look modules of the latest round. Each exports `nodes`, `links` (with
+  their data), `look(node)` and, if needed, `linkLook(link)` and `options`. The contract is at the top of `main.js`, and
   `looks/example.js` is the smallest example. Files named `*--critic.js` are a critic's attempts
   at the same design.
 - `designs/` holds the designs: an SVG mockup and a JSON spec with sample data for each.
