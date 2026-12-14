@@ -86,7 +86,7 @@ the drawing buffer to the canvas.
   `'box'`, `'rect'`, `'ellipse'`, `'diamond'`, `'hexagon'` or `'triangle'`, see
   [Shapes](#shapes). Default: a number is a disc, and a pair is a box with round corners.
 * `nodeCorner` (0.25): how round the corners of a `'box'` are, their radius as a share of its
-  shorter side (0: square, 0.5: a pill).
+  shorter side (0: square, 0.5: a pill), or `node => share`.
 * `nodeMinSize` (0): the smallest diameter of the smallest node in CSS pixels, at any zoom, so
   nodes (and their colors) stay visible when a big graph is zoomed out. Bigger nodes keep their
   order: a node four times the size of the smallest is at least twice as wide. Picking still uses
@@ -121,6 +121,7 @@ The view has these methods:
 * `setLayout(layout)`: draw another layout of the same graph, e.g. after a reset or a change of
   dimensions.
 * `setNodeColor(color)`, `setLinkColor(color)`: new colors (a value or a function).
+  `getNodeColor()`: the node color as it was given (undefined: the theme's).
 * `setNodeMinSize(pixels)`: a new `nodeMinSize`.
 * `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, linkArrow, linkArrowSize, nodeRoom,
   fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back to discs and
@@ -746,7 +747,7 @@ yet: give a node one or the other, or make it of [marks](#marks). Pictures of th
 
 ### marks
 
-`view.use(markNodes, {marks, dark, light, minPixels, fullPixels, pictureMinPixels, pictureFullPixels, corner, cell, maxCell, atlasSize})`:
+`view.use(markNodes, {marks, dark, light, minPixels, fullPixels, pictureMinPixels, pictureFullPixels, cell, maxCell, atlasSize})`:
 nodes made of several marks, a shape, texts and pictures, placed against each other. This is a
 prototype, and its API may change.
 
@@ -756,29 +757,36 @@ import addSizes from 'ngraph.forcelayout.sizes';
 
 // The icon in a disc, the name under it
 const look = node => {
-  let icon = picture(node.data.icon, {size: 5, tint: 'auto'});
-  let disc = around(shape('disc'), icon, 1.6);
+  let disc = shape('disc', {color: '#2f6fde'});
+  around(disc, picture(node.data.icon, {size: 5, tint: 'auto'}), 1.6);
   pin(text(node.data.label, {size: 2.2}), disc, 'bottom', {gap: 0.7});
   return disc;
 };
 const marks = nodeMarks(look);
 addSizes(layout, {size: marks.size, room: marks.room});
-const view = createView(scene, {graph, layout, nodeSize: marks.size, nodeShape: marks.shape});
-view.use(markNodes, {marks});
+const view = createView(scene, {graph, layout});
+view.use(markNodes, {marks});   // the view draws the ports as the marks say
 ```
 
 A look is a function of a node. It makes the node's marks, places them with relations, and
 returns its port: the shape the node's links end at. The marks are:
 
-* `shape(kind, {size, color})`: an outline of [shapes](#shapes), filled. `size` is a number or
-  `[width, height]`; without it a relation sizes the shape. `color` (`0xRRGGBBAA`) is the node's
-  color when not given. A disc is round.
-* `text(value, {size, font, weight, ink})`: one line. `size` is the font size in scene units; its
-  box is as wide as the text and 1.2 times as high. `ink`: `'auto'` (the default), `'dark'` or
+* `shape(kind, {size, color, corner})`: an outline of [shapes](#shapes), filled. `size` is a
+  number or `[width, height]`; without it a relation sizes the shape. A disc is round. `corner` is
+  the radius of a box's corners in scene units (a `'rect'` with one is a box); without it they take
+  a quarter of the shorter side.
+* `text(value, {size, font, weight, color, ink})`: one line. `size` is the font size in scene
+  units; its box is as wide as the text and 1.2 times as high. Without a `color` the text takes an
+  `ink`: `'auto'` (the default), `'dark'` or `'light'`.
+* `picture(source, {size, color, tint})`: what the [icons](#icons) module draws (an SVG, an image's
+  URL, a function that draws), in a box of `size`, keeping its proportions. With a `color` it is
+  drawn in that one color; without one, `tint` is `null` (its own colors), `'auto'`, `'dark'` or
   `'light'`.
-* `picture(source, {size, tint})`: what the [icons](#icons) module draws (an SVG, an image's URL,
-  a function that draws), in a box of `size`, keeping its proportions. `tint`: `null` (its own
-  colors), `'auto'`, `'dark'` or `'light'`.
+
+A color is `0xRRGGBBAA` or a CSS color: `'#e42313'`, `'#e4231380'`, `'rgb(...)'`, `'rgba(...)'`,
+or (in a browser) a name. A shape without a color has the node's color: the `nodeColor` of the
+view. That goes for the port too, so a page may color nodes by their data and leave the looks
+alone. An option that a mark doesn't take is an error that lists the ones it takes.
 
 The relations are:
 
@@ -787,11 +795,21 @@ The relations are:
   shape's middle. Returns the shape. Placing the shape places its content.
 * `stack(direction, marks, {gap, align})`: puts marks one after another, `'down'`, `'up'`,
   `'right'` or `'left'`, lined up at their `'center'` (the default), `'start'` (left edges, or top
-  edges in a row) or `'end'`. The first stays where it is. Returns the group of them.
-* `pin(mark, target, where, {gap})`: puts a mark at `'center'` of the target; outside one of its
-  sides (`'top'`, `'bottom'`, `'left'`, `'right'`), `gap` from it; with its middle on a corner
-  (`'top-right'`...), which on a shape is the point of its outline (a badge on a disc sits on the
-  circle); or inside (`'inside-top-left'`...), `gap` from the edges.
+  edges in a row) or `'end'`. The first stays where it is. Returns the group of them. An empty
+  list is an empty point, so a list from the data may be empty.
+* `pin(mark, target, where, {gap, anchor, offset, axis})`: puts a mark at `where` of the target:
+  * `'center'`;
+  * outside one of its sides (`'top'`, `'bottom'`, `'left'`, `'right'`), `gap` from it;
+  * with its middle on a corner (`'top-right'`...), which on a shape is the point of its outline
+    (a badge on a disc sits on the circle), `gap` further out on both axes;
+  * inside (`'inside-top-left'`...), `gap` from the edges;
+  * or `[x, y]`, a point of the target's box as shares of its width from the left and its height
+    from the bottom (y goes up here).
+
+  `anchor` is the point of the mark that goes there, by the same names or `[x, y]` (without it:
+  the side that faces the target, the same side inside, the middle otherwise). `offset` is
+  `[dx, dy]` in scene units, added last. `axis: 'x'` or `'y'` places the mark on that axis only,
+  so another relation can place it on the other: x from one mark, y from another.
 * `group(...marks)`: marks taken as one, placed by the first of them.
 
 The rules come from Bluefish (Pollock et al., UIST 2024), which composes diagrams of relations
@@ -800,41 +818,53 @@ instead of a tree of containers:
 * **A mark may be in any number of relations.** So pieces written apart compose: a function that
   takes any look and pins a badge to its port works on every look.
 * **Each relation sets some coordinates, and only one relation sets each.** `pin()` sets a mark's
-  x and y, `around()` its content's x and y and its shape's size, `stack()` those of all marks but
-  the first. A second relation that sets the same coordinate throws when it is made, and names
-  both: `badge: its x is set by around(...) and by pin(...)`. What no relation sets is 0.
+  x and y (or one of them), `around()` its content's x and y and its shape's size, `stack()` those
+  of all marks but the first. A second relation that sets the same coordinate throws when it is
+  made, and names both: `badge: its x is set by around(...) and by pin(...)`. What no relation
+  sets is 0.
 * **No solver.** Each relation runs once, when what it reads is known, so relations can be made in
   any order. Marks that are placed against each other in a circle throw, and so does a shape that
   nothing sizes.
+* **Marks are drawn in the order they were made,** whatever their kind, the port among them: a
+  mark made after another is drawn over it, and one made before the port is drawn under the port
+  (a glow). A shape that `around()` puts around marks is drawn under them.
 
 `nodeMarks(look)` lays out each node once, when it is first asked for, and gives the layout and
 the view the same answers: `size(node)` (the port's `[width, height]`), `shape(node)` (its
-outline), `room(node)` (the box around all of the node's marks, from its position: the sizes
-module keeps other nodes out of it), `of(node)` (every mark, placed from the port's middle) and
-`refresh(node)` (lay it out again; all nodes without one).
+outline), `color(node)` and `corner(node)` (the port's own, if it has them), `room(node)` (the box
+around all of the node's marks, from its position: the sizes module keeps other nodes out of it),
+`of(node)` (every mark in the order they are drawn, placed from the port's middle) and
+`refresh(node)` (lay it out again; all nodes without one). A mark that a look makes but doesn't
+tie to the port, or a mark made outside the look (a mark belongs to one node), is an error that
+names it and its node.
 
-* **Part of the node.** The view draws the port as it draws any node, with its color, its ring and
-  the links that end at it. The module draws the other marks from the node's middle in scene
-  units, so they move, grow and dim with the node, and nothing is computed per frame on the CPU.
-* **Inks that read.** A text or a picture over the node's own color takes dark or light ink, and
-  follows the node's color when it is highlighted. Over another shape (a badge) it takes the ink
-  that reads on that shape. Over the background it is in the theme's text color, with a halo of
-  the background's color.
+* **Part of the node.** The module gives the view the ports' sizes, shapes, colors and corners,
+  and the view draws each port as it draws any node, with its ring and the links that end at it.
+  The module draws the other marks from the node's middle in scene units, so they move, grow and
+  dim with the node, and nothing is computed per frame on the CPU.
+* **Inks that read.** A text or a picture without a color of its own takes the ink that reads on
+  what is drawn under its middle: the topmost shape whose outline holds it, mixed with the
+  see-through ones over that. On the node's own color its ink follows the node's when the node is
+  highlighted. Over the background it is in the theme's text color, with a halo of the
+  background's color.
 * **A mark picks its node.** A point on a node's name or badge is on the node, for `pick()`,
   hover, taps and drags. The labels module puts no label beside a node that has a text mark, and
   the fit module frames the marks too.
 * **Texts and pictures come with the zoom**, as names and icons do: `minPixels` (5) and
   `fullPixels` (7) for texts, `pictureMinPixels` (6) and `pictureFullPixels` (10) for pictures.
 * **Cost.** For 10,000 nodes with an icon in a disc and a name under it, laying out the marks takes
-  about 50 ms, and writing 136,000 glyphs and 10,000 pictures for the GPU about 30 ms; frames
-  stay at 60 per second and a pick takes 0.3 ms.
+  about 55 ms, and writing 136,000 glyphs and 10,000 pictures for the GPU about 30 ms; frames
+  stay at 60 per second and a pick takes 0.3 ms. A page that uses the view without marks doesn't
+  carry their code.
 
 API: `update(options)`, `refresh()`, `has(node)` (it has a text), `at(x, y)` (the node whose mark
-is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, ms, atlas}`).
+is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`).
 
 Not done yet: marks are flat (in 3D they lie in the node's plane, but a pick of a mark looks at
-z = 0), a text is one line, a mark has no ring of its own when its node is pointed at, and
-pictures of the drawing (`createPicture()`) don't show marks.
+z = 0), a text is one line, a shape has no outline of its own (a stroke), links end only at the
+port and carry no marks, a mark has no ring of its own when its node is pointed at, and pictures
+of the drawing (`createPicture()`) don't show marks. `demo/lab/` tests the API on designs made
+without it: see its rounds.
 
 ### labels
 

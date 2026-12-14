@@ -41,7 +41,7 @@
 //   (`node => diameter` in layout units, or `node => [width, height]` for a box): instead of
 //   the style's. `nodeShape` (a name or `node => name`: 'disc', 'pill', 'box', 'rect',
 //   'ellipse', 'diamond', 'hexagon', 'triangle') and `nodeCorner` (0.25, how round a box's
-//   corners are), as in the view. `linkArrow` (true, 'to', 'from', 'both', or `link => one of
+//   corners are, or `node => that`), as in the view. `linkArrow` (true, 'to', 'from', 'both', or `link => one of
 //   those`) and `linkArrowSize` (a head's length in pixels), as in the view too.
 // - `names` (true): the names in the boxes, as the names module writes them; or its options
 //   (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). false: boxes without names.
@@ -332,13 +332,18 @@ export function createPicture(graph, layout, options = {}) {
     }
   }
 
+  // How round a box's corners are, a share of its shorter side
+  function cornerOf(node) {
+    return typeof settings.nodeCorner === 'function' ? settings.nodeCorner(node) : settings.nodeCorner;
+  }
+
   // A node as a link that points at it sees it: its middle, its shape and half its sides
   function outlineOf(i) {
     let sided = !!boxes && boxes[2 * i + 1] > 0;
     let shape = settings.nodeShape;
     let name = typeof shape === 'function' ? shape(nodes[i]) : shape || undefined;
     return {
-      x: px[i], y: py[i], kind: kindOf(name, sided), corner: settings.nodeCorner,
+      x: px[i], y: py[i], kind: kindOf(name, sided), corner: cornerOf(nodes[i]),
       hx: sided ? halfWidth[i] : radius[i], hy: sided ? halfHeight[i] : radius[i]
     };
   }
@@ -363,13 +368,13 @@ export function createPicture(graph, layout, options = {}) {
       if (!sided) {
         let dot = {x: px[i], y: py[i], radius: radius[i], color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]};
         // A dot that is not a disc: its outline in the square around it
-        if (kind !== KINDS.disc) outline(dot, kind, radius[i], radius[i], settings.nodeCorner);
+        if (kind !== KINDS.disc) outline(dot, kind, radius[i], radius[i], cornerOf(nodes[i]));
         picture.nodes.push(dot);
         return;
       }
       let w = 2 * halfWidth[i], h = 2 * halfHeight[i];
       let item = {x: px[i], y: py[i], width: w, height: h, corner: 0, color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]};
-      outline(item, kind, w / 2, h / 2, settings.nodeCorner);
+      outline(item, kind, w / 2, h / 2, cornerOf(nodes[i]));
       picture.nodes.push(item);
       if (!names) return;
       let text = names.text ? names.text(nodes[i]) : settings.nodeLabel(nodes[i]);

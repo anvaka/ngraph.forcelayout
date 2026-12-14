@@ -34,7 +34,8 @@ const planePoint = [0, 0, 0], stepX = [0, 0, 0], stepY = [0, 0, 0];
  * - optional `shapes`: two numbers per row, a disc's diameter and 0 or a box's width and height
  *   (as collectNodes() gives them). Without it every node is a disc;
  * - optional `kinds`: the outline of each row (KINDS of shapes.js; without it a node with sides
- *   is a box), and `corner`, the view's `nodeCorner` (without it boxes have square corners);
+ *   is a box), and `corners`, the radius of each box's corners as a share of its shorter side
+ *   (without it boxes have square corners);
  * - `projector`: the camera of this frame (see math.js);
  * - optional, as the view draws the discs: `minPixels` (the smallest drawn diameter in pixels),
  *   `baseSize` (the size drawn `minPixels` wide; larger sizes grow by the square root) and
@@ -330,7 +331,7 @@ export function boxHalf(state, row, pixelsPerUnit, out) {
 // its middle, y up (below 0 inside it)
 function boxDistance(state, row, x, y, box) {
   let kind = state.kinds ? state.kinds[row] : KINDS.rect;
-  return shapeDistance(kind, x, y, box.x, box.y, cornerRadius(kind, box.x, box.y, state.corner));
+  return shapeDistance(kind, x, y, box.x, box.y, cornerRadius(kind, box.x, box.y, state.corners ? state.corners[row] : 0));
 }
 
 // The smallest diameter in pixels the view draws a node of `size` at (the node shader's rule)

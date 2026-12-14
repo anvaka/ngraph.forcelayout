@@ -1,18 +1,19 @@
 // What a node is made of: marks, and relations that place them against each other.
 //
 //   const look = node => {
-//     let icon = picture(node.data.icon, {size: 6});
-//     let ring = around(shape('disc'), icon, 1.5);      // the disc grows around the icon
+//     let ring = shape('disc', {color: '#2f6fde'});
+//     around(ring, picture(node.data.icon, {size: 6}), 1.5);   // the disc grows around the icon
 //     pin(text(node.data.label, {size: 2.5}), ring, 'bottom', {gap: 0.8});   // the name under it
-//     return ring;                                       // links end at the disc
+//     return ring;                                               // links end at the disc
 //   };
 //
 // A mark is a shape (an outline of shapes.js, filled), a text or a picture. Each has a box, in
 // scene units, y up. A relation places marks: around() sizes a shape to what it holds, stack()
-// puts marks in a row or a column, pin() puts a mark at a side or a corner of another. A
-// relation that places a group of marks (what stack() returns, or group()) moves the group as a
-// whole. A node's look returns its port: the shape its links end at, which the layout and the
-// view take as the node's size. Every mark that a relation ties to the port belongs to the node.
+// puts marks in a row or a column, pin() puts a mark at a side, a corner or any point of
+// another. A relation that places a group of marks (what stack() returns, or group()) moves the
+// group as a whole. A node's look returns its port: the shape its links end at, which the layout
+// and the view take as the node's size, shape and color. Every mark that a relation ties to the
+// port belongs to the node.
 //
 // The rules, after Bluefish (Pollock et al., UIST 2024), which composes diagrams of relations
 // instead of a tree of containers:
@@ -23,48 +24,76 @@
 // - What no relation sets is 0: a mark that nothing places sits at the middle.
 // - There is no solver. Each relation runs once what it reads is known, in one pass; marks that
 //   are placed against each other in a circle are an error that names them.
+// - Marks are drawn in the order they were made, whatever their kind, the port too: a mark made
+//   after another is drawn over it. A shape that around() puts around marks is drawn under them.
 //
 // Positions are kept as offsets: a placed mark's x is an offset from the mark it was placed
 // against (its base). So a group can be placed after its members were placed against each
 // other, and a node's marks end up relative to the middle of its port.
 import {measureFor, graphemes, FONT, WEIGHT} from '../names/text.js';
-import {kindOf, borderAlong, cornerRadius, SHAPES} from '../shapes.js';
+import {kindOf, borderAlong, SHAPES} from '../shapes.js';
 
 /** A text's box is this many times as high as its letters' font size */
 export const TEXT_LINE = 1.2;
+/** The corners of a box that has no `corner`: their radius is this share of its shorter side */
+export const CORNER = 0.25;
 
 const AXES = ['x', 'y'];
+const INKS = ['auto', 'dark', 'light'];
+
+// Every mark gets the next number: the order the marks are drawn in
+let numbered = 0;
+// While nodeMarks() runs a look: {marks} made in it, to tell marks made elsewhere
+let making = null;
 
 /**
  * A filled outline: 'disc', 'pill', 'box', 'rect', 'ellipse', 'diamond', 'hexagon', 'triangle'.
- * `options.size`: a number (a disc's diameter, a square's side) or [width, height]; without it,
- * a relation (around()) sizes it. `options.color`: 0xRRGGBBAA; without it the node's color.
- * `options.name`: what errors call it.
+ * Options:
+ * - `size`: a number (a disc's diameter, a square's side) or [width, height]; without it, a
+ *   relation (around()) sizes it.
+ * - `color`: 0xRRGGBBAA or a CSS color ('#e42313', '#e4231380', 'rgb(...)', a name); without it
+ *   the node's color.
+ * - `corner`: the radius of a box's corners in scene units (a 'rect' with one is a box). Without
+ *   it a box's corners take a quarter of its shorter side.
+ * - `name`: what errors call it.
  */
-export function shape(kind = 'disc', options = {}) {
+export function shape(kind = 'disc', options) {
+  let given = optionsOf('shape()', options, ['size', 'color', 'corner', 'name']);
   if (SHAPES.indexOf(kind) < 0) throw new Error(`Unknown shape ${kind}. Expected one of ${SHAPES.join(', ')}`);
-  let mark = createMark('shape', options.name || kind);
+  let mark = createMark('shape', given.name || kind);
   mark.kind = kind;
-  mark.color = options.color === undefined ? null : options.color;
-  if (options.size !== undefined) setSize(mark, options.size);
+  mark.color = given.color === undefined ? null : readColor(given.color, mark.name);
+  mark.corner = null;
+  if (given.corner !== undefined) {
+    if (kind !== 'box' && kind !== 'rect') throw new Error(`${mark.name}: only a box (or a rect) takes a corner; a ${kind}'s outline is its own`);
+    mark.corner = numberOf(given.corner, `${mark.name}'s corner`);
+    mark.kind = 'box';
+  }
+  if (given.size !== undefined) setSize(mark, given.size);
   return mark;
 }
 
 /**
- * A line of text. `options.size`: the font size in scene units (1); `font`, `weight`: as
- * nameBox() takes them; `ink`: 'auto' (dark or light, whichever reads on the shape the text is
- * in, or the theme's text color with a halo over the background), 'dark' or 'light'.
+ * A line of text. Options:
+ * - `size`: the font size in scene units (1).
+ * - `font`, `weight`: as nameBox() takes them.
+ * - `color`: 0xRRGGBBAA or a CSS color. Without it the text has an ink:
+ * - `ink`: 'auto' (dark or light, whichever reads on what the text is drawn on, or the theme's
+ *   text color with a halo over the background), 'dark' or 'light'.
+ * - `name`: what errors call it.
  */
-export function text(value, options = {}) {
+export function text(value, options) {
+  let given = optionsOf('text()', options, ['size', 'font', 'weight', 'color', 'ink', 'name']);
   let string = value === undefined || value === null ? '' : String(value);
-  let mark = createMark('text', options.name || `text "${string.length > 24 ? string.slice(0, 23) + '…' : string}"`);
-  let em = options.size === undefined ? 1 : options.size;
-  if (!(em > 0 && em < Infinity)) throw new Error('The size of a text is its font size: a finite number above 0');
+  let mark = createMark('text', given.name || `text "${string.length > 24 ? string.slice(0, 23) + '…' : string}"`);
+  let em = given.size === undefined ? 1 : given.size;
+  if (!(em > 0 && em < Infinity)) throw new Error(`${mark.name}: the size of a text is its font size, a finite number above 0`);
   mark.string = string;
   mark.em = em;
-  mark.font = options.font || FONT;
-  mark.weight = options.weight || WEIGHT;
-  mark.ink = options.ink === undefined ? 'auto' : options.ink;
+  mark.font = given.font || FONT;
+  mark.weight = given.weight || WEIGHT;
+  mark.color = paintOf(given, 'ink', mark);
+  mark.ink = given.ink === undefined ? 'auto' : given.ink;
   let measure = measureFor(mark.font, mark.weight);
   let width = 0;
   for (let part of graphemes(string)) width += measure.advance(part);
@@ -74,30 +103,38 @@ export function text(value, options = {}) {
 
 /**
  * A picture: what the icons module draws (the markup of an SVG, the URL of an image, an image,
- * a canvas, or a function that draws). `options.size`: a number (a square) or [width, height],
- * in scene units. `options.tint`: null (its own colors), 'auto' (one ink that reads on the
- * shape it is in), 'dark' or 'light'.
+ * a canvas, or a function that draws). Options:
+ * - `size`: a number (a square) or [width, height], in scene units.
+ * - `color`: draws the picture in this one color (0xRRGGBBAA or a CSS color). Without it:
+ * - `tint`: null (the picture's own colors), 'auto' (one ink that reads on what it is drawn on),
+ *   'dark' or 'light'.
+ * - `name`: what errors call it.
  */
-export function picture(source, options = {}) {
-  let mark = createMark('picture', options.name || 'picture');
+export function picture(source, options) {
+  let given = optionsOf('picture()', options, ['size', 'color', 'tint', 'name']);
+  let mark = createMark('picture', given.name || 'picture');
   mark.source = source;
-  mark.tint = options.tint === undefined ? null : options.tint;
-  setSize(mark, options.size === undefined ? 1 : options.size);
+  mark.color = paintOf(given, 'tint', mark);
+  mark.tint = given.tint === undefined ? null : given.tint;
+  setSize(mark, given.size === undefined ? 1 : given.size);
   return mark;
 }
 
 /**
  * Marks taken as one: their box is the box around them. Placing a group moves all of them.
  * The first mark is the group's anchor: placing the group places it, and the others follow.
+ * A group of no marks is an empty point.
  */
 export function group(...marks) {
   let members = marks.flat();
-  if (!members.length) throw new Error('A group needs at least one mark');
   members.forEach(checkMark);
+  if (!members.length) members = [createMark('space', 'nothing')];
+  if (members[0].type === 'space') members[0].size = [0, 0];
   let mark = createMark('group', `group(${members.map(m => m.name).join(', ')})`);
   mark.members = members;
-  // A group ties its members together: each of them belongs where the group does
-  addRelation({name: mark.name, marks: members, run: () => true, ties: true});
+  // A group ties its members together, and to itself: each of them belongs where the group
+  // does, and so does what is placed against the group
+  addRelation({name: mark.name, marks: [mark, ...members], run: () => true});
   return mark;
 }
 
@@ -105,14 +142,17 @@ export function group(...marks) {
  * Sizes `outline` (a shape) to the box around `content` (a mark, or a list of them), with
  * `pad` around it (a number, or [across, up and down]), and puts the content in the shape's
  * middle. A shape that has a size of its own keeps it. Returns the shape: placing it places
- * what is in it, so a badge made with around() can be pinned anywhere.
+ * what is in it, so a badge made with around() can be pinned anywhere. The shape is drawn
+ * under what it holds.
  */
 export function around(outline, content, pad = 0) {
   checkMark(outline);
   if (outline.type !== 'shape') throw new Error(`around() puts a shape around marks, and ${outline.name} is a ${outline.type}`);
   let inside = Array.isArray(content) ? group(...content) : checkMark(content);
   let pads = Array.isArray(pad) ? pad : [pad, pad];
-  let relation = {name: `around(${outline.name}, ${inside.name})`, marks: [outline, inside]};
+  if (pads.length !== 2) throw new Error(`around(${outline.name}): pad is a number or [across, up and down]`);
+  pads = pads.map(value => numberOf(value, `around(${outline.name})'s pad`));
+  let relation = {name: `around(${outline.name}, ${inside.name})`, marks: [outline, inside], outline, content: inside};
   let sizes = !outline.size;
   if (sizes) {
     if (outline.sizedBy) throw new Error(`${outline.name}'s size is set by ${outline.sizedBy.name} and by ${relation.name}`);
@@ -136,73 +176,97 @@ export function around(outline, content, pad = 0) {
 }
 
 /**
- * Puts `marks` one after another: `direction` 'down', 'up', 'right' or 'left', `gap` between
- * them. `align` says how they line up across: 'center' (the default), 'start' (left edges, or
- * top edges in a row) or 'end'. The first mark stays where it is; the others follow it.
- * Returns the group of them.
+ * Puts `marks` one after another: `direction` 'down', 'up', 'right' or 'left'. Options: `gap`
+ * between them; `align`, how they line up across: 'center' (the default), 'start' (left edges,
+ * or top edges in a row) or 'end'. The first mark stays where it is; the others follow it.
+ * Returns the group of them (an empty point when the list is empty).
  */
-export function stack(direction, marks, options = {}) {
+export function stack(direction, marks, options) {
+  let given = optionsOf('stack()', options, ['gap', 'align']);
   let main = direction === 'right' || direction === 'left' ? 0 : direction === 'up' || direction === 'down' ? 1 : -1;
   if (main < 0) throw new Error(`A stack goes down, up, right or left, not ${direction}`);
+  if (!Array.isArray(marks)) throw new Error(`stack(${direction}) takes a list of marks`);
   let list = marks.flat();
   list.forEach(checkMark);
   let sign = direction === 'right' || direction === 'up' ? 1 : -1;
-  let gap = options.gap || 0;
-  let align = options.align || 'center';
+  let gap = given.gap === undefined ? 0 : numberOf(given.gap, 'the gap of a stack');
+  let align = given.align || 'center';
   if (['center', 'start', 'end'].indexOf(align) < 0) throw new Error(`A stack aligns its marks at their center, start or end, not ${align}`);
   let cross = 1 - main;
-  let relation = {name: `stack(${direction}: ${list.map(m => m.name).join(', ')})`, marks: list};
-  for (let i = 1; i < list.length; ++i) {
-    own(list[i], 0, relation);
-    own(list[i], 1, relation);
-  }
-  relation.run = () => {
-    let boxes = list.map(mark => [boxOf(mark, 0), boxOf(mark, 1)]);
-    if (boxes.some(box => !box[0] || !box[1])) return false;
+  if (list.length > 1) {
+    let relation = {name: `stack(${direction}: ${list.map(m => m.name).join(', ')})`, marks: list};
     for (let i = 1; i < list.length; ++i) {
-      let before = boxes[i - 1], box = boxes[i];
-      let base = anchorOf(list[i - 1]);
-      let along = sign > 0 ? before[main][1] + gap - box[main][0] : before[main][0] - gap - box[main][1];
-      place(list[i], main, base, along, relation);
-      place(list[i], cross, base, aligned(before[cross], box[cross], align, cross), relation);
+      own(list[i], 0, relation);
+      own(list[i], 1, relation);
     }
-    return true;
-  };
-  addRelation(relation);
-  let made = group(...list);
-  return made;
+    relation.run = () => {
+      let boxes = list.map(mark => [boxOf(mark, 0), boxOf(mark, 1)]);
+      if (boxes.some(box => !box[0] || !box[1])) return false;
+      for (let i = 1; i < list.length; ++i) {
+        let before = boxes[i - 1], box = boxes[i];
+        let base = anchorOf(list[i - 1]);
+        let along = sign > 0 ? before[main][1] + gap - box[main][0] : before[main][0] - gap - box[main][1];
+        place(list[i], main, base, along, relation);
+        place(list[i], cross, base, aligned(before[cross], box[cross], align, cross), relation);
+      }
+      return true;
+    };
+    addRelation(relation);
+  }
+  return group(...list);
 }
 
 /**
- * Puts `mark` at `where` of `target`: 'center'; a side, 'top', 'bottom', 'left' or 'right',
- * outside of the target and `gap` from it, in the middle of that side; a corner, 'top-left',
- * 'top-right', 'bottom-left' or 'bottom-right', with the mark's middle on it (on the outline
- * of a shape: a badge on a disc sits on the disc); or the same names after 'inside-', inside
- * the target and `gap` from its edges. Returns the mark.
+ * Puts `mark` at `where` of `target`:
+ * - 'center';
+ * - a side, 'top', 'bottom', 'left' or 'right': outside of the target, `gap` from it, in the
+ *   middle of that side;
+ * - a corner, 'top-left', 'top-right', 'bottom-left' or 'bottom-right': the mark's middle on it,
+ *   on the outline of a shape (a badge on a disc sits on the disc), `gap` further out on both
+ *   axes;
+ * - the same names after 'inside-': inside the target, `gap` from its edges;
+ * - [x, y]: a point of the target's box, as shares of its width from the left and of its height
+ *   from the bottom ([0, 0] the lower left corner, [1, 1] the upper right; y goes up here).
+ * Options:
+ * - `gap`: as above (0).
+ * - `anchor`: the point of the mark that goes there, by the same names or [x, y] in its own box.
+ *   Without it: the mark's side that faces the target for a side, the same side for one
+ *   inside, the middle otherwise.
+ * - `offset`: [dx, dy] in scene units, y up, added at the end.
+ * - `axis`: 'x' or 'y' to place the mark on that axis only, so that another relation can place
+ *   it on the other (x from one mark, y from another).
+ * Returns the mark.
  */
-export function pin(mark, target, where = 'center', options = {}) {
+export function pin(mark, target, where = 'center', options) {
+  let given = optionsOf('pin()', options, ['gap', 'anchor', 'offset', 'axis']);
   checkMark(mark);
   checkMark(target);
   let spot = parseSpot(where);
-  let gap = options.gap || 0;
-  let relation = {name: `pin(${mark.name}, ${target.name}, ${where})`, marks: [mark, target]};
-  own(mark, 0, relation);
-  own(mark, 1, relation);
+  let anchor = given.anchor === undefined ? null : pointOf(given.anchor, "pin()'s anchor");
+  let offset = [0, 0];
+  if (given.offset !== undefined) {
+    if (!Array.isArray(given.offset) || given.offset.length !== 2) throw new Error(`pin()'s offset is [dx, dy], not ${given.offset}`);
+    offset = given.offset.map(value => numberOf(value, "pin()'s offset", true));
+  }
+  let gap = given.gap === undefined ? 0 : numberOf(given.gap, "pin()'s gap", true);
+  let axes = given.axis === undefined ? [0, 1] : given.axis === 'x' ? [0] : given.axis === 'y' ? [1] : null;
+  if (!axes) throw new Error(`pin() places a mark on both axes, or on the one its axis names: 'x' or 'y', not ${given.axis}`);
+  let mine = anchor || (spot.inside ? spot.side : spot.corner || spot.point ? [0, 0] : [-spot.side[0], -spot.side[1]]);
+  let relation = {name: `pin(${mark.name}, ${target.name}, ${spot.name}${axes.length < 2 ? ', ' + AXES[axes[0]] : ''})`, marks: [mark, target]};
+  axes.forEach(axis => own(mark, axis, relation));
   relation.run = () => {
-    let mine = [boxOf(mark, 0), boxOf(mark, 1)];
+    let boxes = [boxOf(mark, 0), boxOf(mark, 1)];
     let to = [boxOf(target, 0), boxOf(target, 1)];
-    if (!mine[0] || !mine[1] || !to[0] || !to[1]) return false;
+    if (!to[0] || !to[1] || axes.some(axis => !boxes[axis])) return false;
     let base = anchorOf(target);
     let corner = spot.corner && !spot.inside ? cornerOn(target, to, spot) : null;
-    for (let axis = 0; axis < 2; ++axis) {
+    for (let axis of axes) {
+      let [lo, hi] = to[axis], [mlo, mhi] = boxes[axis];
       let side = spot.side[axis];
-      let [lo, hi] = to[axis], [mlo, mhi] = mine[axis];
-      let offset;
-      if (corner) offset = corner[axis] - (mlo + mhi) / 2 + side * gap;
-      else if (side === 0) offset = (lo + hi) / 2 - (mlo + mhi) / 2;
-      else if (spot.inside) offset = side > 0 ? hi - gap - mhi : lo + gap - mlo;
-      else offset = side > 0 ? hi + gap - mlo : lo - gap - mhi;
-      place(mark, axis, base, offset, relation);
+      let at = corner ? corner[axis] : (lo + hi) / 2 + side * (hi - lo) / 2;
+      let push = spot.point ? 0 : (spot.inside ? -side : side) * gap;
+      let from = (mlo + mhi) / 2 + mine[axis] * (mhi - mlo) / 2;
+      place(mark, axis, base, at + push + offset[axis] - from, relation);
     }
     return true;
   };
@@ -212,27 +276,44 @@ export function pin(mark, target, where = 'center', options = {}) {
 
 /**
  * The marks of every node of a graph, from `look(node)`, which makes a node's marks and returns
- * its port. Each node is laid out once (layOut()), when it is first asked for, and kept. The
- * functions it returns go to the layout and to the view, so both see the same node:
+ * its port. Each node is laid out once (layOut()), when it is first asked for, and kept. Give
+ * it to the layout and to the view, so both see the same node:
  *
  *   const marks = nodeMarks(look);
  *   addSizes(layout, {size: marks.size, room: marks.room});            // modules/sizes
- *   const view = createView(scene, {graph, layout, nodeSize: marks.size, nodeShape: marks.shape});
- *   view.use(markNodes, {marks});
+ *   const view = createView(scene, {graph, layout});
+ *   view.use(markNodes, {marks});        // the view draws ports by marks.size, shape, color, corner
+ *
+ * Every mark a look makes has to belong to its node: one that nothing ties to the port, or one
+ * made outside look() (a mark belongs to one node), is an error.
  *
  * Returns {look, of(node) (layOut()'s answer), size(node) ([width, height] of the port),
- * shape(node) (the port's outline), room(node) (the box around all of the node's marks, from
- * its position), refresh(node) (lay the node out again; every node without one)}.
+ * shape(node) (the port's outline), color(node) (the port's color, or undefined: the view's),
+ * corner(node) (the radius of a box port's corners as a share of its shorter side, as the
+ * view's nodeCorner), room(node) (the box around all of the node's marks, from its position),
+ * refresh(node) (lay the node out again; every node without one)}.
  */
 export function nodeMarks(look) {
   if (typeof look !== 'function') throw new Error('nodeMarks() needs a function look(node) that returns the port');
   let made = new Map();
   let of = node => {
     let laid = made.get(node.id);
-    if (!laid) {
-      laid = layOut(look(node));
-      made.set(node.id, laid);
+    if (laid) return laid;
+    let outer = making;
+    let session = making = {marks: []};
+    try {
+      let {result, marks} = lay(look(node));
+      let lost = session.marks.filter(mark => !mark.members && mark.type !== 'space' && !marks.has(mark));
+      if (lost.length) {
+        throw new Error(`${lost.map(mark => mark.name).join(', ')} ${lost.length > 1 ? 'were' : 'was'} made but not tied to the port: place ${lost.length > 1 ? 'them' : 'it'} against a mark of the node (pin, stack, around), or don't make ${lost.length > 1 ? 'them' : 'it'}`);
+      }
+      laid = result;
+    } catch (error) {
+      throw new Error(`Node ${node.id}: ${error.message}`, {cause: error});
+    } finally {
+      making = outer;
     }
+    made.set(node.id, laid);
     return laid;
   };
   return {
@@ -241,6 +322,16 @@ export function nodeMarks(look) {
     size: node => of(node).port.size,
     // A disc that has a width and a height is drawn as a pill: a circle when the two are one
     shape: node => (of(node).port.kind === 'disc' ? 'pill' : of(node).port.kind),
+    // (0 is the view's default color: a port of no color at all stays clear)
+    color: node => {
+      let color = of(node).port.color;
+      return color === null ? undefined : color === 0 ? 0xffffff00 : color;
+    },
+    corner: node => {
+      let port = of(node).port;
+      let least = Math.min(port.size[0], port.size[1]);
+      return port.kind === 'box' && least > 0 ? port.radius / least : CORNER;
+    },
     room: node => of(node).room,
     refresh(node) {
       if (node) made.delete(node.id);
@@ -250,15 +341,22 @@ export function nodeMarks(look) {
 }
 
 /**
- * Lays out the marks of one node from its port: {port, marks, room}. `port` is {kind, size,
- * x, y}; `marks` has every mark but the port, each {type, x, y, width, height, ...} with x and y
- * its middle from the port's middle; `room` is [lowest x, lowest y, highest x, highest y] of the
- * box around all of them, from the port's middle.
+ * Lays out the marks of one node from its port: {port, marks, under, room}. `port` is {kind,
+ * size, color, radius}. `marks` has every mark but the port in the order they are drawn, each
+ * {type, name, x, y, width, height, ...} with x and y its middle from the port's middle (a shape
+ * also has kind, color and radius, the radius of its corners; a text string, em, font, weight,
+ * color and ink; a picture source, color and tint). The first `under` of them are drawn before
+ * the port. `room` is [lowest x, lowest y, highest x, highest y] of the box around all of
+ * them, from the port's middle.
  */
 export function layOut(port) {
+  return lay(port).result;
+}
+
+function lay(port) {
   checkMark(port);
   if (port.type !== 'shape') throw new Error(`A node's port is the shape its links end at, and ${port.name} is a ${port.type}`);
-  let {leaves, relations} = connected(port);
+  let {marks: all, leaves, relations} = connected(port);
   let pending = relations.filter(relation => !relation.done);
   while (pending.length) {
     let left = pending.filter(relation => !(relation.done = relation.run()));
@@ -272,28 +370,69 @@ export function layOut(port) {
   let origin = [coordinate(port, 0), coordinate(port, 1)];
   let room = [Infinity, Infinity, -Infinity, -Infinity];
   let marks = [];
-  for (let mark of leaves) {
+  let under = 0;
+  for (let mark of drawOrder(leaves, relations)) {
     let x = coordinate(mark, 0) - origin[0], y = coordinate(mark, 1) - origin[1];
     let [width, height] = mark.size;
     room[0] = Math.min(room[0], x - width / 2);
     room[1] = Math.min(room[1], y - height / 2);
     room[2] = Math.max(room[2], x + width / 2);
     room[3] = Math.max(room[3], y + height / 2);
-    if (mark === port) continue;
+    if (mark === port) {
+      under = marks.length;
+      continue;
+    }
     let out = {type: mark.type, name: mark.name, x, y, width, height};
-    if (mark.type === 'shape') Object.assign(out, {kind: mark.kind, color: mark.color});
-    else if (mark.type === 'text') Object.assign(out, {string: mark.string, em: mark.em, font: mark.font, weight: mark.weight, ink: mark.ink});
-    else Object.assign(out, {source: mark.source, tint: mark.tint});
+    if (mark.type === 'shape') Object.assign(out, {kind: mark.kind, color: mark.color, radius: radiusOf(mark)});
+    else if (mark.type === 'text') Object.assign(out, {string: mark.string, em: mark.em, font: mark.font, weight: mark.weight, color: mark.color, ink: mark.ink});
+    else Object.assign(out, {source: mark.source, color: mark.color, tint: mark.tint});
     marks.push(out);
   }
-  return {port: {kind: port.kind, size: port.size.slice(), color: port.color}, marks, room};
+  return {
+    result: {port: {kind: port.kind, size: port.size.slice(), color: port.color, radius: radiusOf(port)}, marks, under, room},
+    marks: all
+  };
+}
+
+// The leaves in the order they are drawn: the order they were made in, but a shape that
+// around() puts around marks goes under them
+function drawOrder(leaves, relations) {
+  let order = leaves.filter(mark => mark.type !== 'space').sort((a, b) => a.order - b.order);
+  let arounds = relations.filter(relation => relation.outline);
+  for (let round = 0; round <= order.length; ++round) {
+    let moved = false;
+    for (let relation of arounds) {
+      let at = order.indexOf(relation.outline);
+      let first = Math.min(...leavesOf(relation.content).map(mark => order.indexOf(mark)).filter(i => i >= 0));
+      if (at > first) {
+        order.splice(at, 1);
+        order.splice(first, 0, relation.outline);
+        moved = true;
+      }
+    }
+    if (!moved) break;
+  }
+  return order;
+}
+
+function leavesOf(mark) {
+  return mark.members ? mark.members.flatMap(leavesOf) : [mark];
+}
+
+// The radius of a shape's corners in scene units, once its size is known
+function radiusOf(mark) {
+  let least = Math.min(mark.size[0], mark.size[1]);
+  if (mark.kind === 'disc' || mark.kind === 'pill') return least / 2;
+  if (mark.kind !== 'box') return 0;
+  return Math.min(mark.corner === null ? CORNER * least : mark.corner, least / 2);
 }
 
 // The marks, every one of them -------------------------------------------------------------
 
 function createMark(type, name) {
-  return {
+  let mark = {
     type, name,
+    order: numbered++,
     // [width, height], or null until a relation sizes it
     size: null,
     sizedBy: null,
@@ -301,15 +440,85 @@ function createMark(type, name) {
     // offset from, and the offset once the relation ran
     at: [{by: null, base: null, offset: undefined}, {by: null, base: null, offset: undefined}],
     relations: [],
-    members: null
+    members: null,
+    look: making
   };
+  if (making) making.marks.push(mark);
+  return mark;
 }
 
 function checkMark(mark) {
   if (!mark || typeof mark !== 'object' || !mark.at || !mark.relations) {
     throw new Error('Expected a mark: what shape(), text(), picture(), group() or stack() make');
   }
+  if (making && mark.look !== making) {
+    throw new Error(`${mark.name} was made outside this node's look(), and a mark belongs to one node: make every mark inside look()`);
+  }
   return mark;
+}
+
+// The options of `what`, checked against the names it takes
+function optionsOf(what, options, names) {
+  if (options === undefined || options === null) return {};
+  if (typeof options !== 'object' || Array.isArray(options)) throw new Error(`${what} takes its options as an object, not ${options}`);
+  for (let key of Object.keys(options)) {
+    if (names.indexOf(key) < 0) throw new Error(`${what} has no option ${key}. Its options: ${names.join(', ')}`);
+  }
+  return options;
+}
+
+// A text's color or ink, a picture's color or tint: one or the other
+function paintOf(given, other, mark) {
+  if (given[other] !== undefined && given[other] !== null && INKS.indexOf(given[other]) < 0) {
+    throw new Error(`${mark.name}: ${other} is ${INKS.join(', ')}${other === 'tint' ? ' or null' : ''}, not ${given[other]}. For a color of your own, give color`);
+  }
+  if (given.color === undefined) return null;
+  if (given[other] !== undefined) throw new Error(`${mark.name}: give a color or ${other === 'ink' ? 'an ink' : 'a tint'}, not both`);
+  return readColor(given.color, mark.name);
+}
+
+function numberOf(value, what, signed) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || (!signed && value < 0)) {
+    throw new Error(`${what} is a finite number${signed ? '' : ' not below 0'}, not ${value}`);
+  }
+  return value;
+}
+
+/**
+ * 0xRRGGBBAA from a number of that form or a CSS color: '#rgb', '#rgba', '#rrggbb',
+ * '#rrggbbaa', 'rgb(r, g, b)', 'rgba(r, g, b, a)', or (in a browser) any other color CSS knows
+ */
+export function readColor(value, what = 'color') {
+  if (typeof value === 'number') {
+    if (Number.isInteger(value) && value >= 0 && value <= 0xffffffff) return value >>> 0;
+  } else if (typeof value === 'string') {
+    let color = value.trim();
+    let hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(color);
+    if (hex) {
+      let digits = hex[1].length <= 4 ? hex[1].split('').map(c => c + c).join('') : hex[1];
+      return parseInt(digits.length === 6 ? digits + 'ff' : digits, 16) >>> 0;
+    }
+    let rgb = /^rgba?\(\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*[,\s]\s*([\d.]+)\s*(?:[,/]\s*([\d.]+)(%?)\s*)?\)$/i.exec(color);
+    if (rgb) {
+      let alpha = rgb[4] === undefined ? 1 : Number(rgb[4]) / (rgb[5] ? 100 : 1);
+      let bytes = [rgb[1], rgb[2], rgb[3]].map(Number).concat(alpha * 255).map(v => Math.round(Math.min(Math.max(v, 0), 255)));
+      return ((bytes[0] << 24) | (bytes[1] << 16) | (bytes[2] << 8) | bytes[3]) >>> 0;
+    }
+    let parsed = cssColor(color);
+    if (parsed !== null) return readColor(parsed, what);
+  }
+  throw new Error(`${what}: ${value} is not a color. Give 0xRRGGBBAA or a CSS color, such as '#e42313'`);
+}
+
+// What a canvas makes of a CSS color ('#rrggbb' or 'rgba(...)'), or null
+let canvas = null;
+function cssColor(value) {
+  if (typeof document === 'undefined') return null;
+  if (!canvas) canvas = document.createElement('canvas').getContext('2d');
+  canvas.fillStyle = '#000001';
+  canvas.fillStyle = value;
+  let parsed = canvas.fillStyle;
+  return parsed === '#000001' ? null : parsed;
 }
 
 function setSize(mark, size) {
@@ -416,14 +625,28 @@ const SIDES = {
   'top-left': [-1, 1], 'top-right': [1, 1], 'bottom-left': [-1, -1], 'bottom-right': [1, -1]
 };
 
+// A point of a box: [x, y] from its middle, -1 to 1 (a name of SIDES, or shares of the box)
+function pointOf(where, what) {
+  if (Array.isArray(where)) {
+    if (where.length !== 2 || !where.every(Number.isFinite)) throw new Error(`${what}: a point of a box is [x, y], shares of its width and height`);
+    return [2 * where[0] - 1, 2 * where[1] - 1];
+  }
+  let side = SIDES[where];
+  if (!side) throw new Error(`${what} is center, a side (top, bottom, left, right), a corner (top-left...) or [x, y], not ${where}`);
+  return side;
+}
+
 function parseSpot(where) {
+  if (Array.isArray(where)) {
+    return {side: pointOf(where, 'pin()'), inside: false, corner: false, point: true, name: `[${where.join(', ')}]`};
+  }
   let inside = typeof where === 'string' && where.indexOf('inside-') === 0;
   let name = inside ? where.slice(7) : where;
   let side = SIDES[name];
   if (!side || (inside && name === 'center')) {
-    throw new Error(`pin() puts a mark at the center, a side (top, bottom, left, right) or a corner (top-left...), or inside- one of them, not ${where}`);
+    throw new Error(`pin() puts a mark at the center, a side (top, bottom, left, right), a corner (top-left...), inside- one of them, or [x, y], not ${where}`);
   }
-  return {side, inside, corner: side[0] !== 0 && side[1] !== 0};
+  return {side, inside, corner: side[0] !== 0 && side[1] !== 0, point: false, name: where};
 }
 
 // A corner of `target`, from its anchor's middle: on the outline of a shape (a disc's corner is
@@ -434,13 +657,10 @@ function cornerOn(target, boxes, spot) {
   let [sx, sy] = spot.side;
   if (target.type !== 'shape') return [mx + sx * hx, my + sy * hy];
   let kind = kindOf(target.kind === 'disc' ? 'pill' : target.kind, true);
-  let reach = borderAlong(kind, sx * hx, sy * hy, hx, hy, cornerRadius(kind, hx, hy, CORNER));
+  let reach = borderAlong(kind, sx * hx, sy * hy, hx, hy, radiusOf(target));
   let length = Math.hypot(hx, hy);
   return [mx + sx * hx * reach / length, my + sy * hy * reach / length];
 }
-
-// The view's nodeCorner by default (a box's corners are this share of its shorter side)
-const CORNER = 0.25;
 
 // Every mark and relation tied to `start`, and the leaves among the marks (no groups)
 function connected(start) {
@@ -449,10 +669,9 @@ function connected(start) {
   let queue = [start];
   while (queue.length) {
     let mark = queue.pop();
-    let related = mark.relations.slice();
-    // A group belongs with its members, and its members with it
+    // A group belongs with its members
     if (mark.members) mark.members.forEach(member => { if (!marks.has(member)) { marks.add(member); queue.push(member); } });
-    for (let relation of related) {
+    for (let relation of mark.relations) {
       relations.add(relation);
       for (let other of relation.marks) {
         if (marks.has(other)) continue;
@@ -462,5 +681,5 @@ function connected(start) {
     }
   }
   let leaves = Array.from(marks).filter(mark => !mark.members);
-  return {leaves, relations: Array.from(relations)};
+  return {marks, leaves, relations: Array.from(relations)};
 }

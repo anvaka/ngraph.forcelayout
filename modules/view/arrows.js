@@ -125,7 +125,7 @@ export const LINK_ENDS = `
     vec4 outline = texture2D(outlines, vec2((x + 0.5) / positionsSize.x, (y + 0.5) / positionsSize.y));
     vec4 center = modelViewProjection * vec4(position.xyz, 1.0);
     vec2 sides = sidesOf(outline.xy, position.w, outline.w, pixelsPerUnit(center.w));
-    return borderAlong(outline.z, vec2(toward.x, toward.y * upright), vec3(0.5 * sides, cornerOf(outline.z, sides)));
+    return borderAlong(kindOf(outline.z), vec2(toward.x, toward.y * upright), vec3(0.5 * sides, cornerOf(outline.z, sides)));
   }
   bool linkEnds(vec4 from, vec4 to, out vec4 clip0, out vec4 clip1, out vec2 screen0, out vec2 screen1, out vec2 heads) {
     vec3 start = from.xyz, end = to.xyz;

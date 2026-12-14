@@ -19,7 +19,7 @@ import {Element} from 'w-gl';
 import {getCapabilities, setBufferData, createFloatTexture} from './gl.js';
 import {createNodeProgram, createEdgeProgram, createArrowProgram} from './programs.js';
 import {TEXTURE_WIDTH, textureRows, packPositions, collectNodes, collectEdges} from './positions.js';
-import {shapeName} from './shapes.js';
+import {shapeName, KINDS} from './shapes.js';
 import {arrowOf, headSize} from './arrows.js';
 import {createProjector, ORIGIN, Z_NORMAL} from './math.js';
 import {pickNode, nodesInRect, projectAll, depthNear, shownMiddle} from './pick.js';
@@ -120,7 +120,7 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  * - `nodeShape`: the outline drawn in that room, a name or `node => name`: 'disc', 'pill', 'box',
  *   'rect', 'ellipse', 'diamond', 'hexagon' or 'triangle' (shapes.js). Without one a number is
  *   a disc and a pair is a box with round corners (`nodeCorner`: their radius as a share of the
- *   shorter side, 0.25).
+ *   shorter side, 0.25, or `node => share`).
  * - `linkWidth`: width of links in pixels.
  * - `linkArrow`: which end of a link has an arrow head: true or 'to' (where the link points, its
  *   `toId`), 'from', 'both', or nothing; or `link => one of those`. A link with a head is drawn
@@ -195,8 +195,8 @@ export default function createView(scene, options = {}) {
     edges: {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: gl.createBuffer(), width: settings.linkWidth, heads: 0, head: 0}
   };
   // What the last build read: the node of each row, sizes, shapes and colors (see collectNodes)
-  let nodeData = {nodes: [], sizes: new Float32Array(0), shapes: new Float32Array(0), kinds: new Float32Array(0), colors: new Uint32Array(0),
-    maxSize: 0, smallest: 0, boxed: 0, cornered: 0, extent: {x: 0, y: 0}};
+  let nodeData = {nodes: [], sizes: new Float32Array(0), shapes: new Float32Array(0), kinds: new Float32Array(0), corners: new Float32Array(0),
+    outlines: new Float32Array(0), colors: new Uint32Array(0), maxSize: 0, smallest: 0, boxed: 0, cornered: 0, extent: {x: 0, y: 0}};
   // Counts the builds of the nodes, for modules that draw something per node (names)
   let nodesBuilt = 0;
 
@@ -259,6 +259,8 @@ export default function createView(scene, options = {}) {
   let api = {
     setLayout,
     setNodeColor,
+    /** The node color as the page gave it (a color, a function, or undefined: the theme's) */
+    getNodeColor: () => settings.nodeColor,
     setLinkColor,
     setNodeMinSize,
     setDrawing,
@@ -345,7 +347,7 @@ export default function createView(scene, options = {}) {
     ['nodeSize', 'nodeShape', 'nodeCorner', 'linkWidth', 'linkArrow', 'linkArrowSize', 'nodeRoom', 'fog', 'blend'].forEach(name => {
       if (drawing[name] !== undefined) settings[name] = drawing[name];
     });
-    if (drawing.nodeSize !== undefined || drawing.nodeShape !== undefined) nodesDirty = true;
+    if (drawing.nodeSize !== undefined || drawing.nodeShape !== undefined || drawing.nodeCorner !== undefined) nodesDirty = true;
     if (drawing.linkWidth !== undefined || drawing.linkArrow !== undefined || drawing.linkArrowSize !== undefined) edgesDirty = true;
     rooms.stale = true;
     outlines.stale = true;
@@ -571,7 +573,9 @@ export default function createView(scene, options = {}) {
        * instancing, positions (the texture, see positions.js), nodes (the view's buffers with a
        * row, a shape and a room per node, and their count), mvp, drawContext, style and time.
        * A layer with `top: true` is drawn after the highlighted nodes, which are drawn over the
-       * other layers. `layer.dispose()` runs when the module goes.
+       * other layers. One with `under: true` is drawn before the nodes instead, over the links
+       * (with `top: true` too: before the highlighted nodes). `layer.dispose()` runs when the
+       * module goes.
        */
       addLayer(layer) {
         if (layer.order === undefined) layer.order = 0;
@@ -673,7 +677,7 @@ export default function createView(scene, options = {}) {
       pos: store.pos, D: store.D, count: Math.min(store.n, nodes.count),
       sizes: nodeData.sizes, maxSize: nodeData.maxSize, projector,
       shapes: nodeData.boxed ? nodeData.shapes : null,
-      kinds: nodeData.kinds, corner: settings.nodeCorner,
+      kinds: nodeData.kinds, corners: nodeData.corners,
       // Discs as drawn: at least nodeMinSize pixels wide, at most their room (see pick.js)
       minPixels: settings.nodeMinSize || 0, baseSize: nodeData.minSize || 1,
       rooms: settings.nodeRoom > 0 && nodes.rooms ? rooms.data : null
@@ -886,6 +890,10 @@ export default function createView(scene, options = {}) {
     oldLayout.simulator.off('topology', onTopology);
   }
 
+  function drawLayers(frame, under, onTop) {
+    layers.forEach(layer => { if (!layer.under === !under && !layer.top === !onTop) layer.draw(frame); });
+  }
+
   function draw(_gl, drawContext) {
     prepare();
     updateStyle(drawContext);
@@ -903,14 +911,16 @@ export default function createView(scene, options = {}) {
     // The links of highlighted nodes go over the other nodes, so a dot on their way doesn't cut
     // them. Boxes are read, not passed over: with boxes they stay under every node
     if (nodeData.boxed) drawEdges(top.edges, 1, mvp, drawContext);
+    let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, time: performance.now()} : null;
+    drawLayers(frame, true, false);
     nodeProgram.draw(nodes, positions, mvp, drawContext, style, 0);
     if (!nodeData.boxed) drawEdges(top.edges, 1, mvp, drawContext);
-    let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, time: performance.now()} : null;
-    layers.forEach(layer => { if (!layer.top) layer.draw(frame); });
+    drawLayers(frame, false, false);
     // Highlighted nodes last, over the labels too: a found or selected node is never under a label
+    drawLayers(frame, true, true);
     nodeProgram.draw(top.nodes, positions, mvp, drawContext, style, 1);
     // ...and what belongs on them (a name in a highlighted box)
-    layers.forEach(layer => { if (layer.top) layer.draw(frame); });
+    drawLayers(frame, false, true);
     // A frame hook (or an app listener it called) changed something after it was read, or a
     // layer animates: the scene ignores renderFrame() inside a frame, so ask again once it's over
     if (structureDirty || nodesDirty || edgesDirty || positionsDirty || flagsDirty || cameraMoved || animating) {
@@ -972,7 +982,7 @@ export default function createView(scene, options = {}) {
     for (let i = 0; i < count; ++i) {
       data[4 * i] = nodeData.shapes[2 * i];
       data[4 * i + 1] = nodeData.shapes[2 * i + 1];
-      data[4 * i + 2] = nodeData.kinds[i];
+      data[4 * i + 2] = nodeData.outlines[i];
       data[4 * i + 3] = room ? room[i] : 0;
     }
     let used = textureRows(count);
@@ -1004,8 +1014,12 @@ export default function createView(scene, options = {}) {
     let defaultColor = colorOf ? theme.nodeColor : color;
     let shape = settings.nodeShape;
     let shapeOf = typeof shape === 'function' ? shape : shape ? () => shape : null;
-    let built = collectNodes(graph, layout, colorOf, sizeOf, defaultColor, shapeOf);
+    let built = collectNodes(graph, layout, colorOf, sizeOf, defaultColor, shapeOf, settings.nodeCorner);
     let count = built.sizes.length;
+    // What the shaders know a node's outline by: its kind, and for a box the share of its shorter
+    // side that its corners take (0 to 0.5) after the point
+    built.outlines = new Float32Array(count);
+    for (let i = 0; i < count; ++i) built.outlines[i] = built.kinds[i] + (built.kinds[i] === KINDS.box ? built.corners[i] : 0);
 
     if (count > nodes.rowCount) {
       // Row numbers 0..n-1: node i of the drawing is body i of the layout
@@ -1015,7 +1029,7 @@ export default function createView(scene, options = {}) {
       nodes.rowCount = count;
     }
     setBufferData(gl, nodes.shapes, built.shapes);
-    setBufferData(gl, nodes.kinds, built.kinds);
+    setBufferData(gl, nodes.kinds, built.outlines);
     setBufferData(gl, nodes.colors, built.colors);
     nodes.count = count;
     nodesBuilt += 1;
@@ -1200,7 +1214,7 @@ export default function createView(scene, options = {}) {
     let kinds = new Float32Array(topRows.length);
     for (let i = 0; i < topRows.length; ++i) {
       rows[i] = topRows[i];
-      kinds[i] = nodeData.kinds[topRows[i]];
+      kinds[i] = nodeData.outlines[topRows[i]];
       shapes[2 * i] = nodeData.shapes[2 * topRows[i]];
       shapes[2 * i + 1] = nodeData.shapes[2 * topRows[i] + 1];
       colors[i] = nodeData.colors[topRows[i]];
@@ -1253,7 +1267,6 @@ export default function createView(scene, options = {}) {
     style.selectedSize[1] = styles.selectedMinSize * ratio;
     style.minSize = (settings.nodeMinSize || 0) * ratio;
     style.baseSize = nodeData.minSize || 1;
-    style.corner = settings.nodeCorner;
     style.litAlpha = styles.litLinkAlpha;
     toRGBA(styles.litLinkColor || 0, style.litColor);
     toRGBA(styles.pointedRing || 0, style.pointedRing);

@@ -159,3 +159,155 @@ test('marks: nodeMarks() lays out each node once, and gives the layout and the v
     t.end();
   });
 });
+
+function names(laid) {
+  return laid.marks.map(function (mark) { return mark.name; });
+}
+
+test('marks: a mark pinned to a group or a stack that holds the port belongs to the node', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('diamond', {size: [25, 15]});
+    m.pin(m.shape('disc', {size: 3, name: 'dot'}), m.group(port), 'top-left');
+    t.same(names(m.layOut(port)), ['dot'], 'pinned to a group of the port');
+
+    var body = m.shape('rect', {size: [10, 4]});
+    var column = m.stack('down', [body, m.text('first', {name: 'first'})]);
+    m.pin(m.text('note', {name: 'note'}), column, 'right', {gap: 1});
+    t.same(names(m.layOut(body)), ['first', 'note'], 'pinned to a stack that nothing places');
+    t.end();
+  });
+});
+
+test('marks: marks are drawn in the order they were made, a shape under what it is around', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('rect');
+    m.pin(m.shape('disc', {size: 2, name: 'badge'}), port, 'top-right');
+    m.around(port, m.shape('rect', {size: [10, 4], name: 'fill'}), 1);
+    t.same(names(m.layOut(port)), ['badge', 'fill'], 'the badge was made first: under the fill, whatever order the relations ran in');
+
+    var card = m.shape('box', {size: [10, 6]});
+    var a = m.shape('rect', {size: 2, name: 'a'});
+    m.pin(a, card, 'top-left');
+    m.pin(m.shape('rect', {size: 1, name: 'b'}), a, 'top');
+    m.pin(m.shape('rect', {size: 1, name: 'c'}), card, 'bottom');
+    t.same(names(m.layOut(card)), ['a', 'b', 'c'], 'one order for marks of any kind');
+
+    var icon = m.picture('x', {size: 4, name: 'icon'});
+    var ring = m.around(m.shape('disc'), icon, 1);
+    var glow = m.shape('disc', {size: 2, name: 'glow'});
+    m.pin(glow, ring, 'center');
+    var laid = m.layOut(ring);
+    t.same(names(laid), ['icon', 'glow'], 'the ring is made after the icon it holds, and drawn under it');
+    t.equal(laid.under, 0, 'so nothing is under the port');
+
+    var halo = m.shape('disc', {size: 14, name: 'halo'});
+    var dot = m.shape('disc', {size: 10});
+    m.pin(halo, dot);
+    m.pin(m.text('x', {name: 'x'}), dot, 'bottom');
+    var under = m.layOut(dot);
+    t.same(names(under), ['halo', 'x']);
+    t.equal(under.under, 1, 'a mark made before the port is drawn under it');
+    t.end();
+  });
+});
+
+test('marks: an empty stack or group is an empty point, so lists of data may be empty', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('box', {size: [10, 4]});
+    var rows = m.stack('down', []);
+    m.pin(rows, port, 'bottom', {gap: 1});
+    m.pin(m.text('after', {name: 'after'}), rows, 'bottom');
+    var laid = m.layOut(port);
+    t.same(names(laid), ['after'], 'nothing is drawn for it');
+    near(t, markOf(laid, 'after').y + markOf(laid, 'after').height / 2, -2 - 1, 'and what follows it starts where it is');
+    var empty = m.around(m.shape('pill', {name: 'chip'}), [], 1);
+    t.same(m.layOut(empty).port.size, [2, 2], 'a shape around nothing is its pad');
+    t.end();
+  });
+});
+
+test('marks: colors are numbers or CSS, a text takes a color instead of an ink, wrong options are errors', function (t) {
+  return compose.then(function (m) {
+    t.equal(m.shape('disc', {color: '#ff0000'}).color, 0xff0000ff, '#rrggbb is opaque');
+    t.equal(m.shape('disc', {color: '#f008'}).color, 0xff000088, '#rgba');
+    t.equal(m.shape('disc', {color: 'rgba(0, 128, 255, 0.5)'}).color, 0x0080ff80, 'rgba()');
+    t.equal(m.shape('disc', {color: 0x11223344}).color, 0x11223344, 'a number as it is');
+    t.throws(function () { m.shape('disc', {color: 'not a color'}); }, /not a color/);
+    var label = m.text('hi', {color: '#336699'});
+    t.equal(label.color, 0x336699ff, 'a text in a color of its own');
+    t.throws(function () { m.text('hi', {color: '#000', ink: 'dark'}); }, /a color or an ink, not both/);
+    t.throws(function () { m.text('hi', {colour: '#000'}); }, /text\(\) has no option colour. Its options: size, font, weight, color, ink, name/);
+    t.throws(function () { m.pin(m.text('a'), m.shape('disc', {size: 1}), 'top', {offest: [1, 0]}); }, /pin\(\) has no option offest/);
+    t.throws(function () { m.picture('x', {tint: 'red'}); }, /For a color of your own, give color/);
+    t.equal(m.picture('x', {color: '#fff'}).color, 0xffffffff, 'a picture in one color');
+    t.end();
+  });
+});
+
+test('marks: pin() takes the point of the mark that goes on the spot, an offset, a point of the box, one axis', function (t) {
+  return compose.then(function (m) {
+    var card = m.shape('rect', {size: [20, 10]});
+    m.pin(m.shape('rect', {size: [4, 2], name: 'tab'}), card, 'top-left', {anchor: 'bottom-left', offset: [1, 0]});
+    m.pin(m.shape('rect', {size: 2, name: 'mark'}), card, [0.75, 0]);
+    var label = m.shape('rect', {size: [6, 1], name: 'label'});
+    var icon = m.shape('rect', {size: 3, name: 'icon'});
+    m.pin(icon, card, 'inside-left', {gap: 1});
+    m.pin(label, icon, 'right', {axis: 'y'});
+    m.pin(label, card, 'inside-right', {axis: 'x'});
+    var laid = m.layOut(card);
+    var tab = markOf(laid, 'tab');
+    // (borderAlong() finds the corner by halving the way to it)
+    near(t, tab.x - 2, -10 + 1, 'its lower left corner on the card\'s upper left one, moved right by the offset', 1e-4);
+    near(t, tab.y - 1, 5, 'standing on the card', 1e-4);
+    near(t, markOf(laid, 'mark').x, 5, 'three quarters of the way across');
+    near(t, markOf(laid, 'mark').y, -5, 'on the bottom edge');
+    near(t, markOf(laid, 'label').y, markOf(laid, 'icon').y, 'y from the icon');
+    near(t, markOf(laid, 'label').x + 3, 10, 'x from the card');
+    t.throws(function () { m.pin(m.text('a'), card, 'top', {axis: 'z'}); }, /'x' or 'y', not z/);
+    t.end();
+  });
+});
+
+test('marks: a box has a corner of its own, which pins and the view use', function (t) {
+  return compose.then(function (m) {
+    var card = m.shape('box', {size: [20, 10], corner: 2});
+    m.pin(m.shape('disc', {size: 1, name: 'dot'}), card, 'top-right');
+    m.pin(m.shape('box', {size: [4, 2], name: 'plain'}), card, 'bottom');
+    var laid = m.layOut(card);
+    t.equal(laid.port.radius, 2, 'the port keeps its radius');
+    var dot = markOf(laid, 'dot');
+    var gap = Math.hypot(dot.x - 8, dot.y - 3);
+    near(t, gap, 2, 'a corner pin sits on the rounded corner', 1e-3);
+    t.equal(markOf(laid, 'plain').radius, 0.5, 'a box without one: a quarter of its shorter side');
+    t.equal(m.shape('rect', {corner: 1}).kind, 'box', 'a rect with a corner is a box');
+    t.throws(function () { m.shape('disc', {corner: 1}); }, /only a box/);
+
+    var marks = m.nodeMarks(function () { return m.shape('box', {size: [20, 10], corner: 2, color: '#123456'}); });
+    near(t, marks.corner({id: 1}), 0.2, 'the view takes it as a share of the shorter side');
+    t.equal(marks.color({id: 1}), 0x123456ff, 'and the port\'s color');
+    var clear = m.nodeMarks(function () { return m.shape('box', {size: 1, color: 0}); });
+    t.equal(clear.color({id: 1}) & 255, 0, 'a clear port stays clear (0 would be the view\'s color)');
+    t.equal(m.nodeMarks(function () { return m.shape('disc', {size: 1}); }).color({id: 1}), undefined, 'no color: the view\'s');
+    t.end();
+  });
+});
+
+test('marks: nodeMarks() names a mark that does not reach the port, or that belongs to another node', function (t) {
+  return compose.then(function (m) {
+    var lost = m.nodeMarks(function () {
+      m.text('stray', {name: 'stray'});
+      return m.shape('disc', {size: 1});
+    });
+    t.throws(function () { lost.of({id: 'n1'}); }, /Node n1: stray was made but not tied to the port/);
+
+    var shared = m.text('shared', {name: 'shared'});
+    var reused = m.nodeMarks(function () {
+      var port = m.shape('disc', {size: 1});
+      m.pin(shared, port, 'bottom');
+      return port;
+    });
+    t.throws(function () { reused.of({id: 'n2'}); }, /shared was made outside this node's look\(\)/);
+    t.throws(function () { m.nodeMarks(function () { throw new Error('boom'); }).of({id: 'n3'}); }, /Node n3: boom/);
+    t.end();
+  });
+});

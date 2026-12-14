@@ -9,8 +9,27 @@ import {POSITION_OF, NODE_PLANE, uprightOf} from '../programs.js';
 
 // Floats per glyph: row, x and y of the quad's lower left corner from the node's middle, the
 // height of the name's letters; the quad's width and height; the image in the atlas (left, top,
-// right, bottom); and the ink, a TONE
-export const STRIDE = 11;
+// right, bottom); the ink, a TONE; and a color of its own instead of the ink, or 0 0 for none
+// (paintOf())
+export const STRIDE = 13;
+
+/**
+ * A color as the glyphs and pictures take it, two floats that hold it exactly: red × 256 +
+ * green + 1, and blue × 256 + alpha
+ */
+export function paintOf(color, out, at) {
+  let c = color >>> 0;
+  out[at] = (c >>> 24) * 256 + ((c >>> 16) & 255) + 1;
+  out[at + 1] = ((c >>> 8) & 255) * 256 + (c & 255);
+}
+
+// GLSL: the color of paintOf()'s two floats, 0 to 1
+export const PAINT = `
+  vec4 paintColor(vec2 paint) {
+    float rg = paint.x - 1.0;
+    return vec4(floor(rg / 256.0), mod(rg, 256.0), floor(paint.y / 256.0), mod(paint.y, 256.0)) / 255.0;
+  }
+`;
 
 /**
  * The inks of a glyph. DARK and LIGHT read on the node's color, and follow it when the node is
@@ -20,7 +39,9 @@ export const STRIDE = 11;
  */
 export const TONE = {DARK: 0, LIGHT: 1, FIXED_DARK: 2, FIXED_LIGHT: 3, OVER: 4};
 
-const VERTEX = `
+// (The shaders are made when a program is: text at the top of a module would stay in every
+// bundle that imports the view, used or not)
+const vertexShader = () => `
   precision highp float;
   uniform mat4 modelViewProjection;
   uniform vec2 resolution;
@@ -40,11 +61,13 @@ const VERTEX = `
   uniform vec4 overHalo;
   ${POSITION_OF}
   ${NODE_PLANE}
+  ${PAINT}
   attribute vec2 corner; // per vertex, 0..1
   attribute vec4 place;  // row, x, y, height of the letters (scene units)
   attribute vec2 size;   // of the glyph's quad, scene units
   attribute vec4 uv;
   attribute float tone;
+  attribute vec2 paint;
 
   varying vec2 vUv;
   varying vec4 vInk;
@@ -77,7 +100,7 @@ const VERTEX = `
     // Ink on the node's fill follows the fill of a highlighted node
     if (tone < 1.5 && selected > 0.5 && selectedColor.a > 0.0) light = lightOn(selectedColor.rgb);
     if (tone < 1.5 && pointed > 0.5 && pointedColor.a > 0.0) light = lightOn(pointedColor.rgb);
-    vec4 ink = tone > 3.5 ? overInk : mix(darkInk, lightInk, light);
+    vec4 ink = paint.x > 0.5 ? paintColor(paint) : tone > 3.5 ? overInk : mix(darkInk, lightInk, light);
     float alpha = clamp((letters - least.x) / max(least.y - least.x, 1e-3), 0.0, 1.0);
     // While something is selected the rest fades, as the nodes do
     if (pointed + selected + hasFlag(flags, 16.0) < 0.5) alpha *= dimAlpha;
@@ -85,7 +108,7 @@ const VERTEX = `
     vHalo = tone > 3.5 ? vec4(overHalo.rgb, overHalo.a * alpha) : vec4(0.0);
   }`;
 
-const FRAGMENT = `
+const fragmentShader = () => `
   #extension GL_OES_standard_derivatives : enable
   precision highp float;
   uniform sampler2D atlas;
@@ -115,7 +138,7 @@ const QUAD = new Float32Array([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0]);
 const NO_HALO = new Float32Array(4);
 
 export function createNameProgram(gl, instancing) {
-  let info = createProgram(gl, VERTEX, FRAGMENT, ['corner', 'place', 'size', 'uv', 'tone'], [
+  let info = createProgram(gl, vertexShader(), fragmentShader(), ['corner', 'place', 'size', 'uv', 'tone', 'paint'], [
     'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'least', 'upright', 'facing', 'dimAlpha',
     'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'overInk', 'overHalo', 'atlas'
   ]);
@@ -133,10 +156,10 @@ export function createNameProgram(gl, instancing) {
      * `frame`: what the view passes to layers. `look`: {count, atlas (a texture), least ([from,
      * full] CSS pixels), darkInk, lightInk, and for TONE.OVER overInk and overHalo (vec4s)}.
      * `pass` 0 draws the names of the nodes that are not drawn on top, 1 those of the nodes that
-     * are.
+     * are. `first` and `count`: which glyphs (all of them without).
      */
-    draw(frame, look, pass) {
-      if (!look.count) return;
+    draw(frame, look, pass, first = 0, count = look.count - first) {
+      if (!(count > 0)) return;
       let {positions, mvp, drawContext, style} = frame;
       let ratio = drawContext.pixelRatio || 1;
       gl.useProgram(info.program);
@@ -167,14 +190,15 @@ export function createNameProgram(gl, instancing) {
       gl.vertexAttribPointer(a.corner, 2, gl.FLOAT, false, 0, 0);
       instancing.vertexAttribDivisorANGLE(a.corner, 0);
       gl.bindBuffer(gl.ARRAY_BUFFER, instances);
-      let stride = STRIDE * 4;
-      perInstance(a.place, 4, stride, 0);
-      perInstance(a.size, 2, stride, 4 * 4);
-      perInstance(a.uv, 4, stride, 6 * 4);
-      perInstance(a.tone, 1, stride, 10 * 4);
+      let stride = STRIDE * 4, start = first * stride;
+      perInstance(a.place, 4, stride, start);
+      perInstance(a.size, 2, stride, start + 4 * 4);
+      perInstance(a.uv, 4, stride, start + 6 * 4);
+      perInstance(a.tone, 1, stride, start + 10 * 4);
+      perInstance(a.paint, 2, stride, start + 11 * 4);
       gl.disable(gl.DEPTH_TEST);
-      instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, look.count);
-      [a.corner, a.place, a.size, a.uv, a.tone].forEach(location => {
+      instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, count);
+      [a.corner, a.place, a.size, a.uv, a.tone, a.paint].forEach(location => {
         instancing.vertexAttribDivisorANGLE(location, 0);
         gl.disableVertexAttribArray(location);
       });

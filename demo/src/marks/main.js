@@ -23,9 +23,9 @@ addSizes(layout, {
   margin: 1.5
 });
 const view = createView(scene, {
-  graph, layout, linkArrow: true,
-  nodeSize: marks.size, nodeShape: marks.shape
+  graph, layout, linkArrow: true
 });
+// (it gives the view the ports' sizes and shapes)
 view.use(markNodes, {marks});`;
 
 if (isWebGLEnabled(document.createElement('canvas'))) {
@@ -76,8 +76,6 @@ function show() {
   let view = createView(scene, {
     graph, layout,
     linkArrow: true,
-    nodeSize: marks.size,
-    nodeShape: marks.shape,
     nodeColor: node => (node.data.kind ? KINDS[node.data.kind] : FAMILIES[node.data.family]).color
   });
   let drawn = view.use(markNodes, {marks});
@@ -108,7 +106,6 @@ function show() {
     if (entry.graph !== graphName) fill(entry.graph);
     marks.refresh();
     sizes.refresh();
-    view.setDrawing({nodeSize: marks.size, nodeShape: marks.shape});
     drawn.refresh();
     for (let other of LOOKS) other.button.setAttribute('aria-pressed', String(other === entry));
     code.textContent = regionOf(entry.region) + (entry.use ? `\n\n// This page uses it as\n${entry.use}` : '');

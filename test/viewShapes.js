@@ -144,6 +144,10 @@ test('collectNodes reads the shape of each node', function (t) {
     t.equal(nodes.boxed, 3, 'three nodes have sides');
     t.equal(nodes.cornered, 1, 'and one dot is not a disc');
     t.equal(plain.cornered, 0);
+    t.equal(plain.corners[row('box')], 0.25, 'boxes have the default corners');
+    var own = m.collectNodes(graph, layout, null, sizeOf, 1, null, function (node) { return node.id === 'box' ? 0.1 : 0.9; });
+    near(t, own.corners[row('box')], 0.1, 'or their own share', 1e-6);
+    t.equal(own.corners[row('egg')], 0.5, 'which is at most a half');
     t.end();
   });
 });
@@ -184,9 +188,9 @@ test('a node with sides is picked by its outline', function (t) {
 
     // A box with round corners, when the view says how round
     var round = one(projector, 40, 20, K.box);
-    round.corner = 0.5;
+    round.corners = [0.5];
     t.equal(pickNode(round, 400 + 59, 300 - 29, 0), null, 'a round corner is not the box');
-    round.corner = 0;
+    round.corners = [0];
     t.ok(pickNode(round, 400 + 59, 300 - 29, 0), 'a square one is');
     t.end();
   });

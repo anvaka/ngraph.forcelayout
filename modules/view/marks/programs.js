@@ -4,18 +4,21 @@
 import {createProgram, createBuffer} from '../gl.js';
 import {POSITION_OF, NODE_PLANE, uprightOf} from '../programs.js';
 import {SHAPE_DISTANCE} from '../shapes.js';
+import {PAINT} from '../names/program.js';
 
 // Floats per picture: row, x and y of its middle from the node's middle, 0; its width and
 // height (with the margin of its cell); its part of the atlas (left, top, right, bottom); its
-// ink: -1 its own colors, else a TONE of names/program.js
-export const PICTURE_STRIDE = 11;
+// ink: -1 its own colors, else a TONE of names/program.js; and a color of its own instead of
+// the ink, or 0 0 for none (paintOf() of names/program.js)
+export const PICTURE_STRIDE = 13;
 // Floats per shape: row, x and y of its middle, its kind (KINDS of shapes.js); its width,
 // height and the radius of its corners; its color, 0 to 1
 export const SHAPE_STRIDE = 11;
 
 // What both vertex shaders start with: where the node is, how many pixels a unit of the scene
-// is there, and whether the mark is drawn in this pass
-const MARK_HEAD = `
+// is there, and whether the mark is drawn in this pass. (The shaders are made when a program
+// is: text at the top of a module would stay in every bundle that imports the view.)
+const markHead = () => `
   precision highp float;
   uniform mat4 modelViewProjection;
   uniform vec2 resolution;
@@ -34,8 +37,9 @@ const MARK_HEAD = `
   }
 `;
 
-const PICTURE_VERTEX = `
-  ${MARK_HEAD}
+const pictureVertex = () => `
+  ${markHead()}
+  ${PAINT}
   // Device pixels: pictures shorter than x are not drawn, and they are at full strength from y
   uniform vec2 least;
   uniform vec4 pointedColor;
@@ -48,6 +52,7 @@ const PICTURE_VERTEX = `
   attribute vec2 size;
   attribute vec4 uv;
   attribute float tone;
+  attribute vec2 paint;
   varying vec2 vUv;
   varying vec4 vInk;
   varying float vOwn;
@@ -75,13 +80,13 @@ const PICTURE_VERTEX = `
       if (hasFlag(flags, 2.0) > 0.5 && selectedColor.a > 0.0) light = lightOn(selectedColor.rgb);
       if (isPointed(flags) > 0.5 && pointedColor.a > 0.0) light = lightOn(pointedColor.rgb);
     }
-    vec4 ink = tone > 3.5 ? overInk : mix(darkInk, lightInk, light);
+    vec4 ink = paint.x > 0.5 ? paintColor(paint) : tone > 3.5 ? overInk : mix(darkInk, lightInk, light);
     float alpha = clamp((pixels - least.x) / max(least.y - least.x, 1e-3), 0.0, 1.0) * dimmed(flags);
-    vOwn = tone < 0.0 ? 1.0 : 0.0;
+    vOwn = tone < 0.0 && paint.x < 0.5 ? 1.0 : 0.0;
     vInk = vec4(ink.rgb, mix(ink.a, 1.0, vOwn) * alpha);
   }`;
 
-const PICTURE_FRAGMENT = `
+const pictureFragment = () => `
   precision highp float;
   uniform sampler2D atlas;
   varying vec2 vUv;
@@ -94,8 +99,8 @@ const PICTURE_FRAGMENT = `
     gl_FragColor = vec4(mix(vInk.rgb, texel.rgb / texel.a, vOwn), texel.a * vInk.a);
   }`;
 
-const SHAPE_VERTEX = `
-  ${MARK_HEAD}
+const shapeVertex = () => `
+  ${markHead()}
   attribute vec2 corner; // per vertex, -0.5..0.5
   attribute vec4 place;  // row, x, y, kind
   attribute vec3 size;   // width, height, radius of the corners
@@ -124,7 +129,7 @@ const SHAPE_VERTEX = `
     vColor = vec4(color.rgb, color.a * dimmed(flags));
   }`;
 
-const SHAPE_FRAGMENT = `
+const shapeFragment = () => `
   #extension GL_OES_standard_derivatives : enable
   precision highp float;
   varying vec2 vPoint;
@@ -145,13 +150,13 @@ const SHAPE_FRAGMENT = `
 
 const QUAD = new Float32Array([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, -0.5, -0.5, 0.5, 0.5, 0.5, -0.5]);
 
-/** The pictures of the marks: update(data, count), draw(frame, look, pass), dispose() */
+/** The pictures of the marks: update(data, count), draw(frame, look, pass, first, count), dispose() */
 export function createPictureProgram(gl, instancing) {
-  let info = createProgram(gl, PICTURE_VERTEX, PICTURE_FRAGMENT, ['corner', 'place', 'size', 'uv', 'tone'], [
+  let info = createProgram(gl, pictureVertex(), pictureFragment(), ['corner', 'place', 'size', 'uv', 'tone', 'paint'], [
     'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'least', 'upright', 'facing', 'dimAlpha',
     'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'overInk', 'atlas'
   ]);
-  return createMarkProgram(gl, instancing, info, PICTURE_STRIDE, [['place', 4, 0], ['size', 2, 4], ['uv', 4, 6], ['tone', 1, 10]], (u, look, ratio, style) => {
+  return createMarkProgram(gl, instancing, info, PICTURE_STRIDE, [['place', 4, 0], ['size', 2, 4], ['uv', 4, 6], ['tone', 1, 10], ['paint', 2, 11]], (u, look, ratio, style) => {
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, look.atlas);
     gl.uniform1i(u.atlas, 1);
@@ -164,9 +169,9 @@ export function createPictureProgram(gl, instancing) {
   }, look => !!look.atlas);
 }
 
-/** The shapes of the marks that are not their node's own: update(data, count), draw(frame, look, pass), dispose() */
+/** The shapes of the marks that are not their node's own: update(data, count), draw(frame, look, pass, first, count), dispose() */
 export function createShapeProgram(gl, instancing) {
-  let info = createProgram(gl, SHAPE_VERTEX, SHAPE_FRAGMENT, ['corner', 'place', 'size', 'color'], [
+  let info = createProgram(gl, shapeVertex(), shapeFragment(), ['corner', 'place', 'size', 'color'], [
     'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'upright', 'facing', 'dimAlpha'
   ]);
   return createMarkProgram(gl, instancing, info, SHAPE_STRIDE, [['place', 4, 0], ['size', 3, 4], ['color', 4, 7]], () => {}, () => true);
@@ -183,8 +188,9 @@ function createMarkProgram(gl, instancing, info, stride, attributes, setUniforms
       gl.bindBuffer(gl.ARRAY_BUFFER, instances);
       gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * stride), gl.STATIC_DRAW);
     },
-    draw(frame, look, pass) {
-      if (!count || !ready(look)) return;
+    // `first` and `many`: which of them (all without)
+    draw(frame, look, pass, first = 0, many = count - first) {
+      if (!(many > 0) || !ready(look)) return;
       let {positions, mvp, drawContext, style} = frame;
       gl.useProgram(info.program);
       gl.uniformMatrix4fv(u.modelViewProjection, false, mvp);
@@ -206,11 +212,11 @@ function createMarkProgram(gl, instancing, info, stride, attributes, setUniforms
       gl.bindBuffer(gl.ARRAY_BUFFER, instances);
       for (let [name, size, offset] of attributes) {
         gl.enableVertexAttribArray(a[name]);
-        gl.vertexAttribPointer(a[name], size, gl.FLOAT, false, stride * 4, offset * 4);
+        gl.vertexAttribPointer(a[name], size, gl.FLOAT, false, stride * 4, (first * stride + offset) * 4);
         instancing.vertexAttribDivisorANGLE(a[name], 1);
       }
       gl.disable(gl.DEPTH_TEST);
-      instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, count);
+      instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, many);
       for (let name of ['corner', ...attributes.map(entry => entry[0])]) {
         instancing.vertexAttribDivisorANGLE(a[name], 0);
         gl.disableVertexAttribArray(a[name]);

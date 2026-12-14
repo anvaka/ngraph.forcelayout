@@ -91,8 +91,6 @@ export const NODE_SIDES = `
   // a node size/baseSize times as big is at least sqrt of that times minSize wide
   uniform float minSize;
   uniform float baseSize;
-  // How round a box's corners are: their radius as a share of the box's shorter side
-  uniform float corner;
   // Pixels per unit of the scene at clip depth w
   float pixelsPerUnit(float w) {
     return 0.5 * resolution.y * length(vec3(modelViewProjection[0][1], modelViewProjection[1][1], modelViewProjection[2][1])) / max(w, 1e-6);
@@ -114,10 +112,17 @@ export const NODE_SIDES = `
     }
     return sides;
   }
-  // The radius of the corners: a disc's are half its side, a box's are set by the view, the
-  // others have none
-  float cornerOf(float kind, vec2 sides) {
-    return (kind < 0.5 ? 0.5 : kind < 1.5 ? clamp(corner, 0.0, 0.5) : 0.0) * min(sides.x, sides.y);
+  // A node's outline as the view passes it: its kind (KINDS of shapes.js), and for a box the
+  // radius of its corners as a share of its shorter side after the point (1.25: a box whose
+  // corners take a quarter)
+  float kindOf(float outline) {
+    return floor(outline + 0.001);
+  }
+  // The radius of the corners: a disc's are half its side, a box's its own share, the others
+  // have none
+  float cornerOf(float outline, vec2 sides) {
+    float kind = kindOf(outline);
+    return (kind < 0.5 ? 0.5 : kind < 1.5 ? clamp(outline - kind, 0.0, 0.5) : 0.0) * min(sides.x, sides.y);
   }
 `;
 
@@ -148,7 +153,7 @@ const NODE_VERTEX = `
   attribute float row;  // per node
   // A dot: its diameter and 0. A node with sides: its width and height. In scene units
   attribute vec2 shape;
-  // The outline drawn in that room (KINDS of shapes.js)
+  // The outline drawn in that room (KINDS of shapes.js, and a box's corners after the point)
   attribute float kind;
   // Widest diameter a disc's neighbourhood leaves it, in scene units (0: no cap; see room.js)
   attribute float room;
@@ -210,7 +215,7 @@ const NODE_VERTEX = `
     vHalo = vec4(ringHalo.rgb, ringHalo.a * c.a);
     vPoint = point * quad;
     vShape = vec3(0.5 * sides, cornerOf(kind, sides));
-    vKind = kind;
+    vKind = kindOf(kind);
   }`;
 
 const NODE_FRAGMENT = `
@@ -415,7 +420,7 @@ const EDGE_QUAD = new Float32Array([-0.5, 0, -0.5, 1, 0.5, 1, -0.5, 0, 0.5, 1, 0
  */
 export function createNodeProgram(gl, instancing) {
   let info = createProgram(gl, NODE_VERTEX, NODE_FRAGMENT, ['point', 'row', 'shape', 'kind', 'color', 'room'], POSITION_UNIFORMS.concat([
-    'part', 'pass', 'resolution', 'corner', 'upright', 'facing', 'pointedColor', 'pointedSize', 'selectedColor', 'selectedSize', 'dimAlpha', 'minSize', 'baseSize', 'fog', 'pointedRing', 'selectedRing', 'focusedRing', 'ringHalo', 'ringSize'
+    'part', 'pass', 'resolution', 'upright', 'facing', 'pointedColor', 'pointedSize', 'selectedColor', 'selectedSize', 'dimAlpha', 'minSize', 'baseSize', 'fog', 'pointedRing', 'selectedRing', 'focusedRing', 'ringHalo', 'ringSize'
   ]));
   let quad = createBuffer(gl, NODE_QUAD);
   let a = info.attributes, u = info.uniforms;
@@ -439,7 +444,6 @@ export function createNodeProgram(gl, instancing) {
       gl.uniform4fv(u.ringHalo, style.ringHalo);
       gl.uniform2fv(u.ringSize, style.ringSize);
       gl.uniform1f(u.baseSize, style.baseSize || 1);
-      gl.uniform1f(u.corner, style.corner === undefined ? 0.25 : style.corner);
       gl.uniform1f(u.upright, uprightOf(modelViewProjection, positions.hasDepth));
       gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);
       gl.uniform3fv(u.fog, style.fog);
@@ -521,7 +525,7 @@ export function createEdgeProgram(gl, instancing) {
  */
 export function createArrowProgram(gl, instancing) {
   let attributes = ['point', 'ends', 'arrow', 'color'];
-  let uniforms = POSITION_UNIFORMS.concat(LINK_UNIFORMS, ['outlines', 'head', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'corner']);
+  let uniforms = POSITION_UNIFORMS.concat(LINK_UNIFORMS, ['outlines', 'head', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize']);
   let lines = createProgram(gl, ARROW_LINE_VERTEX, EDGE_FRAGMENT, attributes, uniforms);
   let heads = createProgram(gl, ARROW_HEAD_VERTEX, ARROW_HEAD_FRAGMENT, attributes, uniforms);
   let quad = createBuffer(gl, EDGE_QUAD);
@@ -557,8 +561,7 @@ export function createArrowProgram(gl, instancing) {
         gl.uniform2fv(u.selectedSize, style.selectedSize);
         gl.uniform1f(u.minSize, style.minSize || 0);
         gl.uniform1f(u.baseSize, style.baseSize || 1);
-        gl.uniform1f(u.corner, style.corner === undefined ? 0.25 : style.corner);
-        bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
+                bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
         bindAttribute(gl, instancing, a.ends, edges.ends, 2, gl.FLOAT, false, 1);
         bindAttribute(gl, instancing, a.arrow, edges.arrows, 1, gl.FLOAT, false, 1);
         bindAttribute(gl, instancing, a.color, edges.colors, 4, gl.UNSIGNED_BYTE, true, 1);

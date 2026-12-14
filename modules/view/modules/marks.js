@@ -1,21 +1,29 @@
 // marks: nodes made of marks (marks/compose.js): a shape, texts, pictures, placed by relations.
 //
 //   const marks = nodeMarks(node => {
-//     let ring = around(shape('disc'), picture(node.data.icon, {size: 6}), 1.5);
+//     let ring = shape('disc', {color: '#2f6fde'});
+//     around(ring, picture(node.data.icon, {size: 6}), 1.5);
 //     pin(text(node.data.label, {size: 2.5}), ring, 'bottom', {gap: 0.8});
 //     return ring;
 //   });
 //   addSizes(layout, {size: marks.size, room: marks.room});
-//   const view = createView(scene, {graph, layout, nodeSize: marks.size, nodeShape: marks.shape});
+//   const view = createView(scene, {graph, layout});
 //   view.use(markNodes, {marks});
 //
-// The view draws each node's port (the shape the look returns) as it draws any node: its color,
-// its ring when it is pointed or selected, the links that end at it. This module draws the rest
-// of the marks, each placed from the node's middle in scene units, so they move and grow with
-// the node and cost the CPU nothing per frame. A text or a picture over the node's own color
-// changes its ink with the node's when the node is highlighted; one over another shape keeps
-// its ink; one over the background is in the theme's text color, with a halo of the
-// background's color. Texts whose letters would be lower than `minPixels` on the screen, and
+// The view draws each node's port (the shape the look returns) as it draws any node: its ring
+// when it is pointed or selected, the links that end at it. This module gives the view the
+// ports' sizes, shapes, colors and corners (it sets nodeSize, nodeShape, nodeColor and
+// nodeCorner): a port without a color of its own, as any shape without one, takes the node's
+// color, the nodeColor that the view had. It draws the rest of the marks, each placed from the
+// node's middle in scene units, so they move and grow with the node and cost the CPU nothing
+// per frame.
+//
+// Marks are drawn in the order the look made them, the port among them: one made before the
+// port is drawn under it (and over the links). A text or a picture with no color of its own
+// takes the ink that reads on what is drawn under its middle: the node's color (its ink then
+// changes with the node's when the node is highlighted), another shape (see-through ones mix
+// with what is under them), or the background (the theme's text color, with a halo of the
+// background's color). Texts whose letters would be lower than `minPixels` on the screen, and
 // pictures smaller than `pictureMinPixels`, are not drawn.
 //
 // A tap or a pointer on any mark of a node is on the node (pick() asks this module), and the
@@ -26,18 +34,17 @@
 // - `dark` (0x0e1624ff) and `light` (0xffffffff): the inks over colors.
 // - `minPixels` (5), `fullPixels` (7): as the names module has them, for texts.
 // - `pictureMinPixels` (6), `pictureFullPixels` (10): as the icons module has them.
-// - `corner` (0.25): the radius of the corners of a 'box' mark, a share of its shorter side.
 // - `cell` (64), `maxCell` (256), `atlasSize` (2048): as the icons module has them.
 //
 // API: update(options), refresh() (every node is laid out and read again), has(node) (it has a
 // text mark), at(x, y) (the node whose mark is at a canvas point), stats(), dispose().
 import {createGlyphAtlas} from '../names/atlas.js';
-import {createNameProgram, STRIDE as GLYPH_STRIDE, TONE} from '../names/program.js';
+import {createNameProgram, STRIDE as GLYPH_STRIDE, TONE, paintOf} from '../names/program.js';
 import {measureFor, graphemes, RASTER} from '../names/text.js';
 import {createIconAtlas} from '../icons/atlas.js';
 import {cellFor, powerOfTwo} from '../icons/layout.js';
 import {createPictureProgram, createShapeProgram, PICTURE_STRIDE, SHAPE_STRIDE} from '../marks/programs.js';
-import {kindOf, cornerRadius} from '../shapes.js';
+import {kindOf, shapeDistance} from '../shapes.js';
 import {themeValues} from '../theme.js';
 
 const DEFAULTS = {
@@ -48,7 +55,6 @@ const DEFAULTS = {
   fullPixels: 7,
   pictureMinPixels: 6,
   pictureFullPixels: 10,
-  corner: 0.25,
   cell: 64,
   maxCell: 256,
   atlasSize: 2048
@@ -58,35 +64,44 @@ const DEFAULTS = {
 const BUDGET = 6;
 // How long the camera rests before the pictures are measured again
 const REST = 200;
+// The order one layer draws the kinds of marks in. Marks made in another order go to the next
+// layer, so every mark is drawn after the ones made before it
+const RANK = {shape: 0, picture: 1, text: 2};
 
 export default {
   name: 'marks',
   attach(ctx, options = {}) {
     let settings = {...DEFAULTS, ...options};
-    if (!settings.marks || typeof settings.marks.of !== 'function') {
-      throw new Error('The marks module needs `marks`: what nodeMarks(look) returns');
-    }
+    checkMarks(settings.marks);
     let gl = ctx.gl;
     let shapes = createShapeProgram(gl, ctx.instancing);
     let pictures = createPictureProgram(gl, ctx.instancing);
     let largest = Math.min(settings.atlasSize, gl.getParameter(gl.MAX_TEXTURE_SIZE));
     let limit = powerOfTwo(largest) > largest ? powerOfTwo(largest) / 2 : largest;
     let pictureAtlas = createIconAtlas(gl, limit, () => ctx.requestFrame());
-    // One glyph atlas and program per font and weight: {atlas, program, look, items}
+    // One glyph atlas and program per font and weight: {atlas, program, look, measure}
     let fonts = new Map();
     let pictureLook = {atlas: null, least: [0, 0], darkInk: null, lightInk: null, overInk: null};
+    let background = 0;
+    // The nodeColor the page gave the view (read once: after this the view has this module's)
+    let pageColor = ctx.view.getNodeColor();
     let version = -1;
     let drawn = null;
     // Per row: the node's laid out marks (or null); the pictures to place when the atlas has them
     let laid = [];
     let pictureItems = [];
     let pictureData = new Float32Array(0);
+    // The layers: the first `underSlots` are drawn under the nodes. Each has the range of its
+    // shapes and pictures ([first, count]) and of its glyphs in each font
+    let slots = [];
+    let underSlots = 0;
     let named = new Set();
     let stale = false;
     let timer = 0;
     // How far the marks of any node reach from its middle, along x and y
     let reach = {x: 0, y: 0};
-    let stats = {nodes: 0, shapes: 0, texts: 0, glyphs: 0, pictures: 0, ms: 0};
+    let stats = {nodes: 0, shapes: 0, texts: 0, glyphs: 0, pictures: 0, layers: 0, ms: 0};
+    useMarks();
     readLook();
 
     ctx.onFrame(() => {
@@ -105,12 +120,17 @@ export default {
     });
     ctx.on('theme', () => {
       readLook();
+      version = -1;
       ctx.requestFrame();
     });
-    // Under the labels, as the names and the icons
+    // Under the labels, as the names and the icons; what was made before the port, under it
     ctx.addLayer({
       order: -1,
-      draw: frame => drawAll(frame, 0),
+      under: true,
+      draw: frame => {
+        fonts.forEach(font => font.atlas.upload());
+        drawSlots(frame, 0, underSlots, 0);
+      },
       dispose() {
         clearTimeout(timer);
         shapes.dispose();
@@ -122,17 +142,22 @@ export default {
         });
       }
     });
-    ctx.addLayer({order: -1, top: true, draw: frame => drawAll(frame, 1)});
+    ctx.addLayer({order: -1, draw: frame => drawSlots(frame, underSlots, slots.length, 0)});
+    ctx.addLayer({order: -1, under: true, top: true, draw: frame => drawSlots(frame, 0, underSlots, 1)});
+    ctx.addLayer({order: -1, top: true, draw: frame => drawSlots(frame, underSlots, slots.length, 1)});
 
     let api = {
       update(newOptions) {
         Object.assign(settings, newOptions);
+        if (newOptions.marks) useMarks();
         readLook();
         api.refresh();
       },
       refresh() {
         settings.marks.refresh();
         version = -1;
+        // The ports may have changed too
+        ctx.view.setDrawing({nodeSize: settings.marks.size});
         ctx.requestFrame();
       },
       has: node => !!node && named.has(node.id),
@@ -153,17 +178,32 @@ export default {
     ctx.requestFrame();
     return api;
 
-    function drawAll(frame, pass) {
-      shapes.draw(frame, {}, pass);
-      pictures.draw(frame, pictureLook, pass);
-      fonts.forEach(font => {
-        if (pass === 0) font.atlas.upload();
-        font.program.draw(frame, font.look, pass);
+    // The view draws the ports as the marks say
+    function useMarks() {
+      let marks = checkMarks(settings.marks);
+      ctx.view.setDrawing({nodeSize: marks.size, nodeShape: marks.shape, nodeCorner: marks.corner});
+      let colorOf = typeof pageColor === 'function' ? pageColor : () => pageColor;
+      ctx.view.setNodeColor(node => {
+        let own = marks.color(node);
+        return own === undefined ? colorOf(node) : own;
       });
+    }
+
+    function drawSlots(frame, from, to, pass) {
+      for (let s = from; s < to; ++s) {
+        let slot = slots[s];
+        shapes.draw(frame, null, pass, slot.shapes[0], slot.shapes[1]);
+        pictures.draw(frame, pictureLook, pass, slot.pictures[0], slot.pictures[1]);
+        fonts.forEach((font, key) => {
+          let range = slot.glyphs.get(key);
+          if (range) font.program.draw(frame, font.look, pass, range[0], range[1]);
+        });
+      }
     }
 
     function readLook() {
       let theme = themeValues(ctx.view.getTheme());
+      background = ((theme.labelHalo >>> 8) * 256 + 255) >>> 0;
       let ink = {
         least: [settings.minPixels, settings.fullPixels],
         darkInk: rgba(settings.dark),
@@ -175,7 +215,7 @@ export default {
       Object.assign(pictureLook, ink, {least: [settings.pictureMinPixels, settings.pictureFullPixels]});
     }
 
-    // Lays out every node, and writes the shapes and the glyphs
+    // Lays out every node, puts its marks in layers, and writes the shapes and the glyphs
     function build(nodes) {
       let start = performance.now();
       version = nodes.version;
@@ -184,10 +224,8 @@ export default {
       let had = named.size;
       named.clear();
       laid = new Array(count);
-      pictureItems = [];
-      let shapeItems = [];
-      let texts = new Map();
-      let used = new Set();
+      // Per layer, under the nodes and over them: the shapes, pictures and texts (by font)
+      let groups = [[], []];
       let reachX = 0, reachY = 0;
       for (let row = 0; row < count; ++row) {
         let node = nodes.nodes[row];
@@ -197,52 +235,80 @@ export default {
         let [x0, y0, x1, y1] = marks.room;
         reachX = Math.max(reachX, -x0, x1);
         reachY = Math.max(reachY, -y0, y1);
-        for (let mark of marks.marks) {
+        let order = drawnOrder(marks);
+        let layer = [0, 0], last = [-1, -1];
+        marks.marks.forEach((mark, i) => {
+          let g = i < marks.under ? 0 : 1;
+          let rank = RANK[mark.type];
+          if (rank < last[g]) layer[g] += 1;
+          last[g] = rank;
+          let list = groups[g];
+          while (list.length <= layer[g]) list.push({shapes: [], pictures: [], texts: new Map()});
+          let bucket = list[layer[g]];
           if (mark.type === 'shape') {
-            shapeItems.push({row, mark});
+            bucket.shapes.push({row, mark});
           } else if (mark.type === 'text') {
-            if (!mark.string) continue;
+            if (!mark.string) return;
             let key = mark.weight + ' ' + mark.font;
-            if (!texts.has(key)) texts.set(key, []);
-            texts.get(key).push({row, mark, tone: toneOf(mark, mark.ink, marks, nodes.colors[row])});
+            if (!bucket.texts.has(key)) bucket.texts.set(key, []);
+            bucket.texts.get(key).push({row, mark, tone: toneOf(order, i < marks.under ? i : i + 1, mark.ink, nodes.colors[row])});
             named.add(node.id);
           } else if (mark.source) {
-            let entry = pictureAtlas.want(mark.source);
-            used.add(entry);
-            pictureItems.push({row, mark, entry, tone: mark.tint === null ? -1 : toneOf(mark, mark.tint, marks, nodes.colors[row])});
+            let tone = mark.tint === null && mark.color === null ? -1 : toneOf(order, i < marks.under ? i : i + 1, mark.tint, nodes.colors[row]);
+            bucket.pictures.push({row, mark, entry: pictureAtlas.want(mark.source), tone});
           }
-        }
+        });
       }
+      underSlots = groups[0].length;
+      let layers = groups[0].concat(groups[1]);
+      slots = layers.map(() => ({shapes: [0, 0], pictures: [0, 0], glyphs: new Map()}));
+
       // Shapes: in their own color, or their node's
-      let data = new Float32Array(shapeItems.length * SHAPE_STRIDE);
-      shapeItems.forEach(({row, mark}, i) => {
-        let o = i * SHAPE_STRIDE;
-        let kind = kindOf(mark.kind, true);
-        let color = mark.color === null ? nodes.colors[row] >>> 0 : mark.color >>> 0;
-        data[o] = row;
-        data[o + 1] = mark.x;
-        data[o + 2] = mark.y;
-        data[o + 3] = kind;
-        data[o + 4] = mark.width;
-        data[o + 5] = mark.height;
-        data[o + 6] = cornerRadius(kind, mark.width / 2, mark.height / 2, settings.corner);
-        data.set(rgba(color), o + 7);
+      let shapeCount = layers.reduce((sum, layer) => sum + layer.shapes.length, 0);
+      let data = new Float32Array(shapeCount * SHAPE_STRIDE);
+      let i = 0;
+      layers.forEach((layer, s) => {
+        slots[s].shapes = [i, layer.shapes.length];
+        for (let {row, mark} of layer.shapes) {
+          let o = i++ * SHAPE_STRIDE;
+          data[o] = row;
+          data[o + 1] = mark.x;
+          data[o + 2] = mark.y;
+          data[o + 3] = kindOf(mark.kind === 'disc' ? 'pill' : mark.kind, true);
+          data[o + 4] = mark.width;
+          data[o + 5] = mark.height;
+          data[o + 6] = mark.radius;
+          data.set(rgba(mark.color === null ? nodes.colors[row] : mark.color), o + 7);
+        }
       });
-      shapes.update(data, shapeItems.length);
-      // Texts: one batch of glyphs per font
+      shapes.update(data, shapeCount);
+
+      // Texts: one batch of glyphs per font, in the order of the layers
+      let byFont = new Map();
+      layers.forEach((layer, s) => layer.texts.forEach((items, key) => {
+        if (!byFont.has(key)) byFont.set(key, []);
+        items.forEach(item => byFont.get(key).push({...item, slot: s}));
+      }));
       let glyphs = 0;
       fonts.forEach((font, key) => {
-        if (!texts.has(key)) font.program.update(new Float32Array(0), 0);
+        if (!byFont.has(key)) {
+          font.program.update(new Float32Array(0), 0);
+          font.look.count = 0;
+        }
       });
-      texts.forEach(items => {
-        let font = fontFor(items[0].mark);
-        glyphs += writeGlyphs(font, items);
+      byFont.forEach(items => {
+        glyphs += writeGlyphs(fontFor(items[0].mark), items);
       });
+
+      // Pictures: placed when the atlas has them
+      pictureItems = [];
+      layers.forEach((layer, s) => layer.pictures.forEach(item => pictureItems.push({...item, slot: s})));
+      pictureAtlas.keep(new Set(pictureItems.map(item => item.entry)));
       reach = {x: reachX, y: reachY};
-      pictureAtlas.keep(used);
       stale = true;
       measurePictures();
-      stats = {nodes: count, shapes: shapeItems.length, texts: Array.from(texts.values()).reduce((sum, list) => sum + list.length, 0), glyphs, pictures: pictureItems.length, ms: performance.now() - start};
+      let texts = layers.reduce((sum, layer) => sum + Array.from(layer.texts.values()).reduce((n, list) => n + list.length, 0), 0);
+      stats = {nodes: count, shapes: shapeCount, texts, glyphs, pictures: pictureItems.length, layers: layers.length, ms: performance.now() - start};
       if (had || named.size) tellLabels();
     }
 
@@ -262,7 +328,7 @@ export default {
       return font;
     }
 
-    // Writes the glyphs of `items` (texts of one font). Returns how many
+    // Writes the glyphs of `items` (texts of one font, by layer). Returns how many
     function writeGlyphs(font, items) {
       let parts = items.map(item => graphemes(item.mark.string));
       let total = parts.reduce((sum, list) => sum + list.length, 0);
@@ -278,9 +344,12 @@ export default {
 
     function fill(font, items, parts, data, partly) {
       let {atlas, measure} = font;
+      let key = items[0].mark.weight + ' ' + items[0].mark.font;
       let count = 0, size = atlas.size;
+      let ranges = new Map();
       for (let i = 0; i < items.length; ++i) {
-        let {row, mark, tone} = items[i];
+        let {row, mark, tone, slot} = items[i];
+        if (!ranges.has(slot)) ranges.set(slot, [count, 0]);
         let em = mark.em, texel = em / RASTER;
         let pen = mark.x - mark.width / 2;
         // Capitals stand in the middle of the text's box
@@ -301,11 +370,16 @@ export default {
             data[o + 8] = (glyph.x + glyph.width) / size;
             data[o + 9] = (glyph.y + glyph.height) / size;
             data[o + 10] = tone;
+            if (mark.color !== null) paintOf(mark.color, data, o + 11);
+            else data[o + 11] = data[o + 12] = 0;
             count += 1;
           }
           pen += measure.advance(part) * em;
         }
+        ranges.get(slot)[1] = count - ranges.get(slot)[0];
       }
+      slots.forEach(slot => slot.glyphs.delete(key));
+      ranges.forEach((range, slot) => slots[slot].glyphs.set(key, range));
       return count;
     }
 
@@ -314,9 +388,13 @@ export default {
       stale = false;
       if (pictureData.length < pictureItems.length * PICTURE_STRIDE) pictureData = new Float32Array(pictureItems.length * PICTURE_STRIDE);
       let count = 0;
-      for (let {row, mark, entry, tone} of pictureItems) {
+      slots.forEach(slot => { slot.pictures = [0, 0]; });
+      for (let {row, mark, entry, tone, slot} of pictureItems) {
         let quad = pictureAtlas.quadOf(entry);
         if (!quad) continue;
+        let range = slots[slot].pictures;
+        if (!range[1]) range[0] = count;
+        range[1] += 1;
         // A picture keeps its proportions in its box
         let width = mark.width, height = mark.height;
         if (entry.aspect > 0) {
@@ -332,6 +410,8 @@ export default {
         pictureData[o + 5] = height * quad.grow[1];
         pictureData.set(quad.uv, o + 6);
         pictureData[o + 10] = tone;
+        if (mark.color !== null) paintOf(mark.color, pictureData, o + 11);
+        else pictureData[o + 11] = pictureData[o + 12] = 0;
         count += 1;
       }
       pictures.update(pictureData, count);
@@ -353,24 +433,42 @@ export default {
       if (pictureAtlas.resolution(cellFor(longest, ratio, settings.cell, settings.maxCell))) ctx.requestFrame();
     }
 
-    // The ink of a text or a picture: what it is over decides (the node's color, another shape,
-    // or nothing: the background)
-    function toneOf(mark, ink, marks, nodeColor) {
+    // The ink of the mark at `at` of `order` (a node's marks as drawn, the port among them): what
+    // is drawn under its middle decides. The shapes there, from the top down to the first one
+    // that is not see-through; see-through ones mix with what is under them
+    function toneOf(order, at, ink, nodeColor) {
       if (ink === 'dark') return TONE.FIXED_DARK;
       if (ink === 'light') return TONE.FIXED_LIGHT;
-      let under = null, area = Infinity;
-      for (let other of marks.marks) {
-        if (other.type !== 'shape' || !contains(other, mark)) continue;
-        let size = other.width * other.height;
-        if (size < area) { under = other; area = size; }
+      let mark = order[at];
+      let over = [];
+      let base = null, onPort = false;
+      for (let j = at - 1; j >= 0; --j) {
+        let other = order[j];
+        if (other.type !== 'shape' || !holds(other, mark.x, mark.y)) continue;
+        let color = (other.color === null ? nodeColor : other.color) >>> 0;
+        let alpha = color & 255;
+        if (!alpha) continue;
+        if (alpha >= 250) {
+          base = color;
+          onPort = other.port && !over.length;
+          break;
+        }
+        over.push(color);
       }
-      if (under && under.color !== null) return lightOn(under.color) ? TONE.FIXED_LIGHT : TONE.FIXED_DARK;
-      let port = {x: 0, y: 0, width: marks.port.size[0], height: marks.port.size[1]};
-      if (under || contains(port, mark)) {
-        let color = under ? nodeColor : marks.port.color === null ? nodeColor : marks.port.color;
-        return lightOn(color) ? TONE.LIGHT : TONE.DARK;
+      if (base === null) {
+        // On the background, unless see-through shapes cover most of it
+        let left = over.reduce((sum, color) => sum * (1 - (color & 255) / 255), 1);
+        if (left > 0.5) return TONE.OVER;
+        base = background;
       }
-      return TONE.OVER;
+      // The node's own fill: the ink follows it when the node is highlighted
+      if (onPort) return lightOn(base) ? TONE.LIGHT : TONE.DARK;
+      let mixed = toRGB(base);
+      for (let k = over.length - 1; k >= 0; --k) {
+        let a = (over[k] & 255) / 255, top = toRGB(over[k]);
+        mixed = mixed.map((c, n) => c + (top[n] - c) * a);
+      }
+      return lightOn(((mixed[0] << 24) | (mixed[1] << 16) | (mixed[2] << 8) | 255) >>> 0) ? TONE.FIXED_LIGHT : TONE.FIXED_DARK;
     }
 
     // The node whose mark is at canvas point (x, y): {node, x, y, radius} or null
@@ -401,8 +499,27 @@ export default {
   }
 };
 
-function contains(outer, inner) {
-  return Math.abs(inner.x - outer.x) <= outer.width / 2 && Math.abs(inner.y - outer.y) <= outer.height / 2;
+function checkMarks(marks) {
+  if (!marks || typeof marks.of !== 'function' || typeof marks.color !== 'function') {
+    throw new Error('The marks module needs `marks`: what nodeMarks(look) returns');
+  }
+  return marks;
+}
+
+// A node's marks as they are drawn, with its port among them (a shape at the middle)
+function drawnOrder(marks) {
+  let port = {type: 'shape', port: true, kind: marks.port.kind, x: 0, y: 0, width: marks.port.size[0], height: marks.port.size[1], radius: marks.port.radius, color: null};
+  return marks.marks.slice(0, marks.under).concat(port, marks.marks.slice(marks.under));
+}
+
+// Whether the outline of `shape` (a laid out shape mark) holds the point x, y
+function holds(shape, x, y) {
+  let kind = kindOf(shape.kind === 'disc' ? 'pill' : shape.kind, true);
+  return shapeDistance(kind, x - shape.x, y - shape.y, shape.width / 2, shape.height / 2, shape.radius) <= 0;
+}
+
+function toRGB(color) {
+  return [color >>> 24, (color >>> 16) & 255, (color >>> 8) & 255];
 }
 
 function lightOn(color) {
