@@ -5,9 +5,10 @@
 //   nodes: [{id, data}]          the nodes to draw
 //   links: [[fromId, toId]]      the links between them
 //   look(node)                   makes the node's marks and returns its port
-//   options (optional): {theme: 'dark' | 'light', background: '#rrggbb', nodeColor: node => 0xRRGGBBAA,
-//     linkColor: 0xRRGGBBAA, linkArrow: true | false, springLength, margin,
-//     view: {...} (more options of createView(), as given), marks: {...} (options of markNodes)}
+//   options (optional): {theme: 'dark' | 'light', background: '#rrggbb', nodeColor: node => 0xRRGGBBAA
+//     (for ports without a color of their own), linkColor: 0xRRGGBBAA, linkArrow: true | false,
+//     springLength, margin, view: {...} (more options of createView(), as given),
+//     marks: {...} (options of markNodes)}
 import {createScene} from 'w-gl';
 import createGraph from 'ngraph.graph';
 import createLayout from '../../';
@@ -33,20 +34,18 @@ async function run() {
   for (const node of mod.nodes || []) graph.addNode(node.id, node.data);
   for (const [from, to] of mod.links || []) graph.addLink(from, to);
 
-  // Every node is laid out first, so an error names its node
+  // Every node is laid out first (an error names its node). Its marks are listed in the order
+  // they are drawn: the first `under` of them under the port
   const marks = nodeMarks(mod.look);
   const laid = {};
   graph.forEachNode(node => {
-    try {
-      const one = marks.of(node);
-      laid[node.id] = {
-        port: one.port,
-        room: one.room.map(round),
-        marks: one.marks.map(m => ({type: m.type, name: m.name, x: round(m.x), y: round(m.y), width: round(m.width), height: round(m.height)}))
-      };
-    } catch (error) {
-      throw new Error(`Node ${node.id}: ${error.message}`, {cause: error});
-    }
+    const one = marks.of(node);
+    laid[node.id] = {
+      port: one.port,
+      room: one.room.map(round),
+      under: one.under,
+      marks: one.marks.map(m => ({type: m.type, name: m.name, x: round(m.x), y: round(m.y), width: round(m.width), height: round(m.height)}))
+    };
   });
 
   const layout = createLayout(graph, {springLength: options.springLength || 10});
@@ -62,7 +61,7 @@ async function run() {
   const scene = createScene(canvas, {wglContextOptions: {antialias: false}});
   const rgb = [1, 3, 5].map(i => parseInt(background.slice(i, i + 2), 16) / 255);
   scene.setClearColor(rgb[0], rgb[1], rgb[2], 1);
-  const viewOptions = {graph, layout, theme: dark ? 'dark' : 'light', linkArrow: options.linkArrow === undefined ? true : options.linkArrow, nodeSize: marks.size, nodeShape: marks.shape};
+  const viewOptions = {graph, layout, theme: dark ? 'dark' : 'light', linkArrow: options.linkArrow === undefined ? true : options.linkArrow};
   if (options.nodeColor) viewOptions.nodeColor = options.nodeColor;
   if (options.linkColor) viewOptions.linkColor = options.linkColor;
   Object.assign(viewOptions, options.view);

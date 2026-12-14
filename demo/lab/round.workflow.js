@@ -2,14 +2,16 @@
 //   lib: the absolute path of this repository
 //   round: the round's number; the developers' notes go to rounds/<round>/reports
 //   env: what to put before `node` in a command, e.g. 'PUPPETEER_CORE=/path/to/puppeteer-core.js'
-//   designs (optional): [{id, title, domain}] of designs in designs/ to rebuild again; without it
-//     a designer makes `count` (12) new ones, unlike those named in `avoid` ([titles])
+//   designs (optional): [{id, title, domain}] of designs in designs/ to rebuild again
+//   count: how many new designs a designer makes, unlike the given ones (12 without designs, else 0)
+//   developers: how many developers share the designs (3)
+//   previous (optional): the number of the round before, whose findings the critic checks again
 export const meta = {
   name: 'marks-style-trial',
   description: 'Designer invents node styles blind to the library; API agents rebuild them with the marks API; a critic reviews the code and the API',
   phases: [
-    { title: 'Design', detail: 'one designer, 12 node styles as SVG mockups and specs, no knowledge of the library' },
-    { title: 'Translate', detail: 'three developers rebuild four styles each with the marks API, rendering to check' },
+    { title: 'Design', detail: 'a designer makes new node styles as SVG mockups and specs, with no knowledge of the library' },
+    { title: 'Translate', detail: 'developers rebuild the styles with the marks API, rendering to check' },
     { title: 'Critique', detail: 'one critic reviews every look, checks claims, ranks API gaps' },
   ],
 }
@@ -20,7 +22,9 @@ const LOOKS = RUN + '/looks'
 const TOOLS = RUN + '/tools'
 const REPORTS = RUN + '/rounds/' + args.round + '/reports'
 const NODE = (args.env ? args.env + ' ' : '') + 'node'
-const COUNT = args.count || 12
+const given = (args.designs || []).map(d => ({...d, svg: `${RUN}/designs/${d.id}.svg`, png: `${RUN}/designs/${d.id}.png`, spec: `${RUN}/designs/${d.id}.json`, summary: ''}))
+const COUNT = args.count === undefined ? (given.length ? 0 : 12) : args.count
+const DEVELOPERS = args.developers || 3
 
 const GEN_SCHEMA = {
   type: 'object',
@@ -130,15 +134,27 @@ const CRITIQUE_SCHEMA = {
         required: ['gap', 'looks_affected', 'general_mechanism', 'effort'],
       },
     },
+    previous_findings: {
+      type: 'array',
+      description: 'only when the prompt names a previous round: each of its bugs and gaps, and how it stands now',
+      items: {
+        type: 'object',
+        properties: {
+          finding: { type: 'string' },
+          status: { type: 'string', enum: ['fixed', 'partly fixed', 'not fixed', 'made worse'] },
+          evidence: { type: 'string' },
+        },
+        required: ['finding', 'status', 'evidence'],
+      },
+    },
     overall: { type: 'string' },
   },
   required: ['per_look', 'library_findings', 'api_gaps_ranked', 'overall'],
 }
 
 phase('Design')
-const given = (args.designs || []).map(d => ({...d, svg: `${RUN}/designs/${d.id}.svg`, png: `${RUN}/designs/${d.id}.png`, spec: `${RUN}/designs/${d.id}.json`, summary: ''}))
-const avoid = args.avoid && args.avoid.length ? `\n\nThese styles exist already; make different ones: ${args.avoid.join('; ')}.` : ''
-const generated = given.length ? {designs: given} : await agent(`You are a visual designer who specialises in network and graph visualisation. Design ${COUNT} distinct styles for how ONE NODE of a graph looks: its outline, texts, pictures, badges and other decorations.
+const avoid = given.length ? `\n\nThese styles exist already (in the same folder: do not open them); make ones that differ from them in domain and in look: ${given.map(d => d.title).join('; ')}.` : ''
+const generated = !COUNT ? {designs: []} : await agent(`You are a visual designer who specialises in network and graph visualisation. Design ${COUNT} distinct styles for how ONE NODE of a graph looks: its outline, texts, pictures, badges and other decorations.
 
 You are designing freely, as for a product or a paper. Do not look at any code in any repository on this machine, and do not try to find out what drawing library will be used: the point is designs that are made without knowing its limits.
 
@@ -152,12 +168,14 @@ Look at each PNG (read it) and fix the SVG if it does not look the way you meant
 
 Return the list of the ${COUNT} designs.`, { label: 'designer', phase: 'Design', schema: GEN_SCHEMA })
 
-const designs = (generated && generated.designs) || []
-log(`${designs.length} designs: ${designs.map(d => d.id).join(', ')}`)
-if (!designs.length) return { error: 'the designer returned no designs' }
+const fresh = (generated && generated.designs) || []
+if (COUNT && !fresh.length) log('the designer returned no designs')
+const designs = given.concat(fresh)
+log(`${designs.length} designs (${fresh.length} new): ${designs.map(d => d.id).join(', ')}`)
+if (!designs.length) return { error: 'no designs' }
 
-// Three developers, four designs each, mixed by order
-const groups = [0, 1, 2].map(g => designs.filter((_, i) => i % 3 === g)).filter(g => g.length)
+// The developers share the designs, mixed by order (old and new ones alike)
+const groups = Array.from({length: DEVELOPERS}, (_, g) => designs.filter((_, i) => i % DEVELOPERS === g)).filter(g => g.length)
 
 const translatePrompt = group => `You are a developer who has to draw graph nodes in given styles with a drawing library you have not used before: the "marks" API of the view of ngraph.forcelayout (a prototype). Your job is to rebuild each of these designs as faithfully as the API allows, and to report honestly what it could not do.
 
@@ -168,10 +186,10 @@ Learn the API from:
 - ${LIB}/modules/view/README.md, the section "### marks" (and "## Shapes", "## Boxes", "## Light and dark", "### icons" for what a picture source can be).
 - ${LIB}/modules/view/marks/compose.js (the marks and relations; the source is the truth).
 - ${LIB}/demo/src/marks/looks.js (five example looks).
-You may read any other library source to understand behaviour.
+You may read any other library source to understand behaviour. Do not read ${RUN}/rounds/ or look files other than example.js and your own: other attempts at these designs would spoil the measure of how easy the API is.
 
 How to build and check a look:
-- Write one module per design: ${LOOKS}/<design id>.js. The contract is in ${LIB}/demo/lab/main.js, and ${LOOKS}/example.js is a working example. It exports nodes ([{id, data}], use the spec's sample data), links ([[from, to]]), look(node) (makes the node's marks and returns its port) and options ({theme: 'dark' or 'light', background: '#rrggbb', nodeColor: node => 0xRRGGBBAA, linkColor, linkArrow, springLength, margin}). Import the API from 'ngraph.forcelayout.view'.
+- Write one module per design: ${LOOKS}/<design id>.js. The contract is in ${LIB}/demo/lab/main.js, and ${LOOKS}/example.js is a working example. It exports nodes ([{id, data}], use the spec's sample data), links ([[from, to]]), look(node) (makes the node's marks and returns its port) and options ({theme: 'dark' or 'light', background: '#rrggbb', nodeColor (for ports without a color of their own), linkColor, linkArrow, springLength, margin, view (more options of createView), marks (options of markNodes)}). Import the API from 'ngraph.forcelayout.view'.
 - Render it with: ${NODE} ${TOOLS}/render.mjs <design id>   (optionally --node <id> to zoom to one node, --width/--height). It writes ${RUN}/renders/<design id>.png and prints the page's status: an error with its message, or the overlaps and every node's laid-out marks (positions from the port's middle, y up, in scene units). A dev server on port 5199 serves the page; it is already running.
 - Look at the PNG next to the design's PNG (read both), and iterate. Stop at about 6 renders per design: the number of renders you needed is part of what is measured, so do not polish forever.
 
@@ -193,6 +211,9 @@ const skipped = designs.filter(d => !done.has(d.id)).map(d => d.id)
 if (skipped.length) log(`not translated: ${skipped.join(', ')}`)
 
 phase('Critique')
+const PREVIOUS = args.previous ? `
+
+This is not the first round. Read ${RUN}/rounds/${args.previous}/README.md: the bugs and gaps found then, and what was to be fixed. ${given.length ? `These designs were rebuilt then too: ${given.map(d => d.id).join(', ')}; their numbers then are in that README (do not read the old looks: compare by the numbers and by what the new looks could do). ` : ''}For each bug and each gap listed there, say in previous_findings whether this round shows it fixed, partly fixed, not fixed, or made worse, with evidence from this round's looks or a test of your own.` : ''
 const critique = await agent(`You are reviewing how well a new drawing API serves developers. ${designs.length} node designs were made by a designer who did not know the API. Developers then rebuilt them with the "marks" API of the view of ngraph.forcelayout (a prototype) and reported what they could not do. Your review decides what the API's next design round must fix, so be specific and skeptical.
 
 Material:
@@ -208,6 +229,6 @@ Review each look for:
 4. Ease of use from an agent's point of view: how much code, how many renders, how obvious the docs made it, how helpful the error messages were.
 5. Reusability: could parts be written once and used across looks (the way withBadge in looks.js wraps any look)? Did the API make that natural?
 
-Then, across all looks: library bugs and confusing behaviour (with evidence), and the API gaps ranked by how many designs they block and how much. For each gap propose ONE simple, general mechanism that solves the whole class of problems; avoid features made for a single design. Say which gaps should stay out of scope for a graph library.`, { label: 'critic', phase: 'Critique', schema: CRITIQUE_SCHEMA })
+Then, across all looks: library bugs and confusing behaviour (with evidence), and the API gaps ranked by how many designs they block and how much. For each gap propose ONE simple, general mechanism that solves the whole class of problems; avoid features made for a single design. Say which gaps should stay out of scope for a graph library.${PREVIOUS}`, { label: 'critic', phase: 'Critique', schema: CRITIQUE_SCHEMA })
 
 return { designs, results, skipped, critique }

@@ -13,7 +13,9 @@ This round tested the first marks API: `shape`, `text`, `picture`, `around`, `st
   claims by writing looks of its own (`looks/*--critic.js`). It also reviewed the code and ranked
   the gaps.
 
-The structured reports are in `results.json` and the developers' notes are in `reports/`.
+The structured reports are in `results.json`, the developers' notes in `reports/` and their looks
+in `looks/` (the paths in `results.json` are where the looks were during the round). The looks
+were written for the API of this round: later rounds changed it.
 
 ## Results
 
