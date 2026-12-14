@@ -60,7 +60,7 @@ const DATA = `${import.meta.env.BASE_URL}graphs/data/`;
 if (isWebGLEnabled(document.createElement('canvas'))) {
   // (without the layout's file the page runs the layout itself)
   let baked = fetch(DATA + 'chess-openings.layout.json').then(answer => (answer.ok ? answer.json() : null)).catch(() => null);
-  let pieces = loadPieces(`${import.meta.env.BASE_URL}pieces/rhosgfx/`);
+  let pieces = loadPieces(`${import.meta.env.BASE_URL}pieces/cburnett/`);
   Promise.all([loadLabelledGraph('Chess openings'), baked, pieces]).then(([graph, map]) => show(graph, map));
 } else {
   document.body.classList.add('no-webgl');

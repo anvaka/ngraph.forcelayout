@@ -7,8 +7,8 @@ If you drop any `.dot` file into the browser window the demo will attempt to vis
 There is a second page, `chess.html` (the code is in `src/chess/`). It is a map of 3,866 named
 chess openings. Every node is a board with the position after the opening's moves, drawn by code
 from the moves, with the name under it. The page shows a layout that knows the size of its nodes,
-and a picture in each node. The pieces are the RhosGFX set (CC0) from lichess, in
-`public/pieces/rhosgfx`, with the black pieces recoloured from terracotta to charcoal.
+and a picture in each node. The pieces are Colin M.L. Burnett's set from Wikimedia Commons, in
+`public/pieces/cburnett`, used under the BSD licence (see `LICENSE.txt` in that folder).
 
 When you select an opening, a panel shows the line that leads to it and the lines that continue
 it, so you can step along them. On a small screen the panel is a sheet at the bottom (or a column

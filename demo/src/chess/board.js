@@ -2,8 +2,8 @@
 // The same function draws the small boards in the nodes (the view's icons module calls it with
 // the size it needs, so a board is sharp at any zoom) and the large one beside the graph.
 //
-// The pieces are RhosGFX's set from lichess (CC0), one SVG file each in public/pieces/rhosgfx,
-// with the black pieces in charcoal instead of terracotta: red is hard to read on brown squares.
+// The pieces are Colin M.L. Burnett's set from Wikimedia Commons (BSD licence, see LICENSE.txt
+// next to them), one SVG file each in public/pieces/cburnett.
 // loadPieces() draws each of them once at a few sizes, and a piece is drawn from the smallest of
 // those that is as large as its square: a picture shrunk to a tenth of its size shimmers.
 
@@ -14,8 +14,8 @@ export const COLORS = {
   movedLight: '#cdd26a',
   movedDark: '#aaa23a',
   // The dots that stand for pieces on squares too small for them, in the pieces' own colors
-  white: '#fff2d4',
-  black: '#2e2a28'
+  white: '#ffffff',
+  black: '#000000'
 };
 
 // Squares narrower than this many pixels get dots for pieces
