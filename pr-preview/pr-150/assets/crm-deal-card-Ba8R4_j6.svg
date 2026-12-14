@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="350" viewBox="0 0 680 350">
+  <defs>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1e2533" flood-opacity="0.10"/>
+    </filter>
+    <marker id="arr" viewBox="0 0 8 7" refX="8" refY="3.5" markerWidth="8" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L8,3.5 L0,7 z" fill="#8a94a6"/>
+    </marker>
+    <g id="clock" fill="none" stroke-width="1.3" stroke-linecap="round">
+      <circle r="5"/>
+      <path d="M0,-2.6 V0 L1.8,1.4"/>
+    </g>
+  </defs>
+  <rect width="680" height="350" fill="#eef1f6"/>
+
+  <!-- links: relationship between deals, side to side, labelled -->
+  <g fill="none" stroke="#8a94a6" stroke-width="1.5" marker-end="url(#arr)">
+    <path d="M260,168 C312,168 306,94 356,94"/>
+    <path d="M260,192 C330,192 326,264 396,264"/>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="10" font-weight="600" text-anchor="middle">
+    <rect x="283" y="122" width="46" height="16" rx="8" fill="#ffffff" stroke="#d5dbe5"/>
+    <text x="306" y="133.5" fill="#5b6577">upsell</text>
+    <rect x="300" y="220" width="54" height="16" rx="8" fill="#ffffff" stroke="#d5dbe5"/>
+    <text x="327" y="231.5" fill="#5b6577">referral</text>
+  </g>
+
+  <!-- node: Corvid Labs pilot (closed won) -->
+  <g transform="translate(30,116)" font-family="system-ui, sans-serif">
+    <rect width="230" height="128" rx="10" fill="#ffffff" stroke="#dde3ec" filter="url(#shadow)"/>
+    <rect x="14" y="14" width="30" height="30" rx="7" fill="#1f2937"/>
+    <text x="29" y="33.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">CL</text>
+    <text x="54" y="26" font-size="13" font-weight="700" fill="#1e2533">Corvid Labs</text>
+    <text x="54" y="41" font-size="11.5" fill="#5b6577">Pilot · 20 seats</text>
+    <text x="14" y="72" font-size="20" font-weight="800" fill="#1e2533">$9,800</text>
+    <rect x="145" y="57" width="71" height="18" rx="9" fill="#e6fcf5"/>
+    <text x="180.5" y="69.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0b8a63">Closed won</text>
+    <rect x="14" y="84" width="162" height="6" rx="3" fill="#e8ecf2"/>
+    <rect x="14" y="84" width="162" height="6" rx="3" fill="#12b886"/>
+    <text x="216" y="91" text-anchor="end" font-size="10.5" font-weight="700" fill="#5b6577">100%</text>
+    <path d="M0,101 H230" stroke="#edf0f5"/>
+    <circle cx="23" cy="114" r="9" fill="#6366f1"/>
+    <text x="23" y="117" text-anchor="middle" font-size="8.5" font-weight="700" fill="#ffffff">JK</text>
+    <text x="37" y="118" font-size="10.5" fill="#5b6577">Jen K.</text>
+    <path d="M148,114 L151,117 L156.5,110.5" fill="none" stroke="#0b8a63" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="216" y="118" text-anchor="end" font-size="10.5" fill="#0b8a63">Won Mar 3</text>
+  </g>
+
+  <!-- node: Corvid Labs expansion (negotiation) -->
+  <g transform="translate(360,30)" font-family="system-ui, sans-serif">
+    <rect width="230" height="128" rx="10" fill="#ffffff" stroke="#dde3ec" filter="url(#shadow)"/>
+    <rect x="14" y="14" width="30" height="30" rx="7" fill="#1f2937"/>
+    <text x="29" y="33.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">CL</text>
+    <text x="54" y="26" font-size="13" font-weight="700" fill="#1e2533">Corvid Labs</text>
+    <text x="54" y="41" font-size="11.5" fill="#5b6577">Enterprise expansion</text>
+    <text x="14" y="72" font-size="20" font-weight="800" fill="#1e2533">$48,000</text>
+    <rect x="137" y="57" width="79" height="18" rx="9" fill="#fff4db"/>
+    <text x="176.5" y="69.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="#b26a00">Negotiation</text>
+    <rect x="14" y="84" width="162" height="6" rx="3" fill="#e8ecf2"/>
+    <rect x="14" y="84" width="113.4" height="6" rx="3" fill="#f59f00"/>
+    <text x="216" y="91" text-anchor="end" font-size="10.5" font-weight="700" fill="#5b6577">70%</text>
+    <path d="M0,101 H230" stroke="#edf0f5"/>
+    <circle cx="23" cy="114" r="9" fill="#6366f1"/>
+    <text x="23" y="117" text-anchor="middle" font-size="8.5" font-weight="700" fill="#ffffff">JK</text>
+    <text x="37" y="118" font-size="10.5" fill="#5b6577">Jen K.</text>
+    <use href="#clock" x="141" y="114.5" stroke="#8a94a6"/>
+    <text x="216" y="118" text-anchor="end" font-size="10.5" fill="#5b6577">12 d in stage</text>
+  </g>
+
+  <!-- node: Bluefin Health rollout (proposal, hot, stale) -->
+  <g transform="translate(400,200)" font-family="system-ui, sans-serif">
+    <rect width="230" height="128" rx="10" fill="#ffffff" stroke="#dde3ec" filter="url(#shadow)"/>
+    <rect x="14" y="14" width="30" height="30" rx="7" fill="#0ea5e9"/>
+    <text x="29" y="33.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">BH</text>
+    <text x="54" y="26" font-size="13" font-weight="700" fill="#1e2533">Bluefin Health</text>
+    <text x="54" y="41" font-size="11.5" fill="#5b6577">Clinic network rollout</text>
+    <path d="M209,13 C214,18 217,21 217,26 C217,30.5 213.5,33.5 209,33.5 C204.5,33.5 201,30.5 201,26.5 C201,23.5 203,21.5 204.5,20 C204.5,23 206,24.5 207.5,24.5 C207,21 207.5,16.5 209,13 Z" fill="#ff6b35"/>
+    <path d="M209,25 C211.5,27 212.5,28.5 212.5,30 C212.5,32 211,33.5 209,33.5 C207,33.5 205.5,32 205.5,30.2 C205.5,28.5 207,26.5 209,25 Z" fill="#ffc94d"/>
+    <text x="14" y="72" font-size="20" font-weight="800" fill="#1e2533">$126,500</text>
+    <rect x="154" y="57" width="62" height="18" rx="9" fill="#f0ebff"/>
+    <text x="185" y="69.5" text-anchor="middle" font-size="10.5" font-weight="700" fill="#5f3dc4">Proposal</text>
+    <rect x="14" y="84" width="162" height="6" rx="3" fill="#e8ecf2"/>
+    <rect x="14" y="84" width="72.9" height="6" rx="3" fill="#7c5cff"/>
+    <text x="216" y="91" text-anchor="end" font-size="10.5" font-weight="700" fill="#5b6577">45%</text>
+    <path d="M0,101 H230" stroke="#edf0f5"/>
+    <circle cx="23" cy="114" r="9" fill="#f43f5e"/>
+    <text x="23" y="117" text-anchor="middle" font-size="8.5" font-weight="700" fill="#ffffff">AR</text>
+    <text x="37" y="118" font-size="10.5" fill="#5b6577">Ana R.</text>
+    <use href="#clock" x="136" y="114.5" stroke="#d64545"/>
+    <text x="216" y="118" text-anchor="end" font-size="10.5" font-weight="700" fill="#d64545">34 d in stage</text>
+  </g>
+</svg>

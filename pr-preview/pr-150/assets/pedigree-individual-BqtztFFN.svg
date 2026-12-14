@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="620" height="380" viewBox="0 0 620 380">
+  <rect width="620" height="380" fill="#fbfaf6"/>
+
+  <!-- generation labels (row furniture, not nodes) -->
+  <g font-family="serif" font-size="18" fill="#9a9488" text-anchor="middle">
+    <text x="52" y="96">I</text>
+    <text x="52" y="266">II</text>
+  </g>
+
+  <!-- links: partner line, descent line from the union, sibship line, child drops -->
+  <g stroke="#1d1d1b" stroke-width="1.6" fill="none" stroke-linecap="square">
+    <path d="M222 90 H338"/>
+    <path d="M280 90 V206"/>
+    <path d="M200 206 H360"/>
+    <path d="M200 206 V238"/>
+    <path d="M360 206 V238"/>
+  </g>
+
+  <!-- I-1: male, deceased, two conditions (left half / right half) -->
+  <g transform="translate(200 90)">
+    <rect x="-22" y="-22" width="22" height="44" fill="#2f5d8a"/>
+    <rect x="0" y="-22" width="22" height="44" fill="#c98a1b"/>
+    <rect x="-22" y="-22" width="44" height="44" fill="none" stroke="#1d1d1b" stroke-width="2"/>
+    <path d="M-32 32 L32 -32" stroke="#1d1d1b" stroke-width="2"/>
+    <g font-family="serif" text-anchor="middle" fill="#3b3833">
+      <text y="46" font-size="12" font-weight="700" fill="#1d1d1b">I-1</text>
+      <text y="61" font-size="11">d. 2009 · 71 y</text>
+      <text y="75" font-size="11">prostate ca. 64</text>
+      <text y="89" font-size="11">pancreatic ca. 70</text>
+    </g>
+  </g>
+
+  <!-- I-2: female, living, carrier (dot) -->
+  <g transform="translate(360 90)">
+    <circle r="22" fill="#ffffff" stroke="#1d1d1b" stroke-width="2"/>
+    <circle r="6.5" fill="#1d1d1b"/>
+    <g font-family="serif" text-anchor="middle" fill="#3b3833">
+      <text y="46" font-size="12" font-weight="700" fill="#1d1d1b">I-2</text>
+      <text y="61" font-size="11">82 y</text>
+      <text y="75" font-size="10.5" font-family="monospace">E+ BRCA2</text>
+    </g>
+  </g>
+
+  <!-- II-1: female, affected, proband -->
+  <g transform="translate(200 260)">
+    <circle r="22" fill="#b8475f" stroke="#1d1d1b" stroke-width="2"/>
+    <path d="M-44 44 L-21 21" stroke="#1d1d1b" stroke-width="1.8"/>
+    <path d="M-18 18 L-29.5 22.5 L-22.5 29.5 Z" fill="#1d1d1b"/>
+    <text x="-50" y="49" font-family="serif" font-size="13" font-weight="700" fill="#1d1d1b" text-anchor="middle">P</text>
+    <g font-family="serif" text-anchor="middle" fill="#3b3833">
+      <text y="46" font-size="12" font-weight="700" fill="#1d1d1b">II-1</text>
+      <text y="61" font-size="11">52 y</text>
+      <text y="75" font-size="11">breast ca. 44</text>
+      <text y="89" font-size="10.5" font-family="monospace">E+ BRCA2</text>
+    </g>
+  </g>
+
+  <!-- II-2: male, unaffected, tested negative -->
+  <g transform="translate(360 260)">
+    <rect x="-22" y="-22" width="44" height="44" fill="#ffffff" stroke="#1d1d1b" stroke-width="2"/>
+    <g font-family="serif" text-anchor="middle" fill="#3b3833">
+      <text y="46" font-size="12" font-weight="700" fill="#1d1d1b">II-2</text>
+      <text y="61" font-size="11">49 y</text>
+      <text y="75" font-size="10.5" font-family="monospace">E− BRCA2</text>
+    </g>
+  </g>
+
+  <!-- legend -->
+  <g transform="translate(456 60)" font-family="serif" font-size="11" fill="#3b3833">
+    <text font-size="10" letter-spacing="1.5" fill="#9a9488">KEY</text>
+    <path d="M0 8 H130" stroke="#d9d4c7" stroke-width="1"/>
+    <rect x="0" y="18" width="11" height="11" fill="#2f5d8a" stroke="#1d1d1b" stroke-width="1"/>
+    <text x="20" y="27">prostate cancer</text>
+    <rect x="0" y="38" width="11" height="11" fill="#c98a1b" stroke="#1d1d1b" stroke-width="1"/>
+    <text x="20" y="47">pancreatic cancer</text>
+    <circle cx="5.5" cy="63.5" r="5.5" fill="#b8475f" stroke="#1d1d1b" stroke-width="1"/>
+    <text x="20" y="67">breast cancer</text>
+    <circle cx="5.5" cy="83.5" r="5.5" fill="#ffffff" stroke="#1d1d1b" stroke-width="1"/>
+    <circle cx="5.5" cy="83.5" r="1.8" fill="#1d1d1b"/>
+    <text x="20" y="87">carrier</text>
+    <rect x="0" y="98" width="11" height="11" fill="#ffffff" stroke="#1d1d1b" stroke-width="1"/>
+    <path d="M-3 112 L14 95" stroke="#1d1d1b" stroke-width="1"/>
+    <text x="20" y="107">deceased</text>
+    <path d="M-2 128 L6 120" stroke="#1d1d1b" stroke-width="1.2"/>
+    <path d="M8 118 L2.5 120.2 L5.8 123.5 Z" fill="#1d1d1b"/>
+    <text x="20" y="127">proband</text>
+    <text x="0" y="147" font-family="monospace" font-size="10">E+ / E−</text>
+    <text x="52" y="147">tested +/−</text>
+  </g>
+</svg>

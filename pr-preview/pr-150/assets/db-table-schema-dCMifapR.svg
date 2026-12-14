@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="300" viewBox="0 0 840 300">
+  <defs>
+    <!-- key pictogram, centred on (0,0), 16 x 8 -->
+    <g id="key">
+      <circle cx="-4" cy="0" r="3.3" fill="none" stroke-width="1.7"/>
+      <path d="M-0.7,0 H7 M4.5,0 V3 M7,0 V2.4" fill="none" stroke-width="1.7" stroke-linecap="round"/>
+    </g>
+  </defs>
+  <rect width="840" height="300" fill="#16181d"/>
+
+  <!-- links: from a column's port to the referenced column's port -->
+  <g fill="none" stroke="#7aa2ff" stroke-width="1.5" stroke-linecap="round">
+    <!-- users.id (one) to orders.user_id (many, mandatory) -->
+    <path d="M254,105 H266 C290,105 268,187 290,187 H306"/>
+    <path d="M258,99 V111 M262,99 V111"/>
+    <path d="M294,182 V192 M298,187 L306,182 M298,187 L306,192"/>
+    <!-- orders.id (one) to invoices.order_id (zero or many) -->
+    <path d="M534,165 C556,165 548,107 568,107 H586"/>
+    <path d="M538,159 V171 M542,159 V171"/>
+    <circle cx="573" cy="107" r="3.5" fill="#16181d"/>
+    <path d="M578,107 L586,102 M578,107 L586,112"/>
+  </g>
+
+  <!-- node: public.users -->
+  <g transform="translate(30,60)" font-family="ui-monospace, monospace">
+    <rect width="220" height="122" rx="6" fill="#1f2229" stroke="#333846"/>
+    <path d="M0,34 V6 A6,6 0 0 1 6,0 H214 A6,6 0 0 1 220,6 V34 Z" fill="#3b5bdb"/>
+    <text x="12" y="22" font-size="13" fill="#ffffff"><tspan fill-opacity="0.65">public.</tspan><tspan font-weight="700">users</tspan></text>
+    <rect x="168" y="9" width="42" height="16" rx="8" fill="#ffffff" fill-opacity="0.2"/>
+    <text x="189" y="21" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="600" fill="#ffffff">12.4k</text>
+    <g stroke="#2a2e38"><path d="M0,56 H220 M0,78 H220 M0,100 H220"/></g>
+    <use href="#key" x="18" y="45" stroke="#f5c542"/>
+    <g font-size="12" fill="#e6e8ee">
+      <text x="32" y="49" font-weight="700">id</text>
+      <text x="32" y="71">email</text>
+      <text x="32" y="93">display_name</text>
+      <text x="32" y="115">created_at</text>
+    </g>
+    <g font-size="11" fill="#8a93a6" text-anchor="end">
+      <text x="208" y="49">uuid</text>
+      <text x="208" y="71">citext</text>
+      <text x="208" y="93">text<tspan fill="#c0841a">?</tspan></text>
+      <text x="208" y="115">timestamptz</text>
+    </g>
+    <circle cx="220" cy="45" r="4" fill="#16181d" stroke="#7aa2ff" stroke-width="2"/>
+  </g>
+
+  <!-- node: public.orders (selected) -->
+  <g transform="translate(310,120)" font-family="ui-monospace, monospace">
+    <rect width="220" height="144" rx="6" fill="#1f2229" stroke="#7aa2ff" stroke-width="1.5"/>
+    <path d="M0,34 V6 A6,6 0 0 1 6,0 H214 A6,6 0 0 1 220,6 V34 Z" fill="#3b5bdb"/>
+    <text x="12" y="22" font-size="13" fill="#ffffff"><tspan fill-opacity="0.65">public.</tspan><tspan font-weight="700">orders</tspan></text>
+    <rect x="168" y="9" width="42" height="16" rx="8" fill="#ffffff" fill-opacity="0.2"/>
+    <text x="189" y="21" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="600" fill="#ffffff">98.1k</text>
+    <rect x="0.75" y="56" width="218.5" height="22" fill="#263252"/>
+    <g stroke="#2a2e38"><path d="M0,56 H220 M0,78 H220 M0,100 H220 M0,122 H220"/></g>
+    <use href="#key" x="18" y="45" stroke="#f5c542"/>
+    <use href="#key" x="18" y="67" stroke="#7aa2ff"/>
+    <g font-size="12" fill="#e6e8ee">
+      <text x="32" y="49" font-weight="700">id</text>
+      <text x="32" y="71">user_id</text>
+      <text x="32" y="93">status</text>
+      <text x="32" y="115">total_cents</text>
+      <text x="32" y="137">placed_at</text>
+    </g>
+    <g font-size="11" fill="#8a93a6" text-anchor="end">
+      <text x="208" y="49">bigint</text>
+      <text x="208" y="71">uuid</text>
+      <text x="208" y="93">order_status</text>
+      <text x="208" y="115">integer</text>
+      <text x="208" y="137">timestamptz<tspan fill="#c0841a">?</tspan></text>
+    </g>
+    <circle cx="0" cy="67" r="4" fill="#16181d" stroke="#7aa2ff" stroke-width="2"/>
+    <circle cx="220" cy="45" r="4" fill="#16181d" stroke="#7aa2ff" stroke-width="2"/>
+  </g>
+
+  <!-- node: billing.invoices (other schema: amber header) -->
+  <g transform="translate(590,40)" font-family="ui-monospace, monospace">
+    <rect width="220" height="122" rx="6" fill="#1f2229" stroke="#333846"/>
+    <path d="M0,34 V6 A6,6 0 0 1 6,0 H214 A6,6 0 0 1 220,6 V34 Z" fill="#b8730f"/>
+    <text x="12" y="22" font-size="13" fill="#ffffff"><tspan fill-opacity="0.7">billing.</tspan><tspan font-weight="700">invoices</tspan></text>
+    <rect x="168" y="9" width="42" height="16" rx="8" fill="#ffffff" fill-opacity="0.2"/>
+    <text x="189" y="21" text-anchor="middle" font-family="system-ui, sans-serif" font-size="10" font-weight="600" fill="#ffffff">1.9k</text>
+    <g stroke="#2a2e38"><path d="M0,56 H220 M0,78 H220 M0,100 H220"/></g>
+    <use href="#key" x="18" y="45" stroke="#f5c542"/>
+    <use href="#key" x="18" y="67" stroke="#7aa2ff"/>
+    <g font-size="12" fill="#e6e8ee">
+      <text x="32" y="49" font-weight="700">id</text>
+      <text x="32" y="71">order_id</text>
+      <text x="32" y="93">amount_cents</text>
+      <text x="32" y="115">issued_at</text>
+    </g>
+    <g font-size="11" fill="#8a93a6" text-anchor="end">
+      <text x="208" y="49">bigint</text>
+      <text x="208" y="71">bigint</text>
+      <text x="208" y="93">integer</text>
+      <text x="208" y="115">timestamptz</text>
+    </g>
+    <circle cx="0" cy="67" r="4" fill="#16181d" stroke="#7aa2ff" stroke-width="2"/>
+  </g>
+</svg>

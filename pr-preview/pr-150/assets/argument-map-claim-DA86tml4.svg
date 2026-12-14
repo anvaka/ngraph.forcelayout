@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="580" viewBox="0 0 760 580">
+  <defs>
+    <filter id="lift" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#3a3020" flood-opacity="0.16"/>
+    </filter>
+    <marker id="arrowPro" viewBox="0 0 10 8" refX="10" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 L10 4 L0 8 Z" fill="#2f7d4f"/>
+    </marker>
+    <marker id="arrowCon" viewBox="0 0 10 8" refX="10" refY="4" markerWidth="10" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0 0 L10 4 L0 8 Z" fill="#b5402f"/>
+    </marker>
+    <clipPath id="clipP1"><rect x="40" y="230" width="230" height="150" rx="6"/></clipPath>
+    <clipPath id="clipC1"><rect x="490" y="230" width="230" height="132" rx="6"/></clipPath>
+    <clipPath id="clipR1"><rect x="490" y="420" width="230" height="132" rx="6"/></clipPath>
+  </defs>
+
+  <rect width="760" height="580" fill="#f3efe6"/>
+
+  <!-- ===== links: child top-centre -> parent edge, arrow into the parent ===== -->
+  <path d="M155 230 L288.1 146" stroke="#2f7d4f" stroke-width="2" fill="none" marker-end="url(#arrowPro)"/>
+  <path d="M605 230 L471.9 146" stroke="#b5402f" stroke-width="2" fill="none" marker-end="url(#arrowCon)"/>
+  <path d="M605 420 L605 362" stroke="#b5402f" stroke-width="2" fill="none" marker-end="url(#arrowCon)"/>
+  <!-- stance glyphs at link midpoints -->
+  <g transform="translate(221.5 188)">
+    <circle r="9" fill="#fffdf8" stroke="#2f7d4f" stroke-width="1.5"/>
+    <path d="M-4 0 H4 M0 -4 V4" stroke="#2f7d4f" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(538.5 188)">
+    <circle r="9" fill="#fffdf8" stroke="#b5402f" stroke-width="1.5"/>
+    <path d="M-4 0 H4" stroke="#b5402f" stroke-width="2" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(605 391)">
+    <circle r="9" fill="#fffdf8" stroke="#b5402f" stroke-width="1.5"/>
+    <path d="M-4 0 H4" stroke="#b5402f" stroke-width="2" stroke-linecap="round"/>
+  </g>
+
+  <!-- ===== THESIS ===== -->
+  <g filter="url(#lift)">
+    <rect x="230" y="30" width="300" height="116" rx="6" fill="#fffdf8" stroke="#2b2a28" stroke-width="1.5"/>
+  </g>
+  <path d="M236 30 H524 A6 6 0 0 1 530 36 V54 H230 V36 A6 6 0 0 1 236 30 Z" fill="#2b2a28"/>
+  <text x="246" y="46" font-family="system-ui, sans-serif" font-size="10" font-weight="700" letter-spacing="1.6" fill="#fffdf8">THESIS</text>
+  <text x="514" y="46" font-family="monospace" font-size="10" fill="#bdb6a8" text-anchor="end">§1</text>
+  <g font-family="serif" font-size="15" font-weight="700" fill="#1f1d1a">
+    <text x="246" y="80">Cities should make public transit</text>
+    <text x="246" y="100">free at the point of use.</text>
+  </g>
+  <path d="M246 114 H514" stroke="#e4ddcf"/>
+  <g fill="#5b5850">
+    <rect x="246" y="133" width="5" height="3"/><rect x="253" y="132" width="5" height="4"/><rect x="260" y="128" width="5" height="8"/><rect x="267" y="122" width="5" height="14"/><rect x="274" y="124" width="5" height="12"/>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="10.5" fill="#8a8476">
+    <text x="286" y="135">41 votes</text>
+    <path d="M421.5 125 h10 a1.5 1.5 0 0 1 1.5 1.5 v6 a1.5 1.5 0 0 1 -1.5 1.5 h-6 l-3 2.5 v-2.5 h-1 a1.5 1.5 0 0 1 -1.5 -1.5 v-6 a1.5 1.5 0 0 1 1.5 -1.5 z" fill="none" stroke="#8a8476" stroke-width="1.2"/>
+    <text x="437" y="135">23</text>
+    <path d="M459 135 l4 -7 l4 7 z" fill="#2f7d4f"/>
+    <text x="470" y="135" fill="#2f7d4f">14</text>
+    <path d="M489 128 l4 7 l4 -7 z" fill="#b5402f"/>
+    <text x="500" y="135" fill="#b5402f">11</text>
+  </g>
+
+  <!-- ===== PRO §1.1 ===== -->
+  <g filter="url(#lift)">
+    <rect x="40" y="230" width="230" height="150" rx="6" fill="#fffdf8" stroke="#d6cfbf"/>
+  </g>
+  <rect x="40" y="230" width="5" height="150" fill="#2f7d4f" clip-path="url(#clipP1)"/>
+  <rect x="56" y="240" width="34" height="15" rx="3" fill="#e2efe6"/>
+  <text x="73" y="251" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.8" fill="#2f7d4f">PRO</text>
+  <text x="258" y="251" text-anchor="end" font-family="monospace" font-size="10" fill="#9a9384">§1.1</text>
+  <g font-family="serif" font-size="13.5" fill="#23211d">
+    <text x="56" y="278">Without fares, buses board</text>
+    <text x="56" y="296">through every door, so stops</text>
+    <text x="56" y="314">get shorter and the whole</text>
+    <text x="56" y="332">route runs faster.</text>
+  </g>
+  <path d="M56 346 H258" stroke="#ebe5d8"/>
+  <g fill="#2f7d4f">
+    <rect x="56" y="367" width="5" height="1"/><rect x="63" y="366" width="5" height="2"/><rect x="70" y="362.4" width="5" height="5.6"/><rect x="77" y="354" width="5" height="14"/><rect x="84" y="358.7" width="5" height="9.3"/>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="10.5" fill="#8a8476">
+    <text x="96" y="367">34 votes</text>
+    <path d="M171.5 357 h10 a1.5 1.5 0 0 1 1.5 1.5 v6 a1.5 1.5 0 0 1 -1.5 1.5 h-6 l-3 2.5 v-2.5 h-1 a1.5 1.5 0 0 1 -1.5 -1.5 v-6 a1.5 1.5 0 0 1 1.5 -1.5 z" fill="none" stroke="#8a8476" stroke-width="1.2"/>
+    <text x="187" y="367">12</text>
+    <path d="M211 367 l4 -7 l4 7 z" fill="#2f7d4f"/>
+    <text x="222" y="367" fill="#2f7d4f">3</text>
+    <path d="M235 360 l4 7 l4 -7 z" fill="#b5402f"/>
+    <text x="246" y="367" fill="#b5402f">2</text>
+  </g>
+
+  <!-- ===== CON §1.2 ===== -->
+  <g filter="url(#lift)">
+    <rect x="490" y="230" width="230" height="132" rx="6" fill="#fffdf8" stroke="#d6cfbf"/>
+  </g>
+  <rect x="490" y="230" width="5" height="132" fill="#b5402f" clip-path="url(#clipC1)"/>
+  <rect x="506" y="240" width="34" height="15" rx="3" fill="#f6e1dc"/>
+  <text x="523" y="251" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.8" fill="#b5402f">CON</text>
+  <text x="708" y="251" text-anchor="end" font-family="monospace" font-size="10" fill="#9a9384">§1.2</text>
+  <g font-family="serif" font-size="13.5" fill="#23211d">
+    <text x="506" y="278">Fare money is steady income;</text>
+    <text x="506" y="296">without it, service hinges on</text>
+    <text x="506" y="314">a budget fight every year.</text>
+  </g>
+  <path d="M506 328 H708" stroke="#ebe5d8"/>
+  <g fill="#b5402f">
+    <rect x="506" y="344.9" width="5" height="5.1"/><rect x="513" y="338.5" width="5" height="11.5"/><rect x="520" y="336" width="5" height="14"/><rect x="527" y="343.6" width="5" height="6.4"/><rect x="534" y="347.5" width="5" height="2.5"/>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="10.5" fill="#8a8476">
+    <text x="546" y="349">31 votes</text>
+    <path d="M621.5 339 h10 a1.5 1.5 0 0 1 1.5 1.5 v6 a1.5 1.5 0 0 1 -1.5 1.5 h-6 l-3 2.5 v-2.5 h-1 a1.5 1.5 0 0 1 -1.5 -1.5 v-6 a1.5 1.5 0 0 1 1.5 -1.5 z" fill="none" stroke="#8a8476" stroke-width="1.2"/>
+    <text x="637" y="349">18</text>
+    <path d="M661 349 l4 -7 l4 7 z" fill="#2f7d4f"/>
+    <text x="672" y="349" fill="#2f7d4f">2</text>
+    <path d="M685 342 l4 7 l4 -7 z" fill="#b5402f"/>
+    <text x="696" y="349" fill="#b5402f">4</text>
+  </g>
+
+  <!-- ===== CON §1.2.1 (objection to the con) ===== -->
+  <g filter="url(#lift)">
+    <rect x="490" y="420" width="230" height="132" rx="6" fill="#fffdf8" stroke="#d6cfbf"/>
+  </g>
+  <rect x="490" y="420" width="5" height="132" fill="#b5402f" clip-path="url(#clipR1)"/>
+  <rect x="506" y="430" width="34" height="15" rx="3" fill="#f6e1dc"/>
+  <text x="523" y="441" text-anchor="middle" font-family="system-ui, sans-serif" font-size="9.5" font-weight="700" letter-spacing="0.8" fill="#b5402f">CON</text>
+  <g transform="translate(548 431)">
+    <path d="M3.5 1 h5.5 l3 3 v8 h-8.5 z" fill="none" stroke="#9a9384" stroke-width="1.1" stroke-linejoin="round"/>
+    <path d="M5.5 6 h5 M5.5 8.5 h5" stroke="#9a9384" stroke-width="1"/>
+    <text x="16" y="10" font-family="system-ui, sans-serif" font-size="10" fill="#9a9384">2 sources</text>
+  </g>
+  <text x="708" y="441" text-anchor="end" font-family="monospace" font-size="10" fill="#9a9384">§1.2.1</text>
+  <g font-family="serif" font-size="13.5" fill="#23211d">
+    <text x="506" y="468">On most large networks, fares</text>
+    <text x="506" y="486">already cover well under half</text>
+    <text x="506" y="504">of operating costs.</text>
+  </g>
+  <path d="M506 518 H708" stroke="#ebe5d8"/>
+  <g fill="#b5402f">
+    <rect x="506" y="539.5" width="5" height="0.5"/><rect x="513" y="537.5" width="5" height="2.5"/><rect x="520" y="533.6" width="5" height="6.4"/><rect x="527" y="528.5" width="5" height="11.5"/><rect x="534" y="526" width="5" height="14"/>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="10.5" fill="#8a8476">
+    <text x="546" y="539">27 votes</text>
+    <path d="M621.5 529 h10 a1.5 1.5 0 0 1 1.5 1.5 v6 a1.5 1.5 0 0 1 -1.5 1.5 h-6 l-3 2.5 v-2.5 h-1 a1.5 1.5 0 0 1 -1.5 -1.5 v-6 a1.5 1.5 0 0 1 1.5 -1.5 z" fill="none" stroke="#8a8476" stroke-width="1.2"/>
+    <text x="637" y="539">5</text>
+    <path d="M661 539 l4 -7 l4 7 z" fill="#2f7d4f"/>
+    <text x="672" y="539" fill="#2f7d4f">1</text>
+    <path d="M685 532 l4 7 l4 -7 z" fill="#b5402f"/>
+    <text x="696" y="539" fill="#b5402f">0</text>
+  </g>
+</svg>
