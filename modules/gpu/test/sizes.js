@@ -49,3 +49,12 @@ test('the push over one grid can be asked for, and runs', () => {
   assert.equal(sizes.pairs(), 'grid');
   assert.ok(plan.runs, plan.reasons.join('; '));
 });
+
+test('rooms off the middle of the nodes run too: the push adds into the forces itself', () => {
+  // Discs 6 across with a name under each, 14 wide and 3 high, 1 below the disc
+  const room = () => [-7, -7, 7, 3];
+  const { plan } = planOf(200, 100, () => 6, { room });
+  assert.ok(plan.runs, plan.reasons.join('; '));
+  const push = plan.stages.find(stage => stage.stage === 'sizePush');
+  assert.ok(push && push.runs, 'the push between rooms is a pair formula to the GPU');
+});

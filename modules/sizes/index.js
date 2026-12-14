@@ -25,6 +25,12 @@
  *
  * Sizes are in layout units, the units of `springLength`. A box has its sides along the axes.
  *
+ * A node may also have a room (`options.room`): the box that no other node may cover, when it
+ * is not the node's own size, such as a disc with its name under it. The room can lie off the
+ * node's middle. Springs then still run from border to border of the node's size (where links
+ * end), and the push, separate() and spread() keep the rooms apart, along the line between the
+ * middles of the rooms.
+ *
  * What was tried and did not work:
  *  - moving nodes that overlap apart on every step, as hard contact, from the start (nodes can
  *    no longer pass through each other, and the layout stays tangled: four times the crossings
@@ -51,6 +57,9 @@ export default function addSizes(layout, options = {}) {
   const D = store.D;
   const sizeOf = options.size;
   if (typeof sizeOf !== 'function') throw new Error('Sizes need a size(node) function');
+  const roomOf = options.room;
+  if (roomOf !== undefined && typeof roomOf !== 'function') throw new Error('room should be a function room(node)');
+  const rooms = typeof roomOf === 'function';
   const margin = options.margin === undefined ? 1 : options.margin;
   if (!(margin >= 0 && margin < Infinity)) throw new Error('The margin between nodes should be a finite number that is not negative');
   const stiffness = options.stiffness === undefined ? STIFFNESS : options.stiffness;
@@ -64,10 +73,21 @@ export default function addSizes(layout, options = {}) {
   store.define('sizeRound', Float64Array, 1, 0);
   store.define('sizeSide', Float64Array, 1, 0);
   store.define('sizeCharge', Float64Array, 1, 1);
-  // Two nodes can overlap only when their centers are closer than the sum of their extents.
-  // `reach` is twice the largest extent: no two centers of nodes that overlap are farther apart.
+  // With rooms: half of every side of a node's room, where its middle is from the node's
+  // position, and whether it is a disc (a node with no room of its own: its size)
+  if (rooms) {
+    store.define('roomHalf', Float64Array, D, 0);
+    store.define('roomShift', Float64Array, D, 0);
+    store.define('roomRound', Float64Array, 1, 0);
+  }
+  // Two nodes can overlap only when the middles of their rooms are closer than the sum of their
+  // extents. `reach` is twice the largest extent and shift: no two positions of nodes that
+  // overlap are farther apart.
   let extent = new Float64Array(0);
   let reach = 0;
+  // The middles of the rooms (positions plus shifts), when rooms are off the positions
+  let middles = new Float64Array(0);
+  let shifted = false;
   const levels = createLevels(D);
   // The form of the push that is in the step now
   let pushes = null;
@@ -136,8 +156,32 @@ export default function addSizes(layout, options = {}) {
       if (pushes) simulator.removeStage('sizePush');
       if (options.charge !== false) simulator.repulsionCharge(chargeBefore);
       ['sizeHalf', 'sizeRound', 'sizeSide', 'sizeCharge'].forEach(name => store.remove(name));
+      if (rooms) ['roomHalf', 'roomShift', 'roomRound'].forEach(name => store.remove(name));
     }
   };
+
+  // What the push and separate() keep apart: the rooms, or the sizes when there are no rooms
+  function apart() {
+    if (!rooms) return { half: store.sizeHalf, round: store.sizeRound, shift: null };
+    return { half: store.roomHalf, round: store.roomRound, shift: shifted ? store.roomShift : null };
+  }
+
+  // The middles of the rooms: the positions themselves, or a copy moved by the shifts. What is
+  // moved in the copy goes back to the positions with putBack()
+  function middlesOf(shift) {
+    const pos = store.pos;
+    if (!shift) return pos;
+    const length = store.n * D;
+    if (middles.length < length) middles = new Float64Array(Math.max(length, (store.capacity || 0) * D));
+    for (let i = 0; i < length; i++) middles[i] = pos[i] + shift[i];
+    return middles;
+  }
+
+  function putBack(centers, shift) {
+    if (centers === store.pos) return;
+    const pos = store.pos;
+    for (let i = 0, length = store.n * D; i < length; i++) pos[i] = centers[i] - shift[i];
+  }
 
   function refresh() {
     const half = store.sizeHalf;
@@ -150,7 +194,8 @@ export default function addSizes(layout, options = {}) {
     const around = margin * Math.sqrt(D) / 2;
     let largest = 0;
     for (let row = 0; row < n; row++) {
-      const size = sizeOf(graph.getNode(bodies[row].id));
+      const node = graph.getNode(bodies[row].id);
+      const size = sizeOf(node);
       let sum = 0;
       let diagonal = 0;
       if (Array.isArray(size)) {
@@ -175,14 +220,62 @@ export default function addSizes(layout, options = {}) {
       }
       side[row] = sum / D;
       extent[row] = diagonal + around;
-      if (extent[row] > largest) largest = extent[row];
+      // How far from its position a node can touch another: its extent, and with a room off its
+      // middle, how far the room's middle is
+      let far = extent[row];
+      if (rooms) far = readRoom(row, node, around);
+      if (far > largest) largest = far;
     }
     reach = 2 * largest;
     store.changed('sizeHalf');
     store.changed('sizeRound');
     store.changed('sizeSide');
-    const count = levels.assign(extent, n, half, margin);
+    if (rooms) {
+      shifted = false;
+      const shift = store.roomShift;
+      for (let i = 0; i < n * D; i++) if (shift[i] !== 0) shifted = true;
+      store.changed('roomHalf');
+      store.changed('roomShift');
+      store.changed('roomRound');
+    }
+    const count = levels.assign(extent, n, rooms ? store.roomHalf : half, margin);
     if (stiffness > 0) pushWith(pairs === 'auto' ? (count > 1 ? 'levels' : 'grid') : pairs);
+  }
+
+  // Reads the room of the node in `row` into the room columns, after its size was read: the
+  // room's half sides, its middle from the position, and its extent (with `around`, the margin's
+  // share). Without a room of its own a node keeps its size. The room's mean side is the side
+  // the charge grows with: a disc with a long name under it takes the room of the two.
+  // Returns how far from the node's position its room can touch another.
+  function readRoom(row, node, around) {
+    const half = store.roomHalf;
+    const shift = store.roomShift;
+    const box = roomOf(node);
+    if (box === undefined || box === null) {
+      for (let k = 0; k < D; k++) {
+        half[row * D + k] = store.sizeHalf[row * D + k];
+        shift[row * D + k] = 0;
+      }
+      store.roomRound[row] = store.sizeRound[row];
+      return extent[row];
+    }
+    if (!Array.isArray(box) || box.length !== 2 * D) {
+      throw new Error(`A room in ${D} dimensions is [${D} lowest coordinates, ${D} highest], from the node's position`);
+    }
+    let diagonal = 0, offset = 0, sum = 0;
+    for (let k = 0; k < D; k++) {
+      const low = box[k], high = box[D + k];
+      if (!(low <= high && low > -Infinity && high < Infinity)) throw new Error('A room goes from its lowest to its highest coordinate, both finite');
+      half[row * D + k] = (high - low) / 2;
+      shift[row * D + k] = (high + low) / 2;
+      diagonal += half[row * D + k] * half[row * D + k];
+      offset += shift[row * D + k] * shift[row * D + k];
+      sum += high - low;
+    }
+    store.roomRound[row] = 0;
+    store.sizeSide[row] = sum / D;
+    extent[row] = Math.sqrt(diagonal) + around;
+    return extent[row] + Math.sqrt(offset);
   }
 
   // Puts the push into the step in one of its two forms
@@ -196,7 +289,7 @@ export default function addSizes(layout, options = {}) {
     simulator.addPairFormula('sizePush', {
       radius: () => reach,
       params: { margin, hard: context => stiffness * context.springCoefficient(), tiny: TINY },
-      formula: pushFormula(D),
+      formula: rooms ? roomPushFormula(D) : pushFormula(D),
       run: form === 'levels' ? pushOverLevels : undefined
     });
   }
@@ -208,10 +301,10 @@ export default function addSizes(layout, options = {}) {
   // would cost as much as there are pairs. So a node is pushed by its first PARTNERS partners
   // only: enough to make room, at a cost that does not grow with the crowd.
   function pushOverLevels() {
-    const pos = store.pos;
+    const { half, round, shift } = apart();
+    // (the middles of the rooms: the push runs along the line between them)
+    const pos = middlesOf(shift);
     const force = store.force;
-    const half = store.sizeHalf;
-    const round = store.sizeRound;
     const hard = stiffness * simulator.springCoefficient();
     levels.build(pos, store.n);
     levels.forEachPair((i, j) => {
@@ -247,8 +340,8 @@ export default function addSizes(layout, options = {}) {
   function spread() {
     const n = store.n;
     if (n < 2) return 1;
-    const pos = store.pos;
-    const half = store.sizeHalf;
+    const { half, shift } = apart();
+    const pos = middlesOf(shift);
     const pinned = store.pinned;
     const center = new Float64Array(D);
     for (let i = 0; i < n * D; i++) center[i % D] += pos[i] / n;
@@ -272,6 +365,7 @@ export default function addSizes(layout, options = {}) {
       if (pinned[row]) continue;
       for (let k = 0; k < D; k++) pos[row * D + k] = center[k] + (pos[row * D + k] - center[k]) * factor;
     }
+    putBack(pos, shift);
     store.changed('pos');
     return factor;
   }
@@ -282,9 +376,9 @@ export default function addSizes(layout, options = {}) {
 
   function separate({ maxSweeps = 1000 } = {}) {
     if (store.n < 2) return { sweeps: 0, overlaps: 0 };
-    const pos = store.pos;
-    const half = store.sizeHalf;
-    const round = store.sizeRound;
+    // The rooms are moved by their middles, and the positions follow at the end
+    const { half, round, shift } = apart();
+    const pos = middlesOf(shift);
     const pinned = store.pinned;
     // Nodes end up a little farther apart than the margin, so that rounding never leaves them closer
     const slack = 1e-9 * reach;
@@ -301,7 +395,7 @@ export default function addSizes(layout, options = {}) {
       // all the way jump over their neighbors. Pairs that part half of the way each would also
       // need as many sweeps as a row of nodes is long, squared, to make room in its middle.
       if (!pairSweeps) {
-        const grew = grow();
+        const grew = grow(pos, half, round);
         if (!grew) break;
         growths++;
         if (grew < MUCH_GROWTH || growths === MOST_GROWTHS) {
@@ -364,7 +458,10 @@ export default function addSizes(layout, options = {}) {
       });
       if (!moved) break;
     }
-    if (sweeps) store.changed('pos');
+    if (sweeps) {
+      putBack(pos, shift);
+      store.changed('pos');
+    }
     return { sweeps, overlaps: sweeps < maxSweeps ? stuck : overlaps() };
   }
 
@@ -380,11 +477,9 @@ export default function addSizes(layout, options = {}) {
   // nodes apart makes no new overlaps.
   //
   // Returns 0 when no nodes overlapped, and otherwise the most that a clump grew (at least 1).
-  function grow() {
+  // `pos` has the middles of the rooms (or the positions), `half` and `round` what separate() keeps apart
+  function grow(pos, half, round) {
     const n = store.n;
-    const pos = store.pos;
-    const half = store.sizeHalf;
-    const round = store.sizeRound;
     const pinned = store.pinned;
     if (!clumps || clumps.parent.length < n) {
       clumps = { parent: new Int32Array(n), count: new Int32Array(n), center: new Float64Array(n * D), need: new Float64Array(n * D), pairs: new Int32Array(n * D) };
@@ -486,9 +581,8 @@ export default function addSizes(layout, options = {}) {
 
   function overlaps() {
     if (store.n < 2) return 0;
-    const pos = store.pos;
-    const half = store.sizeHalf;
-    const round = store.sizeRound;
+    const { half, round, shift } = apart();
+    const pos = middlesOf(shift);
     let count = 0;
     levels.build(pos, store.n);
     levels.forEachPair((i, j) => {
@@ -566,6 +660,24 @@ function pushFormula(D) {
   const boxes = least(axes.map(k => `h${k} / a${k}`));
   lines.push(`need = (sizeRound_i > 0.5 && sizeRound_j > 0.5) ? h0 : r * ${boxes}`);
   lines.push('push = hard * max(0, need - r)');
+  return lines.join('; ');
+}
+
+// pushFormula() between rooms. A room's middle is the node's position moved by its shift, and
+// two rooms push apart along the line between their middles: the stage's own push runs along
+// the line between the positions, so this one adds into the forces itself.
+function roomPushFormula(D) {
+  const axes = axesOf(D);
+  const lines = ['c = pos_j + roomShift_j - pos_i - roomShift_i', 'rc = max(length(c), tiny)'];
+  for (const k of axes) {
+    lines.push(`h${k} = ${along('roomHalf_i', k)} + ${along('roomHalf_j', k)} + margin`);
+    lines.push(`a${k} = max(abs(${along('c', k)}), tiny)`);
+  }
+  const boxes = least(axes.map(k => `h${k} / a${k}`));
+  lines.push(`need = (roomRound_i > 0.5 && roomRound_j > 0.5) ? h0 : rc * ${boxes}`);
+  lines.push('s = hard * max(0, need - rc) / rc');
+  lines.push('force_i -= s * c');
+  lines.push('force_j += s * c');
   return lines.join('; ');
 }
 

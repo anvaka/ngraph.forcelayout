@@ -67,6 +67,13 @@ view.use(nameNodes);
   half of the room. A layout of points that gets sizes starts from the right scale then.
 * `springs`, `charge` (true): `false` leaves out the springs between borders (1 above), or the
   larger charges (2).
+* `room(node)`: the box that no other node may cover, when that is more than the node's size:
+  `[lowest x, lowest y, highest x, highest y]` from the node's position (in 3D
+  `[x0, y0, z0, x1, y1, z1]`), or nothing for the node's size. A disc with its name under it
+  has a room as wide as the name and as high as both, below the disc's middle. The springs still
+  end at the border of the node's size, where the links end, and the push, `separate()` and
+  `spread()` keep the rooms apart, along the line between the middles of the rooms. The view's
+  `nodeMarks()` gives a node's room from the marks it is made of.
 * `pairs` (`'auto'`): how the CPU finds the nodes that are close, for the push. The push is a
   pair formula either way, so another engine (WebGPU) runs it whatever this says, and the
   layout stays on that engine.
@@ -107,7 +114,9 @@ The springs, the charges and the push are formulas of the simulator:
   direction. A disc next to a box counts as the box around it.
 
 The module adds body columns `sizeHalf` (half of every side, D numbers), `sizeRound` (1 for a
-disc), `sizeSide` and `sizeCharge`.
+disc), `sizeSide` and `sizeCharge`. With rooms it adds `roomHalf` (half of every side of the
+room), `roomShift` (where the room's middle is from the node's position) and `roomRound` (1 when
+the room is the node's disc), and the push is the same formula between the rooms.
 
 `separate()` works in sweeps. Nodes that overlap, directly or through others, are a clump. A
 clump of three or more grows about its center, along each axis by what its pairs need on

@@ -413,6 +413,96 @@ test('nodes that touch several others come to rest', function (t) {
   });
 });
 
+// A disc of `diameter` with a box under it (a name), from the node's position: [lowest x,
+// lowest y, highest x, highest y]. The name is `wide` across and `high` tall, `gap` below the disc
+function discAndName(diameter, wide, high, gap) {
+  var r = diameter / 2, w = Math.max(r, wide / 2);
+  return [-w, -r - gap - high, w, r];
+}
+
+// Pairs of rooms that are closer than the margin, over all pairs: rooms are boxes
+function roomOverlapsOf(layout, roomOf, margin) {
+  var count = 0;
+  var ids = [];
+  layout.graph.forEachNode(function (node) { ids.push(node); });
+  for (var i = 0; i < ids.length; ++i) {
+    for (var j = i + 1; j < ids.length; ++j) {
+      var a = layout.getNodePosition(ids[i].id), b = layout.getNodePosition(ids[j].id);
+      var ra = roomOf(ids[i]), rb = roomOf(ids[j]);
+      var apart = a.x + ra[2] + margin <= b.x + rb[0] || b.x + rb[2] + margin <= a.x + ra[0] ||
+        a.y + ra[3] + margin <= b.y + rb[1] || b.y + rb[3] + margin <= a.y + ra[1];
+      if (!apart) count++;
+    }
+  }
+  return count;
+}
+
+test('a room off the middle of a node keeps others out, and links still end at the node', function (t) {
+  return sizes.then(function (addSizes) {
+    // Two discs 4 across, one above the other: the discs are 6 apart and don't touch, but the
+    // name under the upper one, 10 wide and 3 high, covers the lower disc
+    var layout = pairLayout([0, 0], [0, 6]);
+    var room = function () { return discAndName(4, 10, 3, 1); };
+    var added = addSizes(layout, { size: function () { return 4; }, room: room, margin: 1, spread: false, separate: false });
+    var store = layout.simulator.store;
+    t.same(Array.from(store.roomHalf.subarray(0, 2)), [5, 4], 'half of the room: 10 by 8');
+    t.same(Array.from(store.roomShift.subarray(0, 2)), [0, -2], 'the middle of the room is under the disc');
+    t.equal(store.sizeRound[0], 1, 'the node itself is still a disc');
+    t.equal(added.overlaps(), 1, 'the name of the upper node covers the lower node');
+    var result = added.separate();
+    t.equal(result.overlaps, 0);
+    t.equal(added.overlaps(), 0);
+    t.equal(roomOverlapsOf(layout, room, 1), 0, 'the rooms are apart');
+    var a = layout.getNodePosition('a'), b = layout.getNodePosition('b');
+    // The upper room reaches 6 below its node, the lower one 2 above its own, and the margin is 1
+    t.ok(Math.abs(b.y - a.y) >= 9 - 1e-6, 'the upper node is above the name of the other: ' + (b.y - a.y));
+
+    // The push runs along the line between the middles of the rooms, also over levels
+    ['grid', 'levels'].forEach(function (pairs) {
+      var close = pairLayout([0, 0], [0.5, 6]);
+      addSizes(close, { size: function () { return 4; }, room: room, pairs: pairs, springs: false, charge: false, spread: false, separate: false });
+      close.simulator.store.force.fill(0);
+      close.step();
+      var s = close.simulator.store;
+      t.ok(s.pos[3] - s.pos[1] > 6, pairs + ': the nodes moved apart along y: ' + (s.pos[3] - s.pos[1]));
+    });
+
+    // Springs still run from border to border of the discs: a link of length 10 between two
+    // nodes whose rooms are wide puts the discs 4 + 10 apart, side by side
+    var springy = pairLayout([0, 0], [30, 0], { springLength: 10 });
+    addSizes(springy, { size: function () { return 4; }, room: function () { return discAndName(4, 6, 3, 1); }, charge: false, spread: false });
+    settle(springy);
+    t.ok(Math.abs(distance(springy) - 14) < 0.1, 'the spring is the part of the link between the discs: ' + distance(springy).toFixed(3));
+  });
+});
+
+test('a layout with rooms settles without overlaps, and nodes without a room keep their size', function (t) {
+  return sizes.then(function (addSizes) {
+    var graph = createGraph();
+    for (var i = 0; i < 30; ++i) {
+      graph.addLink(i, (i + 1) % 30);
+      graph.addLink(i, 'hub');
+    }
+    var layout = createLayout(graph);
+    var roomOf = function (node) { return node.id === 'hub' ? null : discAndName(6, 8 + (node.id % 4) * 6, 3, 1); };
+    var added = addSizes(layout, { size: function () { return 6; }, room: roomOf, margin: 1 });
+    var steps = settle(layout);
+    t.ok(steps < 5000, 'settled after ' + steps + ' steps');
+    t.equal(added.overlaps(), 0, 'no rooms overlap');
+    var boxOf = function (node) { return roomOf(node) || [-3, -3, 3, 3]; };
+    t.equal(roomOverlapsOf(layout, boxOf, 1), 0);
+    var store = layout.simulator.store;
+    var hub = layout.getBody('hub').index;
+    t.equal(store.roomRound[hub], 1, 'the hub has no room of its own: it is its disc');
+    t.equal(store.roomHalf[2 * hub], 3);
+
+    var fresh = function () { return pairLayout([0, 0], [10, 0]); };
+    t.throws(function () { addSizes(fresh(), { size: function () { return 6; }, room: 5 }); }, /room should be a function/);
+    t.throws(function () { addSizes(fresh(), { size: function () { return 6; }, room: function () { return [0, 0, 1]; } }); }, /lowest coordinates/);
+    t.throws(function () { addSizes(fresh(), { size: function () { return 6; }, room: function () { return [1, 0, 0, 1]; } }); }, /lowest to its highest/);
+  });
+});
+
 // What the WebGPU planner says about these stages is in modules/gpu/test/sizes.js: loading the
 // GPU module here would count its files in the coverage of this run.
 
