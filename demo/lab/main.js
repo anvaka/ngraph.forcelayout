@@ -1,5 +1,7 @@
 // The marks lab: draws one look module (looks/<name>.js) on its few nodes, so a look can be
-// tried and screenshot (tools/render.mjs). See README.md.
+// tried and screenshot (tools/render.mjs). See README.md. Without a look it lists the designs
+// of the latest round; a look has a bar with the design's mockup and the critic's verdict
+// (`bare` in the address leaves the bar out, as the render tool does).
 //
 // A look module exports:
 //   nodes: [{id, data}]          the nodes to draw
@@ -17,19 +19,32 @@ import createLayout from '../../';
 import addSizes from 'ngraph.forcelayout.sizes';
 import createView, {markNodes, nodeMarks, linkMarks, fitLayout} from 'ngraph.forcelayout.view';
 
+// The looks, the designs' mockups and specs, and the critics' verdicts, bundled with the page
+const LOOKS = byName(import.meta.glob('./looks/*.js'));
+const MOCKUPS = byName(import.meta.glob('./designs/*.svg', {eager: true, query: '?url', import: 'default'}));
+const TITLES = byName(import.meta.glob('./designs/*.json', {eager: true, import: 'title'}));
+const DOMAINS = byName(import.meta.glob('./designs/*.json', {eager: true, import: 'domain'}));
+const ROUNDS = import.meta.glob('./rounds/*/results.json', {eager: true, import: 'critique'});
+
 const params = new URLSearchParams(location.search);
 const name = params.get('look');
 const status = window.labStatus = {state: 'loading', look: name};
+const latest = latestRound();
 
-run().catch(error => {
-  status.state = 'error';
-  status.error = String((error && error.stack) || error);
-  document.getElementById('error').textContent = status.error;
-});
+if (!name) {
+  showDesigns();
+} else {
+  if (!params.has('bare')) showBar(name);
+  run().catch(error => {
+    status.state = 'error';
+    status.error = String((error && error.stack) || error);
+    document.getElementById('error').textContent = status.error;
+  });
+}
 
 async function run() {
-  if (!name) throw new Error('Give a look: index.html?look=<name of a file in looks/>');
-  const mod = await import(/* @vite-ignore */ new URL(`./looks/${name}.js?t=${performance.now()}`, import.meta.url).href);
+  // (a look written after the page was served is not in LOOKS yet)
+  const mod = await (LOOKS.has(name) ? LOOKS.get(name)() : import(/* @vite-ignore */ new URL(`./looks/${name}.js?t=${performance.now()}`, import.meta.url).href));
   if (typeof mod.look !== 'function') throw new Error(`looks/${name}.js exports no look(node)`);
   const options = mod.options || {};
   const graph = createGraph();
@@ -105,4 +120,74 @@ async function run() {
 
 function round(value) {
   return Math.round(value * 100) / 100;
+}
+
+// The designs that have a look, each with its mockup, linked to its look
+function showDesigns() {
+  document.body.classList.add('gallery');
+  status.state = 'ready';
+  const list = document.getElementById('gallery');
+  const ids = [...LOOKS.keys()].filter(id => TITLES.has(id)).sort((a, b) => TITLES.get(a).localeCompare(TITLES.get(b)));
+  const h1 = element('h1', {}, latest ? `Marks lab, round ${latest.number}` : 'Marks lab');
+  const intro = element('p', {class: 'intro'}, 'A designer who never saw the library drew each of these graphs. Developers then rebuilt them with its marks API, and a critic compared the two. Open one to see the rebuild live; the mockup is one tap away.');
+  const cards = element('div', {class: 'cards'});
+  for (const id of ids) {
+    const card = element('a', {class: 'card', href: `?look=${encodeURIComponent(id)}`});
+    if (MOCKUPS.has(id)) card.append(element('img', {src: MOCKUPS.get(id), alt: '', loading: 'lazy'}));
+    const label = element('div', {class: 'name'}, element('span', {}, TITLES.get(id)));
+    const verdict = verdictOf(id);
+    if (verdict) label.append(element('span', {class: 'verdict ' + verdict.fidelity_verdict}, verdict.fidelity_verdict));
+    card.append(element('div', {class: 'text'}, label, element('div', {class: 'domain'}, DOMAINS.get(id) || '')));
+    cards.append(card);
+  }
+  list.append(h1, intro, cards);
+}
+
+// Back to the designs, the design's name and verdict, and its mockup with the critic's notes
+function showBar(id) {
+  const design = id.replace(/--critic$/, '');
+  document.body.classList.add('with-bar');
+  document.title = (TITLES.get(design) || id) + ' · Marks lab';
+  const bar = document.getElementById('bar');
+  bar.append(element('a', {href: '?', 'aria-label': 'All designs'}, '‹ All'));
+  bar.append(element('span', {class: 'title'}, (TITLES.get(design) || id) + (design !== id ? ' (the critic\'s version)' : '')));
+  const verdict = verdictOf(design);
+  if (verdict && design === id) bar.append(element('span', {class: 'verdict ' + verdict.fidelity_verdict}, verdict.fidelity_verdict));
+  if (!MOCKUPS.has(design)) return;
+  const panel = document.getElementById('mockup');
+  const button = element('button', {type: 'button', 'aria-pressed': 'false', 'aria-controls': 'mockup'}, 'Mockup');
+  button.addEventListener('click', () => {
+    const open = panel.classList.toggle('open');
+    button.setAttribute('aria-pressed', String(open));
+  });
+  bar.append(button);
+  panel.append(element('img', {src: MOCKUPS.get(design), alt: 'The designer\'s mockup'}));
+  const notes = element('div', {class: 'notes'});
+  if (verdict) {
+    notes.append(element('p', {}, `The critic's verdict: ${verdict.fidelity_verdict}, ease of use ${verdict.ease_of_use} of 5.`));
+    notes.append(element('p', {}, verdict.comments));
+  }
+  if (design === id && LOOKS.has(id + '--critic')) notes.append(element('p', {}, element('a', {href: `?look=${encodeURIComponent(id + '--critic')}`}, 'The critic\'s own version')));
+  panel.append(notes);
+}
+
+function latestRound() {
+  const rounds = Object.entries(ROUNDS).map(([path, critique]) => ({number: Number(path.split('/')[2]), critique}));
+  rounds.sort((a, b) => b.number - a.number);
+  return rounds[0];
+}
+
+function verdictOf(id) {
+  return latest && latest.critique.per_look.find(look => look.id === id);
+}
+
+function byName(modules) {
+  return new Map(Object.entries(modules).map(([path, value]) => [path.slice(path.lastIndexOf('/') + 1).replace(/\.\w+$/, ''), value]));
+}
+
+function element(tag, attributes, ...children) {
+  const node = document.createElement(tag);
+  Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
+  node.append(...children);
+  return node;
 }

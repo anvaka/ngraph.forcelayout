@@ -27,7 +27,8 @@ try {
   page.on('console', m => { if ((m.type() === 'error' || m.type() === 'warning') && !m.text().startsWith('Failed to load resource')) problems.push(m.type() + ': ' + m.text().slice(0, 400)); });
   page.on('response', r => { if (r.status() >= 400 && !r.url().endsWith('favicon.ico')) problems.push(r.status() + ' ' + r.url()); });
   await page.setViewport({ width, height, deviceScaleFactor: 2 });
-  const url = `http://127.0.0.1:${port}/lab/index.html?look=${encodeURIComponent(look)}` + (node ? `&node=${encodeURIComponent(node)}` : '');
+  // (bare: without the bar the page shows people)
+  const url = `http://127.0.0.1:${port}/lab/index.html?bare&look=${encodeURIComponent(look)}` + (node ? `&node=${encodeURIComponent(node)}` : '');
   await page.goto(url, { waitUntil: 'networkidle2', timeout: 60000 });
   await page.waitForFunction(() => window.labStatus && window.labStatus.state !== 'loading', { timeout: 60000, polling: 200 });
   const status = await page.evaluate(() => window.labStatus);

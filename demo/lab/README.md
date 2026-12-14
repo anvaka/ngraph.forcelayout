@@ -1,8 +1,10 @@
 # Marks lab
 
 The lab tests the view's marks API (`modules/view/marks/`) on node styles that were designed
-without knowing it. It is not part of the demo's build: the dev server serves it at
-`/lab/index.html?look=<name>`.
+without knowing it. `lab/index.html` lists the designs of the latest round with their mockups,
+and `?look=<name>` draws one live, with a bar that shows its mockup and the critic's verdict
+(`?bare&look=<name>` leaves the bar out). The demo's build includes it, so a pull request's
+preview shows the lab too.
 
 ## What is here
 
