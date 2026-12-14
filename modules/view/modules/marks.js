@@ -255,8 +255,8 @@ export default {
         let [x0, y0, x1, y1] = marks.room;
         reachX = Math.max(reachX, -x0, x1);
         reachY = Math.max(reachY, -y0, y1);
-        // (a port's stroke is drawn over the port, the first of the marks over it)
-        let drawnMarks = marks.port.stroke ? marks.marks.slice(0, marks.under).concat(portStroke(marks.port), marks.marks.slice(marks.under)) : marks.marks;
+        // (a port's stroke is drawn over the marks inside the port: see layOut())
+        let drawnMarks = marks.port.stroke ? marks.marks.slice(0, marks.framed).concat(portStroke(marks.port), marks.marks.slice(marks.framed)) : marks.marks;
         let order = drawnOrder(marks, drawnMarks);
         let layer = [0, 0], last = [-1, -1];
         drawnMarks.forEach((mark, i) => {

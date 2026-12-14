@@ -384,3 +384,69 @@ test('marks: a shape that nothing sizes is named', function (t) {
     t.end();
   });
 });
+
+test('marks: a size given to around() is the least, and what is pinned to the shape sees the size it grows to', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('box', {size: [10, 4]});
+    var badge = m.around(m.shape('pill', {size: [3, 2], name: 'badge'}), m.text('12 moderate', {size: 1, name: 'count'}), [0.4, 0.2]);
+    m.pin(badge, port, 'top-right');
+    var dot = m.around(m.shape('disc', {size: 3, name: 'dot'}), m.text('7', {size: 1, name: 'seven'}));
+    m.pin(dot, port, 'left');
+    var tag = m.shape('box', {size: [0.5, 0.5], name: 'tag'});
+    m.pin(tag, badge, 'right');
+    var laid = m.layOut(port);
+    var b = markOf(laid, 'badge'), count = markOf(laid, 'count');
+    near(t, b.width, count.width + 0.8, 'the badge grows to hold its count');
+    near(t, b.height, 2, 'and keeps the height it was given, which is more than its content needs');
+    near(t, markOf(laid, 'tag').x - markOf(laid, 'tag').width / 2, b.x + b.width / 2, 'a mark pinned to it sees its final size');
+    t.equal(markOf(laid, 'dot').width, 3, 'a disc keeps a size larger than its content');
+    t.end();
+  });
+});
+
+test('marks: errors name the relation, a size not known yet, and two relations of one name', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('disc', {size: 2});
+    t.throws(function () { m.pin(m.text('x'), undefined); }, /pin\(\)'s target is undefined, not a mark/);
+    t.throws(function () { m.stack('down', [m.text('a'), null]); }, /stack\(\)'s mark 2 is null, not a mark/);
+    t.throws(function () { m.around(m.shape('pill'), 'label'); }, /around\(\)'s content is string label, not a mark/);
+    var chip = m.around(m.shape('pill', {name: 'chip'}), m.text('3/5'));
+    t.throws(function () { return chip.size[0]; }, /chip is sized by around\(chip, text "3\/5"\), which runs when the node is laid out: measure its content with textSize\(\)/);
+    t.same(m.text('ab', {size: 2}).size, m.textSize('ab', {size: 2}), "a text's size is known when it is made");
+    t.same(port.size, [2, 2]);
+    var word = m.text('x');
+    m.around(m.shape('box', {name: 'box'}), word);
+    t.throws(function () { m.around(m.shape('box', {name: 'box'}), word); }, /set by two relations, both around\(box, text "x"\).*Give the marks names/);
+    t.end();
+  });
+});
+
+test("marks: a port's stroke goes over the marks inside the port and under a badge on its border", function (t) {
+  return compose.then(function (m) {
+    var card = m.shape('box', {size: [12, 6], stroke: {width: 0.2}, name: 'card'});
+    var header = m.shape('rect', {size: [12, 2], color: '#226', name: 'header'});
+    m.pin(header, card, 'inside-top');
+    var badge = m.shape('disc', {size: 1.5, color: '#e42313', name: 'badge'});
+    m.pin(badge, card, 'top-right');
+    var title = m.text('Orders', {name: 'title'});
+    m.pin(title, header, 'center');
+    var below = m.text('caption', {name: 'below'});
+    m.pin(below, card, 'bottom', {gap: 0.5});
+    var laid = m.layOut(card);
+    t.same(laid.marks.map(function (mark) { return mark.name; }), ['header', 'title', 'badge', 'below'], 'inside first, then what crosses or lies outside');
+    t.equal(laid.framed, 2, 'the stroke goes after the header and its title');
+    var ring = m.shape('disc', {size: 6, stroke: {width: 0.3}});
+    var rim = m.shape('disc', {size: 1.2, color: '#0a0', name: 'rim'});
+    m.pin(rim, ring, 'top-right');
+    var inner = m.shape('disc', {size: 1.2, color: '#0a0', name: 'inner'});
+    m.pin(inner, ring, 'center');
+    var round = m.layOut(ring);
+    t.same(round.marks.map(function (mark) { return mark.name; }), ['inner', 'rim'], "a badge on a disc's rim is not inside it, though its box is");
+    t.equal(round.framed, 1);
+    var plain = m.shape('box', {size: [4, 2]});
+    m.pin(m.shape('disc', {size: 1, name: 'b'}), plain, 'top-right');
+    m.pin(m.shape('rect', {size: [4, 1], name: 'h'}), plain, 'inside-top');
+    t.same(m.layOut(plain).marks.map(function (mark) { return mark.name; }), ['b', 'h'], 'without a stroke the order is the order they were made in');
+    t.end();
+  });
+});

@@ -33,7 +33,7 @@
 // against (its base). So a group can be placed after its members were placed against each
 // other, and a node's marks end up relative to the middle of its port.
 import {measureFor, graphemes, FONT, WEIGHT} from '../names/text.js';
-import {kindOf, borderAlong, SHAPES} from '../shapes.js';
+import {kindOf, borderAlong, shapeDistance, SHAPES} from '../shapes.js';
 
 /** A text's box is this many times as high as its letters' font size */
 export const TEXT_LINE = 1.2;
@@ -134,9 +134,9 @@ export function text(value, options) {
   mark.ink = given.ink === undefined ? 'auto' : given.ink;
   if (given.halo !== undefined && typeof given.halo !== 'boolean') throw new Error(`${mark.name}: halo is true or false, not ${given.halo}`);
   mark.halo = given.halo !== false;
-  let box = measured(string, given, mark.name);
+  let {size, ...box} = measured(string, given, mark.name);
   Object.assign(mark, box);
-  mark.size = box.size;
+  mark.sides = size;
   return mark;
 }
 
@@ -186,9 +186,9 @@ export function picture(source, options) {
  */
 export function group(...marks) {
   let members = marks.flat();
-  members.forEach(checkMark);
+  members.forEach((member, i) => checkMark(member, `group()'s mark ${i + 1}`));
   if (!members.length) members = [createMark('space', 'nothing')];
-  if (members[0].type === 'space') members[0].size = [0, 0];
+  if (members[0].type === 'space') members[0].sides = [0, 0];
   let mark = createMark('group', `group(${members.map(m => m.name).join(', ')})`);
   mark.members = members;
   // A group ties its members together, and to itself: each of them belongs where the group
@@ -200,33 +200,34 @@ export function group(...marks) {
 /**
  * Sizes `outline` (a shape) to the box around `content` (a mark, or a list of them), with
  * `pad` around it (a number, or [across, up and down]), and puts the content in the shape's
- * middle. A shape that has a size of its own keeps it. Returns the shape: placing it places
+ * middle. A size the shape was given is the least it takes: it grows to hold the content. A shape
+ * is sized by one around(). Returns the shape: placing it places
  * what is in it, so a badge made with around() can be pinned anywhere. The shape is drawn
  * under what it holds.
  */
 export function around(outline, content, pad = 0) {
-  checkMark(outline);
+  checkMark(outline, "around()'s shape");
   if (outline.type !== 'shape') throw new Error(`around() puts a shape around marks, and ${outline.name} is a ${outline.type}`);
-  let inside = Array.isArray(content) ? group(...content) : checkMark(content);
+  let inside = Array.isArray(content) ? group(...content) : checkMark(content, "around()'s content");
   let pads = Array.isArray(pad) ? pad : [pad, pad];
   if (pads.length !== 2) throw new Error(`around(${outline.name}): pad is a number or [across, up and down]`);
   pads = pads.map(value => numberOf(value, `around(${outline.name})'s pad`));
   let relation = {name: `around(${outline.name}, ${inside.name})`, marks: [outline, inside], outline, content: inside};
-  let sizes = !outline.size;
-  if (sizes) {
-    if (outline.sizedBy) throw new Error(`${outline.name}'s size is set by ${outline.sizedBy.name} and by ${relation.name}`);
-    outline.sizedBy = relation;
-  }
+  if (outline.sizedBy) throw new Error(`${outline.name}'s size is set by ${outline.sizedBy.name} and by ${relation.name}`);
+  outline.sizedBy = relation;
+  // A size the shape was given is the least it takes: it grows to hold its content, and waits
+  // for it (what is placed against the shape sees its final size)
+  let least = outline.sides || [0, 0];
+  outline.sides = null;
   own(inside, 0, relation);
   own(inside, 1, relation);
   relation.run = () => {
     let boxes = [boxOf(inside, 0), boxOf(inside, 1)];
     if (!boxes[0] || !boxes[1]) return false;
-    if (sizes) {
-      outline.size = [boxes[0][1] - boxes[0][0] + 2 * pads[0], boxes[1][1] - boxes[1][0] + 2 * pads[1]];
-      // A disc is round: as wide as the longer side
-      if (outline.kind === 'disc') outline.size[0] = outline.size[1] = Math.max(outline.size[0], outline.size[1]);
-    }
+    let sides = [0, 1].map(axis => Math.max(least[axis], boxes[axis][1] - boxes[axis][0] + 2 * pads[axis]));
+    // A disc is round: as wide as the longer side
+    if (outline.kind === 'disc') sides[0] = sides[1] = Math.max(sides[0], sides[1]);
+    outline.sides = sides;
     for (let axis = 0; axis < 2; ++axis) place(inside, axis, outline, -(boxes[axis][0] + boxes[axis][1]) / 2, relation);
     return true;
   };
@@ -247,7 +248,7 @@ export function stack(direction, marks, options) {
   if (main < 0) throw new Error(`A stack goes down, up, right or left, not ${direction}`);
   if (!Array.isArray(marks)) throw new Error(`stack(${direction}) takes a list of marks`);
   let list = marks.flat();
-  list.forEach(checkMark);
+  list.forEach((mark, i) => checkMark(mark, `stack()'s mark ${i + 1}`));
   let sign = direction === 'right' || direction === 'up' ? 1 : -1;
   let gap = given.gap === undefined ? 0 : numberOf(given.gap, 'the gap of a stack');
   let align = given.align || 'center';
@@ -303,8 +304,8 @@ export function stack(direction, marks, options) {
  */
 export function pin(mark, target, where = 'center', options) {
   let given = optionsOf('pin()', options, ['gap', 'anchor', 'offset', 'axis']);
-  checkMark(mark);
-  checkMark(target);
+  checkMark(mark, "pin()'s mark");
+  checkMark(target, "pin()'s target");
   let spot = parseSpot(where);
   let anchor = given.anchor === undefined ? (spot.baseline ? 'baseline' : null) : given.anchor === 'baseline' ? 'baseline' : pointOf(given.anchor, "pin()'s anchor");
   let offset = [0, 0];
@@ -411,7 +412,8 @@ export function nodeMarks(look) {
  * each {type, name, x, y, width, height, minPixels, ...} with x and y its middle from the port's
  * middle (a shape also has kind, color, radius (of its corners), stroke and sweep; a text
  * string, em, font, weight, color, ink, halo and baseline (its y); a picture source, color and
- * tint). The first `under` of them are drawn before the port. `room` is [lowest x, lowest y, highest x, highest y] of the box around all of
+ * tint). The first `under` of them are drawn before the port, and the port's stroke (when it has
+ * one) goes before mark `framed`. `room` is [lowest x, lowest y, highest x, highest y] of the box around all of
  * them, from the port's middle.
  */
 export function layOut(port) {
@@ -419,13 +421,13 @@ export function layOut(port) {
 }
 
 function lay(port) {
-  checkMark(port);
+  checkMark(port, 'What look() returned');
   if (port.type !== 'shape') throw new Error(`A node's port is the shape its links end at, and ${port.name} is a ${port.type}`);
   if (port.sweep) throw new Error(`${port.name} is the port, which the view draws whole: sweep is for the other shapes`);
   if (port.minPixels) throw new Error(`${port.name} is the port, which the view draws at any size: minPixels is for the other marks`);
   let {marks: all, leaves, relations} = connected(port);
   // (a shape that has no size and that nothing will size: say which, before the relations wait for it)
-  let unsized = leaves.find(mark => !mark.size && !mark.sizedBy);
+  let unsized = leaves.find(mark => !mark.sides && !mark.sizedBy);
   if (unsized) throw new Error(`${unsized.name} has no size: give it one, or put it around() something`);
   let pending = relations.filter(relation => !relation.done);
   while (pending.length) {
@@ -437,11 +439,11 @@ function lay(port) {
   }
   let origin = [coordinate(port, 0), coordinate(port, 1)];
   let room = [Infinity, Infinity, -Infinity, -Infinity];
-  let marks = [];
+  let marks = [], layers = [];
   let under = 0;
   for (let mark of drawOrder(leaves, relations)) {
     let x = coordinate(mark, 0) - origin[0], y = coordinate(mark, 1) - origin[1];
-    let [width, height] = mark.size;
+    let [width, height] = mark.sides;
     room[0] = Math.min(room[0], x - width / 2);
     room[1] = Math.min(room[1], y - height / 2);
     room[2] = Math.max(room[2], x + width / 2);
@@ -455,11 +457,35 @@ function lay(port) {
     else if (mark.type === 'text') Object.assign(out, {string: mark.string, em: mark.em, font: mark.font, weight: mark.weight, color: mark.color, ink: mark.ink, halo: mark.halo, baseline: y + mark.baseline});
     else Object.assign(out, {source: mark.source, color: mark.color, tint: mark.tint});
     marks.push(out);
+    layers.push(mark.layer);
+  }
+  // An outline frames what is in it: the port's stroke goes over the marks of the port's layer
+  // that lie inside the port, and under those that cross its border (a badge) or lie outside
+  let framed = under;
+  if (port.stroke) {
+    let end = under;
+    while (end < marks.length && layers[end] === port.layer) ++end;
+    let inside = marks.slice(under, end).filter(mark => framedBy(mark, port));
+    let rest = marks.slice(under, end).filter(mark => inside.indexOf(mark) < 0);
+    marks.splice(under, end - under, ...inside, ...rest);
+    framed = under + inside.length;
   }
   return {
-    result: {port: {kind: port.kind, size: port.size.slice(), color: port.color, radius: radiusOf(port), stroke: port.stroke}, marks, under, room},
+    result: {port: {kind: port.kind, size: port.sides.slice(), color: port.color, radius: radiusOf(port), stroke: port.stroke}, marks, under, framed, room},
     marks: all
   };
+}
+
+// Whether a laid-out mark lies inside the port: its box in the port's box (an edge it shares
+// counts, so a header fills a rounded card's corners), and its middle inside the outline, not on
+// it (a badge on a disc's rim is not)
+function framedBy(mark, port) {
+  let hx = port.sides[0] / 2, hy = port.sides[1] / 2;
+  let slack = 1e-6 * Math.max(hx, hy);
+  if (Math.abs(mark.x) + mark.width / 2 > hx + slack || Math.abs(mark.y) + mark.height / 2 > hy + slack) return false;
+  let kind = kindOf(port.kind === 'disc' ? 'pill' : port.kind, true);
+  // (pin() puts a mark on an outline to a thousandth of the shape's size)
+  return shapeDistance(kind, mark.x, mark.y, hx, hy, radiusOf(port)) < -1e-3 * Math.max(hx, hy);
 }
 
 // The leaves in the order they are drawn: by layer, and in a layer the order they were made in,
@@ -490,7 +516,7 @@ function leavesOf(mark) {
 
 // The radius of a shape's corners in scene units, once its size is known
 function radiusOf(mark) {
-  let least = Math.min(mark.size[0], mark.size[1]);
+  let least = Math.min(mark.sides[0], mark.sides[1]);
   if (mark.kind === 'disc' || mark.kind === 'pill') return least / 2;
   if (mark.kind !== 'box') return 0;
   return Math.min(mark.corner === null ? CORNER * least : mark.corner, least / 2);
@@ -499,13 +525,14 @@ function radiusOf(mark) {
 // The marks, every one of them -------------------------------------------------------------
 
 function createMark(type, name, given = {}) {
-  let mark = {
+  let mark = Object.create(MARK);
+  Object.assign(mark, {
     type, name,
     order: numbered++,
     layer: given.layer === undefined ? 0 : numberOf(given.layer, `${name}'s layer`, true),
     minPixels: given.minPixels === undefined ? null : fadeOf(given.minPixels, name),
-    // [width, height], or null until a relation sizes it
-    size: null,
+    // [width, height], or null until a relation sizes it (`size` reads it)
+    sides: null,
     sizedBy: null,
     // Per axis: the relation that sets the coordinate (null: none, it is 0), the mark it is an
     // offset from, and the offset once the relation ran
@@ -513,20 +540,38 @@ function createMark(type, name, given = {}) {
     relations: [],
     members: null,
     look: making
-  };
+  });
   if (making) making.marks.push(mark);
   return mark;
 }
 
-function checkMark(mark) {
+// `what` says where the mark was expected: "pin()'s target"
+function checkMark(mark, what = 'A mark') {
   if (!mark || typeof mark !== 'object' || !mark.at || !mark.relations) {
-    throw new Error('Expected a mark: what shape(), text(), picture(), group() or stack() make');
+    throw new Error(`${what} is ${describe(mark)}, not a mark: what shape(), text(), picture(), group() or stack() make`);
   }
   if (making && mark.look !== making) {
     throw new Error(`${mark.name} was made outside this node's look(), and a mark belongs to one node: make every mark inside look()`);
   }
   return mark;
 }
+
+// What a value that should be a mark is, for an error
+function describe(value) {
+  if (value === undefined || value === null) return String(value);
+  if (Array.isArray(value)) return `a list of ${value.length}`;
+  if (typeof value === 'object') return 'an object';
+  return `${typeof value} ${String(value).slice(0, 24)}`;
+}
+
+// What every mark shares: `size` reads its [width, height], known once whatever sizes it ran
+const MARK = {
+  get size() {
+    if (this.sides) return this.sides.slice();
+    if (this.members) throw new Error(`${this.name} is a group: its size is the box around its marks, known when the node is laid out. Place against it with a relation instead`);
+    throw new Error(`${this.name} is sized by ${this.sizedBy ? this.sizedBy.name : 'a relation'}, which runs when the node is laid out: measure its content with textSize(), or place against it with a relation`);
+  }
+};
 
 // [from, full] CSS pixels from a mark's minPixels: a number fades in up to 1.4 times it
 function fadeOf(value, name) {
@@ -606,7 +651,7 @@ function setSize(mark, size) {
   if (sides.length !== 2 || !sides.every(side => side >= 0 && side < Infinity)) {
     throw new Error(`The size of ${mark.name} is a number or [width, height], finite and not negative`);
   }
-  mark.size = sides.slice();
+  mark.sides = sides.slice();
 }
 
 function addRelation(relation) {
@@ -626,6 +671,9 @@ function own(mark, axis, relation) {
   let at = anchor.at[axis];
   if (at.by && at.by !== relation) {
     let what = anchor === mark ? mark.name : `${mark.name} (by ${anchor.name})`;
+    if (at.by.name === relation.name) {
+      throw new Error(`${what}: its ${AXES[axis]} is set by two relations, both ${relation.name}, and one relation sets it. (Give the marks names to tell such relations apart)`);
+    }
     throw new Error(`${what}: its ${AXES[axis]} is set by ${at.by.name} and by ${relation.name}`);
   }
   at.by = relation;
@@ -678,7 +726,7 @@ function between(a, b, axis) {
 
 // [lowest, highest] of `mark` on `axis`, from its anchor's middle, or undefined while not known
 function boxOf(mark, axis) {
-  if (!mark.members) return mark.size ? [-mark.size[axis] / 2, mark.size[axis] / 2] : undefined;
+  if (!mark.members) return mark.sides ? [-mark.sides[axis] / 2, mark.sides[axis] / 2] : undefined;
   let anchor = anchorOf(mark);
   let lo = Infinity, hi = -Infinity;
   for (let member of mark.members) {

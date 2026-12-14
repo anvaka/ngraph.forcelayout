@@ -778,10 +778,13 @@ returns its port: the shape the node's links end at. The marks are:
   * `stroke: {width, color, dash}` draws a line along the outline, inside it, `width` scene units
     wide, in `color` (without it the node's color). `dash: [on, off]` cuts it into dashes, in scene
     units along the outline, stretched a little so they close evenly. A clear shape with a stroke
-    is a ring, a dashed placeholder, a frame.
+    is a ring, a dashed placeholder, a frame. A port's stroke frames what is in it: it is drawn
+    over the marks of the port's layer that lie inside the port, and under those that cross its
+    border (a badge) or lie outside it.
   * `sweep: [from, to]` draws only the part between two angles around the middle, in degrees
     clockwise from the top: an arc of a ring is a gauge or a segment of a story ring, a disc's is a
-    pie slice. A port takes a stroke but no sweep (the view draws it whole).
+    pie slice. The stroke of a swept shape runs along its outline only, not along the two cut
+    edges. A port takes a stroke but no sweep (the view draws it whole).
   * `corner` is the radius of a box's corners in scene units (a `'rect'` with one is a box);
     without it they take a quarter of the shorter side.
 * `text(value, {size, font, weight, color, ink, halo})`: one line. `size` is the font size in scene
@@ -807,6 +810,9 @@ Every mark also takes:
   are drawn at any size.
 * `name`: what errors call it.
 
+A mark's `size` is its `[width, height]` in scene units. A shape that `around()` sizes has one
+once the node is laid out: reading it before then is an error that says what to do instead.
+
 A color is `0xRRGGBBAA` or a CSS color: `'#e42313'`, `'#e4231380'`, `'rgb(...)'`, `'rgba(...)'`,
 or (in a browser) a name. A shape without a color has the node's color: the `nodeColor` of the
 view. That goes for the port too, so a page may color nodes by their data and leave the looks
@@ -816,7 +822,9 @@ The relations are:
 
 * `around(shape, content, pad)`: sizes the shape to the box around `content` (a mark or a list of
   them) with `pad` around it (a number, or `[across, up and down]`), and puts the content in the
-  shape's middle. Returns the shape. Placing the shape places its content.
+  shape's middle. A size the shape was given is the least it takes: it grows to hold the content
+  (a badge of a fixed size that a long count widens). A shape is sized by one `around()`. Returns
+  the shape. Placing the shape places its content.
 * `stack(direction, marks, {gap, align})`: puts marks one after another, `'down'`, `'up'`,
   `'right'` or `'left'`, lined up at their `'center'` (the default), `'start'` (left edges, or top
   edges in a row), `'end'`, or in a row `'baseline'`: texts of any size stand on one line, and a
@@ -905,6 +913,14 @@ Recipes:
   0]})`: a point of the card, the badge's middle on it, moved a little.
 * **Measure before making.** `textSize()`, or `nameBox(value, size, {font, weight, pad: 0, line:
   1.2})`, which gives the same box: for column widths, or to choose what to show.
+* **One edge here, the baseline there.** A pin per axis: `pin(label, name, 'baseline', {axis:
+  'y'})` and `pin(label, card, 'inside-left', {axis: 'x', gap: 1})`.
+* **Against the box of several marks.** A group's box is the box around its marks, so
+  `pin(badge, group(port, ...pieces), [1, 1])` puts the badge on the corner of all of them.
+* **A port that holds a few marks.** `around(shape('rect', {color: 0}), [rule, row])`: a clear
+  port as big as what it holds, for links to end at.
+* **A triangle that points down.** A diamond's lower half: `shape('diamond', {sweep: [90,
+  270]})`, in the lower half of the diamond's box.
 
 Not done yet: marks are flat (in 3D they lie in the node's plane, but a pick of a mark looks at
 z = 0), a text is one line, a mark can't be turned or clipped by another, links end only at the
