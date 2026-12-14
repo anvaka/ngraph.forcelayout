@@ -67,6 +67,10 @@ test('nodes and edges are in body order', function (t) {
     t.same(sides, ['ab', 'bc'], 'where links end is asked once per link');
     t.same(Array.from(ending.places), [1, 2, 3, 4, 1, 2, 3, 4], 'four numbers per link');
     t.equal(ending.arrows, null, 'and no heads come with it');
+    t.equal(ending.paths, null, 'without linkPath no paths');
+    var bend = function (link, paths, at) { paths[at + 1] = link.fromId === 'a' ? 0.5 : 0; };
+    var bending = m.collectEdges(graph, layout, null, 0xffffff10, null, null, null, bend);
+    t.same(Array.from(bending.paths), [0, 0.5, 0, 0, 0, 0, 0, 0], 'four numbers per link for how it bends');
 
     // Rows follow the bodies when a node goes away. The view drops the removed rows first, as
     // the simulator would at its next step.

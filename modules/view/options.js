@@ -1,7 +1,7 @@
 // The options of createView() and setDrawing(), checked when they are given, so a name the view
 // doesn't know or a value it can't use is an error that says what it takes, not a drawing that is
 // silently wrong. A function is checked per node or link when the view calls it.
-import {lengthOf, dashOf, LINK_LOOK} from './links.js';
+import {lengthOf, dashOf, pathOf, LINK_LOOK} from './links.js';
 import {arrowCode} from './arrows.js';
 import {SHAPES, ALIASES} from './shapes.js';
 
@@ -31,6 +31,7 @@ const CHECKS = {
   linkGap: [value => value === null || passes(v => lengthOf(v))(value), LINK_LOOK.linkGap],
   linkArrow: [value => isFunction(value) || passes(arrowCode)(value), "true, 'to', 'from', 'both', 'none' (false, null), or link => one of those"],
   linkEnd: [value => value === null || isFunction(value), "(link, side) => the name of an end of the node's marks, or null"],
+  linkPath: [value => isFunction(value) || passes(v => pathOf(v))(value), 'null (straight), one or two points [along, across] that links run through, or link => one of those'],
   nodeSize: [value => isFunction(value) || isNumber(value) || (Array.isArray(value) && value.length === 2 && value.every(v => isNumber(v))), 'a diameter, [width, height], or node => one of those'],
   nodeShape: [value => value === null || isFunction(value) || SHAPES.indexOf(value) >= 0 || Object.prototype.hasOwnProperty.call(ALIASES, value), `one of ${SHAPES.join(', ')}, null, or node => one of those`],
   nodeCorner: [value => isFunction(value) || isNumber(value, 0, 0.5), 'a share of the shorter side from 0 to 0.5, or node => that'],
@@ -50,7 +51,7 @@ const CHECKS = {
 export const VIEW_OPTIONS = Object.keys(CHECKS);
 
 /** What setDrawing() takes */
-export const DRAWING_OPTIONS = ['nodeSize', 'nodeShape', 'nodeCorner', 'linkWidth', 'linkArrow', 'linkArrowSize', 'linkDash', 'linkGap', 'linkEnd', 'nodeRoom', 'fog', 'blend'];
+export const DRAWING_OPTIONS = ['nodeSize', 'nodeShape', 'nodeCorner', 'linkWidth', 'linkArrow', 'linkArrowSize', 'linkDash', 'linkGap', 'linkEnd', 'linkPath', 'nodeRoom', 'fog', 'blend'];
 
 /** Throws when `options` has a name not in `names`, or a value its option doesn't take */
 export function checkOptions(options, names, where) {

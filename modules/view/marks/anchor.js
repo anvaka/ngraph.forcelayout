@@ -8,12 +8,12 @@ import {unbindAttribute} from '../gl.js';
 
 // Floats per mark for where it is, in a buffer beside the marks' own: the row of the link's
 // other node (-1: the mark is its node's), the share of the link it is at, how far along and
-// across the link it is moved (scene units), the link's places (see LINK_SPAN), and how it
-// turns (TURNS)
-export const ANCHOR_STRIDE = 9;
+// across the link it is moved (scene units), the link's places and path (see LINK_SPAN), and
+// how it turns (TURNS)
+export const ANCHOR_STRIDE = 13;
 export const TURNS = {level: 0, along: 1, readable: 2};
 
-export const ANCHOR_ATTRIBUTES = ['onLink', 'linkPlaces', 'linkTurn'];
+export const ANCHOR_ATTRIBUTES = ['onLink', 'linkPlaces', 'linkPath', 'linkTurn'];
 export const ANCHOR_UNIFORMS = ['outlines', 'endShapes', 'endShapesSize', 'pointedSize', 'selectedSize', 'minSize', 'baseSize'];
 
 // GLSL, after the shader's `modelViewProjection`, `resolution` and `upright`, and positionOf().
@@ -23,6 +23,7 @@ export const anchorCode = () => `
   ${LINK_SPAN}
   attribute vec4 onLink;
   attribute vec4 linkPlaces;
+  attribute vec4 linkPath;
   attribute float linkTurn;
   // Where the mark whose node is \`row\` is drawn from, the flags it is drawn by, and the way its
   // x runs, in its own units (y up on the screen). False: it is not drawn
@@ -33,17 +34,21 @@ export const anchorCode = () => `
     xAxis = vec2(1.0, 0.0);
     if (onLink.x < 0.0) return true;
     vec4 to = positionOf(onLink.x);
-    vec3 p0, p1;
-    vec2 toward;
-    if (!linkSpan(from, to, vec2(row, onLink.x), linkPlaces, p0, p1, toward)) return false;
-    vec2 along = vec2(toward.x, toward.y * upright);
+    vec3 q0, q1, q2, q3;
+    if (!linkCurve(from, to, vec2(row, onLink.x), linkPlaces, linkPath, q0, q1, q2, q3)) return false;
+    vec3 point = bezier(q0, q1, q2, q3, onLink.y);
+    vec3 slope = bezierSlope(q0, q1, q2, q3, onLink.y);
+    vec2 run = vec2(dot(slope, sideOf()), dot(slope, topOf()));
+    if (length(run) <= 0.0) return false;
+    // The way the link runs there, in the mark's units
+    vec2 along = normalize(vec2(run.x, run.y * upright));
     // Never upside down: along the link as it reads, from left to right on the screen
     if (linkTurn > 1.5) {
-      vec4 c0 = modelViewProjection * vec4(p0, 1.0), c1 = modelViewProjection * vec4(p1, 1.0);
-      if (c1.x / c1.w < c0.x / c0.w) along = -along;
+      vec4 c = modelViewProjection * vec4(point, 1.0), s = modelViewProjection * vec4(slope, 0.0);
+      if (s.x * c.w - c.x * s.w < 0.0) along = -along;
     }
     vec2 moved = along * onLink.z + vec2(-along.y, along.x) * onLink.w;
-    at = inNodePlane(mix(p0, p1, onLink.y), vec2(moved.x, moved.y * upright));
+    at = inNodePlane(point, vec2(moved.x, moved.y * upright));
     if (linkTurn > 0.5) xAxis = along;
     // As its link is: on top with its nodes, and not dimmed when one of them is lit (NEIGHBOR)
     float top = max(hasFlag(from.w, 128.0), hasFlag(to.w, 128.0));
@@ -91,7 +96,7 @@ export function bindAnchors(gl, instancing, info, frame, anchors, first) {
   gl.uniform1f(u.baseSize, style.baseSize || 1);
   let stride = ANCHOR_STRIDE * 4, start = first * stride;
   gl.bindBuffer(gl.ARRAY_BUFFER, anchors);
-  [[a.onLink, 4, 0], [a.linkPlaces, 4, 16], [a.linkTurn, 1, 32]].forEach(([location, size, offset]) => {
+  [[a.onLink, 4, 0], [a.linkPlaces, 4, 16], [a.linkPath, 4, 32], [a.linkTurn, 1, 48]].forEach(([location, size, offset]) => {
     gl.enableVertexAttribArray(location);
     gl.vertexAttribPointer(location, size, gl.FLOAT, false, stride, start + offset);
     instancing.vertexAttribDivisorANGLE(location, 1);

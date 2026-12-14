@@ -21,7 +21,7 @@ import {createNodeProgram, createLinkProgram} from './programs.js';
 import {TEXTURE_WIDTH, textureRows, packPositions, collectNodes, collectEdges} from './positions.js';
 import {shapeName, kindOf, KINDS} from './shapes.js';
 import {arrowOf, MOST_ENDS} from './arrows.js';
-import {linkLook, gapOf} from './links.js';
+import {linkLook, gapOf, linkPaths, isStraight, STRAIGHT} from './links.js';
 import {checkOptions, VIEW_OPTIONS, DRAWING_OPTIONS} from './options.js';
 import {createProjector, ORIGIN, Z_NORMAL} from './math.js';
 import {pickNode, nodesInRect, projectAll, depthNear, shownMiddle} from './pick.js';
@@ -57,6 +57,8 @@ const DEFAULTS = {
   // (link, 'from' | 'to') => the name of an end a module gives the node (markNodes: a shape's
   // `end`), or null for the node itself
   linkEnd: null,
+  // Points links run through, [along, across] (see linkPaths() of links.js), or link => points
+  linkPath: null,
   // Size of a node in scene units: a number is the diameter of a disc, [width, height] a box
   nodeSize: node => (node.data && node.data.size) || 1,
   // How round a box's corners are: their radius as a share of its shorter side (0 to 0.5)
@@ -135,6 +137,9 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  * - `linkEnd`: `(link, side) => name`, side 'from' or 'to': where the link ends at that node, by
  *   the name of a shape of its marks (shape(kind, {end: name}), see the marks module); null or
  *   nothing: the node itself.
+ * - `linkPath`: how links bend: null (straight), one or two points [along, across] a link runs
+ *   through (along: a share of the way from its from end to its to end; across: a share of that
+ *   length to its left), or `link => one of those`.
  * - `linkArrow`: which end of a link has an arrow head: true or 'to' (where the link points, its
  *   `toId`), 'from', 'both', or nothing; or `link => one of those`. Links are drawn from border to
  *   border of their nodes, whatever their shapes, and a head ends at the border (arrows.js).
@@ -356,7 +361,7 @@ export default function createView(scene, options = {}) {
 
   /**
    * New drawing settings, any of `nodeSize`, `nodeShape`, `nodeCorner`, `linkWidth`, `linkArrow`,
-   * `linkArrowSize`, `linkDash`, `linkGap`, `linkEnd`, `nodeRoom`, `fog`, `blend` (as in the options): what they change is built
+   * `linkArrowSize`, `linkDash`, `linkGap`, `linkEnd`, `linkPath`, `nodeRoom`, `fog`, `blend` (as in the options): what they change is built
    * again at the next frame. `nodeShape: null` takes the shapes back to discs and boxes, and
    * `linkArrow: null` takes the heads off the links.
    */
@@ -366,7 +371,7 @@ export default function createView(scene, options = {}) {
       if (drawing[name] !== undefined) settings[name] = drawing[name];
     });
     if (drawing.nodeSize !== undefined || drawing.nodeShape !== undefined || drawing.nodeCorner !== undefined) nodesDirty = true;
-    if (['linkWidth', 'linkArrow', 'linkArrowSize', 'linkDash', 'linkGap', 'linkEnd'].some(name => drawing[name] !== undefined)) edgesDirty = true;
+    if (['linkWidth', 'linkArrow', 'linkArrowSize', 'linkDash', 'linkGap', 'linkEnd', 'linkPath'].some(name => drawing[name] !== undefined)) edgesDirty = true;
     rooms.stale = true;
     outlines.stale = true;
     scene.renderFrame();
@@ -555,12 +560,13 @@ export default function createView(scene, options = {}) {
       },
       /**
        * The links as the view draws them: `links` in order, the rows of their nodes (`ends`, two
-       * per link), their `colors`, and `places` (four per link, where they end: see LINK_SPAN of
-       * arrows.js; null when every link ends at its nodes). `version` changes when they do. Read
-       * inside a frame (onFrame), when they are up to date
+       * per link), their `colors`, `places` (four per link, where they end: see LINK_SPAN of
+       * arrows.js; null when every link ends at its nodes) and `paths` (four per link, how they
+       * bend; null: `path` for every link). `version` changes when they do. Read inside a frame
+       * (onFrame), when they are up to date
        */
       linkShapes() {
-        return {links: linkData.links, ends: linkData.ends, colors: linkData.colors, places: linkData.places, version: linksBuilt};
+        return {links: linkData.links, ends: linkData.ends, colors: linkData.colors, places: linkData.places, paths: edges.paths ? linkData.paths : null, path: edges.path, version: linksBuilt};
       },
       /** An event for the app's listeners (returned, so the module can check defaultPrevented) */
       emit(name, fields) {
@@ -963,7 +969,10 @@ export default function createView(scene, options = {}) {
   }
 
   function createEdges() {
-    return {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: null, looks: null, places: null, look: new Float32Array([1, 0, 0, 0]), heads: 0, gap: 0};
+    return {
+      count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: null, looks: null, places: null, paths: null,
+      look: new Float32Array([1, 0, 0, 0]), path: new Float32Array(STRAIGHT), curved: false, heads: 0, gap: 0
+    };
   }
 
   // A buffer of `edges`, made when it is first needed and deleted when it is not
@@ -1205,12 +1214,18 @@ export default function createView(scene, options = {}) {
     let look = linkLook(settings);
     endShapes.of = endsOf();
     endShapes.uploaded = 0;
-    let built = collectEdges(graph, layout, colorOf, theme.linkColor, arrowOf(settings.linkArrow), look.of, endShapes.of);
+    let path = linkPaths(settings.linkPath);
+    let built = collectEdges(graph, layout, colorOf, theme.linkColor, arrowOf(settings.linkArrow), look.of, endShapes.of, path.of);
     setBufferData(gl, edges.ends, built.ends);
     setBufferData(gl, edges.colors, built.colors);
     edgeBuffer(edges, 'arrows', built.heads ? built.arrows : null);
     edgeBuffer(edges, 'looks', built.looks);
     edgeBuffer(edges, 'places', built.places);
+    // (when no link bends, every link is drawn straight in one piece)
+    let curved = path.of ? bends(built.paths) : path.curved;
+    edgeBuffer(edges, 'paths', curved ? built.paths : null);
+    edges.path = top.edges.path = path.constant || new Float32Array(STRAIGHT);
+    edges.curved = top.edges.curved = curved;
     uploadEndShapes();
     linkData = built;
     linksBuilt += 1;
@@ -1285,6 +1300,11 @@ export default function createView(scene, options = {}) {
     endShapes.uploaded = data.length;
   }
 
+  function bends(paths) {
+    for (let at = 0; at < paths.length; at += 4) if (!isStraight(paths, at)) return true;
+    return false;
+  }
+
   function linkColorOf() {
     let color = settings.linkColor === undefined ? theme.linkColor : settings.linkColor;
     return typeof color === 'function' ? color : () => color;
@@ -1339,6 +1359,8 @@ export default function createView(scene, options = {}) {
     let look = edges.looks ? linkLook(settings).of : null;
     // (the same list of shapes as all links: these links are among them)
     let end = edges.places ? endShapes.of : null;
+    let path = edges.paths ? linkPaths(settings.linkPath).of : null;
+    let paths = path ? new Float32Array(laid.topLinks.length * 4) : null;
     let ends = new Float32Array(laid.topLinks.length * 2);
     let linkColors = new Uint32Array(laid.topLinks.length);
     let arrows = arrow ? new Float32Array(laid.topLinks.length) : null;
@@ -1354,6 +1376,7 @@ export default function createView(scene, options = {}) {
       if (arrows) arrows[k] = arrow(link);
       if (looks) look(link, looks, 4 * k);
       if (places) end(link, places, 4 * k);
+      if (paths) path(link, paths, 4 * k);
       k += 1;
     });
     setBufferData(gl, top.edges.ends, ends.subarray(0, 2 * k));
@@ -1361,6 +1384,7 @@ export default function createView(scene, options = {}) {
     edgeBuffer(top.edges, 'arrows', arrows && arrows.subarray(0, k));
     edgeBuffer(top.edges, 'looks', looks && looks.subarray(0, 4 * k));
     edgeBuffer(top.edges, 'places', places && places.subarray(0, 4 * k));
+    edgeBuffer(top.edges, 'paths', paths && paths.subarray(0, 4 * k));
     uploadEndShapes();
     top.edges.count = k;
 
@@ -1404,8 +1428,8 @@ export default function createView(scene, options = {}) {
     if (outlines.texture) gl.deleteTexture(outlines.texture);
     if (endShapes.texture) gl.deleteTexture(endShapes.texture);
     clearTimeout(rooms.timer);
-    [nodes.rows, nodes.shapes, nodes.kinds, nodes.colors, roomBuffer, edges.ends, edges.colors, edges.arrows, edges.looks, edges.places,
-      top.nodes.rows, top.nodes.shapes, top.nodes.kinds, top.nodes.colors, top.edges.ends, top.edges.colors, top.edges.arrows, top.edges.looks, top.edges.places
+    [nodes.rows, nodes.shapes, nodes.kinds, nodes.colors, roomBuffer, edges.ends, edges.colors, edges.arrows, edges.looks, edges.places, edges.paths,
+      top.nodes.rows, top.nodes.shapes, top.nodes.kinds, top.nodes.colors, top.edges.ends, top.edges.colors, top.edges.arrows, top.edges.looks, top.edges.places, top.edges.paths
     ].forEach(buffer => gl.deleteBuffer(buffer));
     if (positions.texture) gl.deleteTexture(positions.texture);
     positions.texture = null;

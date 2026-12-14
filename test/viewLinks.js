@@ -42,6 +42,46 @@ test('one look for every link, or a look per link from functions', function (t) 
   });
 });
 
+// A point of the cubic from (0, 0) to (1, 0) with inner control points `path` (pathOf())
+function cubicAt(path, u) {
+  var s = 1 - u;
+  return [3 * s * s * u * path[0] + 3 * s * u * u * path[2] + u * u * u, 3 * s * s * u * path[1] + 3 * s * u * u * path[3]];
+}
+
+test('a link runs through the points of its path', function (t) {
+  return links.then(function (m) {
+    t.same(m.pathOf(null), m.STRAIGHT, 'no path: straight');
+    t.same(m.pathOf([]), m.STRAIGHT);
+    var one = m.pathOf([[0.5, 0.2]]);
+    var middle = cubicAt(one, 0.5);
+    t.ok(Math.abs(middle[0] - 0.5) < 1e-9 && Math.abs(middle[1] - 0.2) < 1e-9, 'through one point, where its share is');
+    t.ok(Math.abs(one[1] - one[3]) < 1e-12 && one[1] > 0, 'an arc to the left');
+    var aside = m.pathOf([[0.3, -0.1]]);
+    var at = cubicAt(aside, 0.3);
+    t.ok(Math.abs(at[0] - 0.3) < 1e-9 && Math.abs(at[1] + 0.1) < 1e-9, 'a point not in the middle, to the right');
+    var two = m.pathOf([[0.25, 0.1], [0.75, -0.1]]);
+    var p1 = cubicAt(two, 0.25), p2 = cubicAt(two, 0.75);
+    t.ok(Math.abs(p1[0] - 0.25) + Math.abs(p1[1] - 0.1) + Math.abs(p2[0] - 0.75) + Math.abs(p2[1] + 0.1) < 1e-9, 'an S through two points');
+    t.ok(m.isStraight(new Float32Array(m.pathOf([[0.4, 0]])), 0), 'a point on the line keeps it straight');
+    t.throws(function () { m.pathOf([[1.2, 0]]); }, /linkPath is null \(straight\) or one or two points the link runs through/, 'along is inside the link');
+    t.throws(function () { m.pathOf([[0.7, 0], [0.3, 0.1]]); }, /in order/, 'two points in order');
+    t.throws(function () { m.pathOf([[0.2, 0], [0.4, 0], [0.6, 0]]); }, /one or two points/, 'no more than two');
+    t.throws(function () { m.pathOf(0.3); }, /not number 0.3|Not 0.3/);
+
+    var all = m.linkPaths([[0.5, 0.1]]);
+    t.ok(all.constant && all.curved && !all.of, 'one path for every link');
+    t.notOk(m.linkPaths(null).curved, 'straight links do not bend');
+    var each = m.linkPaths(function (link) { return link.data; });
+    var out = new Float32Array(8);
+    each.of({fromId: 'a', toId: 'b', data: null}, out, 0);
+    each.of({fromId: 'b', toId: 'c', data: [[0.5, 0.2]]}, out, 4);
+    t.same(Array.from(out.subarray(0, 4)), Array.from(new Float32Array(m.STRAIGHT)), 'a straight link');
+    t.ok(out[5] > 0, 'and one that bends');
+    t.throws(function () { each.of({fromId: 'c', toId: 'd', data: [[2, 0]]}, out, 0); }, /linkPath of link c → d is null/, 'the error names the link');
+    t.end();
+  });
+});
+
 test('the view checks its options when they are given', function (t) {
   return options.then(function (m) {
     var graph = {}, layout = {};
@@ -57,6 +97,8 @@ test('the view checks its options when they are given', function (t) {
     t.throws(function () { m.checkOptions({graph: graph}, m.DRAWING_OPTIONS, 'setDrawing()'); }, /setDrawing\(\) has no option graph/);
     t.doesNotThrow(function () { m.checkOptions({linkEnd: null}, m.DRAWING_OPTIONS, 'setDrawing()'); }, 'linkEnd: null ends links at their nodes again');
     t.throws(function () { m.checkOptions({linkEnd: 'left'}, m.DRAWING_OPTIONS, 'setDrawing()'); }, /linkEnd is \(link, side\) => the name of an end/, 'linkEnd is a function of the link');
+    t.doesNotThrow(function () { m.checkOptions({linkPath: [[0.5, 0.2]]}, m.DRAWING_OPTIONS, 'setDrawing()'); });
+    t.throws(function () { m.checkOptions({linkPath: 'curved'}, m.DRAWING_OPTIONS, 'setDrawing()'); }, /linkPath is null \(straight\), one or two points \[along, across\]/);
     t.end();
   });
 });

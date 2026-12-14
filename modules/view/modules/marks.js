@@ -84,7 +84,7 @@ const REST = 200;
 // layer, so every mark is drawn after the ones made before it
 const RANK = {shape: 0, picture: 1, text: 2};
 // Where a node's mark is (see marks/anchor.js): at its node
-const AT_NODE = new Float32Array([-1, 0, 0, 0, 0, 0, 0, 0, 0]);
+const AT_NODE = new Float32Array([-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
 
 export default {
   name: 'marks',
@@ -407,7 +407,8 @@ export default {
           anchor[2] = place.offset[0];
           anchor[3] = place.offset[1];
           if (links.places) anchor.set(links.places.subarray(4 * k, 4 * k + 4), 4);
-          anchor[8] = place.turn === 'readable' ? TURNS.readable : place.turn ? TURNS.along : TURNS.level;
+          anchor.set(links.paths ? links.paths.subarray(4 * k, 4 * k + 4) : links.path, 8);
+          anchor[12] = place.turn === 'readable' ? TURNS.readable : place.turn ? TURNS.along : TURNS.level;
           let layer = 0, last = -1;
           place.marks.forEach((mark, i) => {
             let rank = RANK[mark.type];

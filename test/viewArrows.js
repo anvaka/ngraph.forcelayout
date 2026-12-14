@@ -100,6 +100,35 @@ test('the border of every shape is where its distance is 0', function (t) {
   });
 });
 
+test('a link that bends leaves each node the way it bends, and its head points that way', function (t) {
+  return Promise.all([arrows, shapes, links]).then(function (loaded) {
+    var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS;
+    var a = {x: 0, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25};
+    var b = {x: 100, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25};
+    // An arc to the scene's left: up in the scene, so up the picture too (its y runs down)
+    var path = loaded[2].pathOf([[0.5, 0.2]]);
+    var plain = m.cutLink(a, b, 0, 10, 2, 0, path);
+    near(t, Math.hypot(plain.x1, plain.y1), 5, 'it starts on the border of a');
+    near(t, Math.hypot(plain.x2 - 100, plain.y2), 5, 'and ends on the border of b');
+    t.ok(plain.y1 < 0 && plain.y2 < 0, 'both ends on the side it bends to');
+    t.equal(plain.curve.length, 4, 'a cubic');
+    t.ok(plain.curve[1] < -10, 'that bends up the picture');
+    near(t, plain.y1 / plain.x1, plain.curve[1] / plain.curve[0], 'it leaves a the way the curve does', 1e-6);
+    var straight = m.cutLink(a, b, 0, 10, 2, 0, loaded[2].STRAIGHT);
+    t.notOk(straight.curve, 'a straight path is a line');
+    var headed = m.cutLink(a, b, A.to, 10, 2, 0, path);
+    t.equal(headed.heads.length, 1);
+    var tip = headed.heads[0];
+    near(t, Math.hypot(tip[0] - 100, tip[1]), 5, 'the tip touches the border');
+    var base = [(tip[2] + tip[4]) / 2, (tip[3] + tip[5]) / 2];
+    near(t, Math.hypot(base[0] - tip[0], base[1] - tip[1]), 10, 'about as long as asked (on a tight arc)', 0.5);
+    near(t, Math.hypot(headed.x2 - base[0], headed.y2 - base[1]), 0, 'the line stops at its base');
+    t.ok(base[1] < tip[1], 'it comes down onto b, as the arc does');
+    t.equal(m.cutLink(a, {x: 6, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25}, 0, 10, 2, 0, path), null, 'nodes that overlap show no curve');
+    t.end();
+  });
+});
+
 test('a link is cut at the borders of the nodes it points at', function (t) {
   return Promise.all([arrows, shapes]).then(function (loaded) {
     var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS;
@@ -198,6 +227,9 @@ test('a picture has the heads, and the SVG draws them', function (t) {
     t.equal(spaced.links[0].x2, 142, 'a gap at each end');
     t.same([spaced.links[0].width, spaced.links[1].width], [1, 3], 'widths per link, in pixels or scene units');
     t.ok(/stroke-width="3" stroke-dasharray="4 2"/.test(m.pictureToSVG(spaced)), 'the SVG has the widths and the dashes');
+    var bent = m.createPicture(graph, positionOf, Object.assign({linkPath: function (link) { return link.toId === 'b' ? [[0.5, 0.25]] : null; }}, options));
+    t.ok(bent.links[0].curve && !bent.links[1].curve, 'a link that bends has a curve, a straight one has none');
+    t.ok(/<path d="M[^"]*C[^"]*"\/>/.test(m.pictureToSVG(bent)) && /<path d="M[^"]*L[^"]*"\/>/.test(m.pictureToSVG(bent)), 'the SVG draws a cubic and a line');
     t.notOk(/polygon/.test(m.pictureToSVG(plain)));
 
     var drawn = m.createPicture(graph, positionOf, Object.assign({linkArrow: true}, options));

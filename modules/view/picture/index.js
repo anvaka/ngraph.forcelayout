@@ -12,7 +12,7 @@
 // `createPicture(graph, layout, options)` returns what to draw, in pixels:
 //
 //   {width, height, background, theme, linkWidth, font,
-//    links:  [{x1, y1, x2, y2, color, opacity, link, heads}],
+//    links:  [{x1, y1, x2, y2, color, opacity, link, heads, width, dash, curve}],
 //    nodes:  [{x, y, radius, color, opacity, node}],
 //    names:  [{x, y, text, size, weight, color, node}],
 //    labels: [{x, y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}
@@ -42,8 +42,9 @@
 //   the style's. `nodeShape` (a name or `node => name`: 'disc', 'pill', 'box', 'rect',
 //   'ellipse', 'diamond', 'hexagon', 'triangle') and `nodeCorner` (0.25, how round a box's
 //   corners are, or `node => that`), as in the view. `linkArrow` (true, 'to', 'from', 'both', or `link => one of
-//   those`), `linkWidth` (the style's without it), `linkDash`, `linkArrowSize` and `linkGap`, as
-//   in the view too (a length in scene units is as many pixels as a unit is in the link's middle).
+//   those`), `linkWidth` (the style's without it), `linkDash`, `linkArrowSize`, `linkGap` and
+//   `linkPath`, as in the view too (a length in scene units is as many pixels as a unit is in the
+//   link's middle; a link that bends has its inner control points in `curve`).
 // - `names` (true): the names in the boxes, as the names module writes them; or its options
 //   (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). false: boxes without names.
 // - `background`: false leaves the picture see-through (the colors still suit the style's
@@ -63,7 +64,7 @@ import {isBox} from '../positions.js';
 import {measureFor, fitText, roomFor, FONT, WEIGHT} from '../names/text.js';
 import {KINDS, kindOf, shapeName, cornerRadius, shapePoints} from '../shapes.js';
 import {arrowOf, cutLink} from '../arrows.js';
-import {linkLook, gapOf, pixelsOf, headPixels} from '../links.js';
+import {linkLook, linkPaths, gapOf, pixelsOf, headPixels} from '../links.js';
 import {THEMES, themeOf} from '../theme.js';
 import {pictureToSVG} from './svg.js';
 import {estimateWidth} from './measure.js';
@@ -87,6 +88,7 @@ const DEFAULTS = {
   linkWidth: undefined,
   linkDash: null,
   linkGap: 0,
+  linkPath: null,
   names: true,
   background: undefined,
   labels: false,
@@ -321,7 +323,8 @@ export function createPicture(graph, layout, options = {}) {
     // as it is in the middle of the link
     let look = linkLook({linkWidth: settings.linkWidth === undefined ? style.linkWidth : settings.linkWidth, linkArrowSize: settings.linkArrowSize, linkDash: settings.linkDash});
     let gap = gapOf(settings.linkGap);
-    let own = new Float32Array(4);
+    let paths = linkPaths(settings.linkPath);
+    let own = new Float32Array(4), bend = new Float32Array(4);
     for (let i = 0; i < links.length; ++i) {
       let a = from[i], b = to[i];
       if (a === b) continue;
@@ -336,7 +339,8 @@ export function createPicture(graph, layout, options = {}) {
       if (values[2]) item.dash = [pixelsOf(values[2], unit), pixelsOf(values[3], unit)];
       let code = arrow ? arrow(links[i]) : 0;
       // From border to border, and nothing when the two nodes leave no room between them
-      let cut = cutLink(outlineOf(a), outlineOf(b), code, headPixels(values[1], lineWidth, unit), lineWidth, pixelsOf(gap, unit));
+      let path = paths.constant || (paths.of(links[i], bend, 0), bend);
+      let cut = cutLink(outlineOf(a), outlineOf(b), code, headPixels(values[1], lineWidth, unit), lineWidth, pixelsOf(gap, unit), path);
       if (!cut) continue;
       Object.assign(item, cut);
       picture.links.push(item);

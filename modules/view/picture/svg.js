@@ -27,7 +27,8 @@ export function pictureToSVG(picture, options = {}) {
       let key = link.color + '|' + link.opacity + '|' + lineWidth + '|' + (link.dash || '');
       let group = groups.get(key);
       if (!group) groups.set(key, group = {link, width: lineWidth, paths: [], heads: []});
-      group.paths.push(`<path d="M${f(link.x1)} ${f(link.y1)}L${f(link.x2)} ${f(link.y2)}"/>`);
+      let to = link.curve ? `C${link.curve.map(f).join(' ')} ` : 'L';
+      group.paths.push(`<path d="M${f(link.x1)} ${f(link.y1)}${to}${f(link.x2)} ${f(link.y2)}"/>`);
       (link.heads || []).forEach(head => group.heads.push(`<polygon points="${head.map(f).join(' ')}"/>`));
     });
     out.push('<g fill="none">');

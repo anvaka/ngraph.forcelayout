@@ -72,6 +72,62 @@ export function linkLook(settings) {
   };
 }
 
+// A straight link's path: the control points of a cubic that runs along the link evenly
+export const STRAIGHT = [1 / 3, 0, 2 / 3, 0];
+
+/**
+ * The path of a link as the GPU takes it: the two inner control points of a cubic Bézier from its
+ * from end (0, 0) to its to end (1, 0), each as a share along the way between them and a share of
+ * that length to the left. `points` are where the link runs through, in the same terms: none
+ * (null, [], a straight link), one or two. `what` names the value in an error.
+ */
+export function pathOf(points, what = 'linkPath') {
+  if (points === undefined || points === null) return STRAIGHT.slice();
+  let ok = Array.isArray(points) && points.length <= 2 &&
+    points.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) && point[0] > 0 && point[0] < 1);
+  if (ok && points.length === 2 && !(points[0][0] < points[1][0])) ok = false;
+  if (!ok) throw new Error(`${what} is null (straight) or one or two points the link runs through, [along, across]: along a share of the way from its from end to its to end, between 0 and 1 (and in order); across a share of that length to the left. Not ${show(points)}`);
+  if (!points.length) return STRAIGHT.slice();
+  if (points.length === 1) {
+    // A quadratic through the point where its parameter is the point's share, raised to a cubic
+    let [[t, y]] = points;
+    let cx = (t - t * t) / (2 * t * (1 - t)), cy = y / (2 * t * (1 - t));
+    return [2 / 3 * cx, 2 / 3 * cy, 1 + 2 / 3 * (cx - 1), 2 / 3 * cy];
+  }
+  // A cubic through both, where its parameter is each one's share
+  let [[t1, y1], [t2, y2]] = points;
+  let a = 3 * (1 - t1) * (1 - t1) * t1, b = 3 * (1 - t1) * t1 * t1;
+  let c = 3 * (1 - t2) * (1 - t2) * t2, d = 3 * (1 - t2) * t2 * t2;
+  let det = a * d - b * c;
+  let solve = (r1, r2) => [(r1 * d - b * r2) / det, (a * r2 - c * r1) / det];
+  let [x1, x2] = solve(t1 - t1 * t1 * t1, t2 - t2 * t2 * t2);
+  let [z1, z2] = solve(y1, y2);
+  return [x1, z1, x2, z2];
+}
+
+/**
+ * linkPath as the view reads it: `constant`, the path of every link (four floats), or `of(link,
+ * out, at)`, which writes each link's. `curved`: whether some link may bend
+ */
+export function linkPaths(value) {
+  if (typeof value !== 'function') {
+    let constant = new Float32Array(pathOf(value));
+    return {constant, of: null, curved: !isStraight(constant, 0)};
+  }
+  return {
+    constant: null,
+    curved: true,
+    of(link, out, at) {
+      out.set(pathOf(value(link), `linkPath of link ${link.fromId} → ${link.toId}`), at);
+    }
+  };
+}
+
+/** Whether the path at `at` of `paths` runs straight (along the link, with no turn) */
+export function isStraight(paths, at) {
+  return paths[at + 1] === 0 && paths[at + 3] === 0;
+}
+
 /** The gap between links and their nodes as the GPU takes it (0: none) */
 export function gapOf(value) {
   return value === undefined || value === null ? 0 : lengthOf(value, 'linkGap');

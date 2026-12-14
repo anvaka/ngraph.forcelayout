@@ -286,16 +286,6 @@ const LINK_HEAD = `
     } else c.a *= dimAlpha * fogOf(w);
     return c;
   }
-  // A corner of the line from screen0 to screen1 (pixels), half a pixel wider than \`wide\` on each
-  // side for its smoothed sides. \`across\`: how far the corner is from the middle of the line
-  vec4 lineCorner(vec4 clip0, vec4 clip1, vec2 screen0, vec2 screen1, float wide, out float across) {
-    vec2 xBasis = normalize(screen1 - screen0);
-    vec2 yBasis = vec2(-xBasis.y, xBasis.x);
-    across = (wide + 1.0) * point.x;
-    vec2 pt = mix(screen0, screen1, point.y) + across * yBasis;
-    vec4 clip = mix(clip0, clip1, point.y);
-    return vec4(clip.w * (2.0 * pt / resolution - 1.0), clip.z, clip.w);
-  }
 `;
 
 // A link from border to border of its nodes, short of its heads (arrows.js), as wide as its look
@@ -304,6 +294,8 @@ const LINE_VERTEX = `
   ${LINK_HEAD}
   ${NODE_SIDES}
   ${LINK_ENDS}
+  // How many pieces a curve is drawn in (a straight link is one: see curveStrip())
+  uniform float segments;
   // In pixels: how far from the middle of the line, and the line's width
   varying float vAcross;
   varying float vWidth;
@@ -313,21 +305,29 @@ const LINE_VERTEX = `
   void main() {
     vec4 from = positionOf(ends.x);
     vec4 to = positionOf(ends.y);
-    vec4 clip0, clip1;
-    vec2 screen0, screen1, heads, wide;
-    if (!inPass(from, to) || !linkEnds(from, to, clip0, clip1, screen0, screen1, heads, wide)) {
+    bool straight = isStraight();
+    vec3 q0, q1, q2, q3;
+    vec4 clip0, clip1, part;
+    float pixels;
+    vec2 heads, wide;
+    if (!inPass(from, to) || !linkEnds(from, to, q0, q1, q2, q3, clip0, clip1, pixels, part, heads, wide)) {
       gl_Position = NOWHERE;
       return;
     }
-    vec2 along = normalize(screen1 - screen0);
-    vec2 start = screen0 + along * heads.x, end = screen1 - along * heads.y;
-    vWidth = mix(wide.x, wide.y, point.y);
-    gl_Position = lineCorner(clip0, clip1, start, end, vWidth, vAcross);
+    // (a straight link is the first piece: the pieces after it, a curve's, shrink to its end)
+    float t = mix(part.x, part.y, straight ? min(point.y, 1.0) : point.y / segments);
+    vec4 clip = clipAt(q0, q1, q2, q3, clip0, clip1, t);
+    vec2 along = normalize(straight ? onScreen(clip1) - onScreen(clip0) : screenSlope(bezierSlope(q0, q1, q2, q3, t), clip));
+    // Half a pixel wider on each side, for the smoothed sides
+    vWidth = mix(wide.x, wide.y, t);
+    vAcross = (vWidth + 1.0) * point.x;
+    vec2 pt = onScreen(clip) + vec2(-along.y, along.x) * vAcross;
+    gl_Position = vec4(clip.w * (2.0 * pt / resolution - 1.0), clip.z, clip.w);
     float scale = pixelsPerUnit(gl_Position.w);
     vDash = look.z == 0.0 ? vec2(0.0) : vec2(pixelsOf(look.z, scale), pixelsOf(look.w, scale));
-    // Dashes are counted in pixels along the screen, but a varying is interpolated over depth:
-    // it gets the pixels times w, and w, and the fragment divides
-    vAlong = vec2(point.y * length(end - start), 1.0) * gl_Position.w;
+    // Dashes are counted in pixels along the screen from where the line starts, but a varying is
+    // interpolated over depth: it gets the pixels times w, and w, and the fragment divides
+    vAlong = vec2((t - part.x) * pixels, 1.0) * gl_Position.w;
     vColor = linkColor(from, to, gl_Position.w);
   }`;
 
@@ -346,20 +346,24 @@ const HEAD_VERTEX = `
   void main() {
     vec4 from = positionOf(ends.x);
     vec4 to = positionOf(ends.y);
-    vec4 clip0, clip1;
-    vec2 screen0, screen1, heads, wide;
-    if (!inPass(from, to) || !linkEnds(from, to, clip0, clip1, screen0, screen1, heads, wide)) {
+    vec3 q0, q1, q2, q3;
+    vec4 clip0, clip1, part;
+    float pixels;
+    vec2 heads, wide;
+    if (!inPass(from, to) || !linkEnds(from, to, q0, q1, q2, q3, clip0, clip1, pixels, part, heads, wide) || (tip > 0.5 ? heads.y : heads.x) <= 0.0) {
       gl_Position = NOWHERE;
       return;
     }
-    float size = tip > 0.5 ? heads.y : heads.x;
+    // From where the line stops to its tip, past the gap
+    vec4 clip = clipAt(q0, q1, q2, q3, clip0, clip1, tip > 0.5 ? part.w : part.z);
+    vec2 at = onScreen(clip);
+    vec2 toward = at - onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, tip > 0.5 ? part.y : part.x));
+    float size = length(toward);
     if (size <= 0.0) {
       gl_Position = NOWHERE;
       return;
     }
-    vec2 toward = normalize(screen1 - screen0) * (tip > 0.5 ? 1.0 : -1.0);
-    vec2 at = tip > 0.5 ? screen1 : screen0;
-    vec4 clip = tip > 0.5 ? clip1 : clip0;
+    toward /= size;
     vWidth = tip > 0.5 ? wide.y : wide.x;
     vSize = vec2(size, ${HEAD_WIDTH.toFixed(4)} * size);
     vAt = vec2(mix(-1.0, size, point.y), (vSize.y + 2.0) * point.x);
@@ -408,6 +412,15 @@ const POSITION_UNIFORMS = ['modelViewProjection', 'positions', 'positionsSize'];
 // Two triangles of a quad
 const NODE_QUAD = new Float32Array([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5]);
 const EDGE_QUAD = new Float32Array([-0.5, 0, -0.5, 1, 0.5, 1, -0.5, 0, 0.5, 1, 0.5, 0]);
+// How many pieces a curved link is drawn in, and the strip of triangles they make: a side
+// (x) and where along the link (y, from 0 to CURVE_SEGMENTS), two points at each step. Its
+// first four points are one straight piece
+export const CURVE_SEGMENTS = 32;
+function curveStrip() {
+  let data = new Float32Array(4 * (CURVE_SEGMENTS + 1));
+  for (let i = 0; i <= CURVE_SEGMENTS; ++i) data.set([-0.5, i, 0.5, i], 4 * i);
+  return data;
+}
 
 /**
  * Draws `nodes.count` nodes: buffers `nodes.rows`, `nodes.shapes` (two floats: a dot's diameter
@@ -495,27 +508,34 @@ export function createNodeProgram(gl, instancing) {
  * Draws links: `drawLines()` their lines, `drawHeads()` their heads (arrows.js), each of
  * `edges.count` links from the buffers `edges.ends` (two rows per link), `edges.colors`,
  * `edges.arrows` (a number of ARROWS per link, or null: none) and `edges.looks` (four numbers
- * per link, see links.js, or null: `edges.look` for all of them) and `edges.places` with
- * `edges.endShapes` ({texture, width, rows}): where links end when not at their nodes, see
- * LINK_ENDS. `edges.heads` says which ends
+ * per link, see links.js, or null: `edges.look` for all of them), `edges.places` with
+ * `edges.endShapes` ({texture, width, rows}): where links end when not at their nodes, and
+ * `edges.paths` (four numbers per link, or null: `edges.path` for all of them): how they bend,
+ * see LINK_SPAN. While `edges.curved` is false every link is drawn straight, in one piece; when
+ * it is true every link takes CURVE_SEGMENTS pieces (a straight one draws the first). `edges.heads` says which ends
  * any link has a head at (bit 1: where links point, bit 2: where they start), and `edges.gap` is
  * the room between a link and its nodes. `outlines` is a texture with a row per node, as the
  * positions: its width, its height (0: a dot), its shape and its room. `style.litAlpha` and
  * `style.dimAlpha` style links by the flags of their ends.
  */
 export function createLinkProgram(gl, instancing) {
-  let attributes = ['point', 'ends', 'arrow', 'look', 'color', 'places'];
-  let uniforms = POSITION_UNIFORMS.concat(['resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog',
+  let attributes = ['point', 'ends', 'arrow', 'look', 'color', 'places', 'path'];
+  let uniforms = POSITION_UNIFORMS.concat(['resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog', 'segments',
     'outlines', 'endShapes', 'endShapesSize', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'pixelRatio', 'gap']);
   let lines = createProgram(gl, LINE_VERTEX, LINE_FRAGMENT, attributes, uniforms);
   let heads = createProgram(gl, HEAD_VERTEX, HEAD_FRAGMENT, attributes, uniforms);
   let quad = createBuffer(gl, EDGE_QUAD);
+  let pieces = createBuffer(gl, curveStrip());
 
   return {
     drawLines(edges, positions, outlines, modelViewProjection, drawContext, style, pass) {
       if (!edges.count) return;
       use(lines, edges, positions, outlines, modelViewProjection, drawContext, style, pass);
-      instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, edges.count);
+      // (a curve is drawn in pieces; while no link bends, every link is one)
+      let segments = edges.curved ? CURVE_SEGMENTS : 1;
+      gl.uniform1f(lines.uniforms.segments, segments);
+      bindAttribute(gl, instancing, lines.attributes.point, pieces, 2, gl.FLOAT, false, 0);
+      instancing.drawArraysInstancedANGLE(gl.TRIANGLE_STRIP, 0, 2 * (segments + 1), edges.count);
       release(lines, edges);
     },
     drawHeads(edges, positions, outlines, modelViewProjection, drawContext, style, pass) {
@@ -530,6 +550,7 @@ export function createLinkProgram(gl, instancing) {
     },
     dispose() {
       gl.deleteBuffer(quad);
+      gl.deleteBuffer(pieces);
       gl.deleteProgram(lines.program);
       gl.deleteProgram(heads.program);
     }
@@ -582,6 +603,11 @@ export function createLinkProgram(gl, instancing) {
       gl.disableVertexAttribArray(a.look);
       gl.vertexAttrib4fv(a.look, edges.look);
     }
+    if (edges.paths) bindAttribute(gl, instancing, a.path, edges.paths, 4, gl.FLOAT, false, 1);
+    else {
+      gl.disableVertexAttribArray(a.path);
+      gl.vertexAttrib4fv(a.path, edges.path);
+    }
   }
 
   function release(info, edges) {
@@ -589,6 +615,7 @@ export function createLinkProgram(gl, instancing) {
     [a.point, a.ends, a.color].forEach(location => unbindAttribute(gl, instancing, location));
     if (edges.arrows) unbindAttribute(gl, instancing, a.arrow);
     if (edges.looks) unbindAttribute(gl, instancing, a.look);
+    if (edges.paths) unbindAttribute(gl, instancing, a.path);
     if (edges.places && edges.endShapes) unbindAttribute(gl, instancing, a.places);
   }
 }

@@ -5,8 +5,8 @@ This module draws the graph that an `ngraph.forcelayout` layout moves. It uses W
 [demo](https://anvaka.github.io/ngraph.forcelayout/) and on the
 [map of chess openings](https://anvaka.github.io/ngraph.forcelayout/chess.html).
 
-Nodes are dots, boxes with their names in them, or pictures. Links are lines of a fixed width on
-the screen, with arrow heads if you want them. On top of that you can attach modules: labels,
+Nodes are dots, boxes with their names in them, or pictures. Links are straight or curved lines
+of a fixed width on the screen or in the scene, with arrow heads if you want them. On top of that you can attach modules: labels,
 hover, drag, select, tooltips, keyboard and screen reader navigation, search, and a camera that
 keeps the whole drawing in view. They work the same with a mouse, a pen or a finger.
 
@@ -14,7 +14,8 @@ The module is not on npm yet. The [modules page](../README.md#how-to-use-them-to
 install it today.
 
 * [Usage](#usage): a page that draws a graph, then all options and methods
-* What nodes and links look like: [boxes](#boxes), [shapes](#shapes), [links](#links), [arrows](#arrows)
+* What nodes and links look like: [boxes](#boxes), [shapes](#shapes), [links](#links), [arrows](#arrows),
+  [curves](#curves)
 * [Input](#input): the [camera](#camera), [gestures](#gestures),
   [what the user sees](#what-the-user-sees), [events](#events), [picking](#picking),
   [flags](#flags)
@@ -110,6 +111,8 @@ the drawing buffer to the canvas.
 * `linkEnd`: `(link, side) => name`, where a link ends at the node on its `side` (`'from'` or
   `'to'`): a shape of the node's [marks](#where-links-end) that has that end name, or null for
   the node itself.
+* `linkPath` (null): how links bend, one or two points `[along, across]` they run through, or
+  `link => that` (null: straight). See [Curves](#curves).
 * `linkArrow`: which end of a link has an arrow head: `true` or `'to'`, `'from'`, `'both'`,
   `'none'`, or a function of the link that gives one of them. `linkArrowSize`: the length of a
   head, a length or `link => length`. See [Links](#links).
@@ -132,7 +135,7 @@ The view has these methods:
   `getNodeColor()`: the node color as it was given (undefined: the theme's).
 * `setNodeMinSize(pixels)`: a new `nodeMinSize`.
 * `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, linkDash, linkArrow, linkArrowSize,
-  linkGap, linkEnd, nodeRoom, fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back
+  linkGap, linkEnd, linkPath, nodeRoom, fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back
   to discs and boxes, and `linkArrow: null` takes the heads off the links.
 
 An option the view doesn't take, or a value it can't use, is an error that names it and says
@@ -341,19 +344,46 @@ Anything else is an error that says what `linkArrow` takes.
   graph seen from far away is drawn as lines, and the heads come as you zoom in.
 * **It takes the link's color** and is lit and dimmed with it.
 * **In pictures too.** `createPicture()` and `toSVG()` take `linkArrow`, `linkArrowSize`,
-  `linkWidth`, `linkDash` and `linkGap`: a link has its `heads` as triangles, its line from
-  border to head, its `width` and its `dash`.
+  `linkWidth`, `linkDash`, `linkGap` and `linkPath`: a link has its `heads` as triangles, its
+  line from border to head, its `width`, its `dash`, and its `curve` when it bends.
 * **Cost.** The view keeps a texture with a row per node (its size, shape and room), and draws
   the lines in one call and the heads of each end in one more. The border of a disc, a pill or a
   box is found in closed form; other shapes take sixteen halvings. With 50,000 nodes and 200,000
-  links at random places on a 2560 by 1600 canvas (Apple M4 Max), a frame takes 1.1 ms of the GPU
-  without heads and 1.5 ms with a head on every link; boxes 1.1 and 1.6 ms.
+  links at random places on a 2560 by 1600 canvas (Apple M4 Max), a frame takes 0.9 ms of the GPU
+  without heads and 1.7 ms with a head on every link, discs or boxes.
 
-What links don't do yet: they are straight, and there is one head shape. A link aims at the
-middles of its nodes, or at a mark of a node (see [Where links end](#where-links-end)), and
-carries marks of the marks module (see [Marks on links](#marks-on-links)). In 3D a link that
-runs into the depth is cut by the node's size across the screen, which is only right for a round
-node.
+### Curves
+
+`linkPath` bends links. A link runs through one or two points, each `[along, across]`: `along`
+is a share of the way from its from node to its to node (between 0 and 1), and `across` a share
+of that length to the left of that way (to the right when it is below 0):
+
+``` js
+view.setDrawing({
+  // a link that has one back bows to its left, so the two don't cover each other
+  linkPath: link => (graph.getLink(link.toId, link.fromId) ? [[0.5, 0.15]] : null)
+});
+// an S through two points: [[0.3, 0.12], [0.7, -0.12]]
+```
+
+* **One point makes an arc, two an S or a hook.** The link is one cubic curve through the
+  points. Since the points are shares of the link, a curve keeps its shape as the layout moves
+  the nodes, and the GPU bends it, at no cost to the CPU. A point on the line (`across` 0) keeps
+  the link straight.
+* **A curve leaves a node the way it bends,** cut at the node's border there, and its head
+  points the way it comes in. This goes for [named ends](#where-links-end) too.
+* **Widths, dashes, gaps, colors and marks follow the curve.** A [mark on a
+  link](#marks-on-links) at `at` sits at that share of the curve, turned the way it runs there.
+  Dashes are spread over the curve by its parameter, so where it bends hard they are a little
+  uneven.
+* **Cost.** While no link bends, every link is a quad. When one does, every link is a strip of 32
+  pieces (a straight link folds the rest away), and a frame of 200,000 links that all bend takes
+  2.9 ms of the GPU (3.8 ms with heads).
+* Anything else is an error that says what `linkPath` takes, as with the other options.
+
+What links don't do yet: there is one head shape, a link to its own node (a loop) is not drawn,
+and links are not routed around the nodes in their way. In 3D a link that runs into the depth is
+cut by the node's size across the screen, which is only right for a round node.
 
 ## Input
 
@@ -1013,7 +1043,9 @@ view.use(markNodes, {marks: nodeMarks(look), links});
 
 * **`at`** (0.5): where on the part of the link that shows between its nodes' borders, from 0
   where it leaves its from node to 1 where it meets its to node. The marks of a link that ends
-  at a [named shape](#where-links-end) measure from that shape's border.
+  at a [named shape](#where-links-end) measure from that shape's border. On a
+  [curve](#curves) `at` is a share of the curve's parameter, and along means the way it runs
+  there.
 * **`offset`** (`[0, 0]`): scene units along the link (toward its to node) and across it (to the
   left of that way), from there.
 * **`turn`** (false): false keeps the marks level, as a node's are. `true` turns them with the
@@ -1333,6 +1365,7 @@ canvas (each is its own path).
 | `nodeCorner` | 0.25 | How round a box's corners are, as in the view |
 | `linkArrow`, `linkArrowSize` | none, 9 | Which end of a link has an [arrow head](#arrows), and a head's length, as in the view |
 | `linkWidth`, `linkDash`, `linkGap` | the style's, none, 0 | As in the view ([Links](#links)); a scene unit is as many pixels as it is in the link's middle |
+| `linkPath` | null | How links bend, as in the view ([Curves](#curves)); the SVG draws a link that bends as a cubic |
 | `names` | `true` | The names in the boxes, as the [names module](#names) writes them, or its options (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). `false`: boxes without names |
 | `background` | the style's | `false`: a see-through picture (colors still suit the style's background) |
 | `labels` | `false` | `true`, or options of the labels module: `importance`, `max`, `tiers`, `text`, `font`, `padding`, `spacing`, `gap`, `haloWidth`, `maxLength` |
@@ -1344,7 +1377,7 @@ Without a page, colors are `#rrggbb` or `#rgb` (names such as `'white'` need a b
 
 `createPicture(graph, layout, options)` returns what `toSVG` draws, in pixels, for another
 drawer (a 2D canvas, a PDF): `{width, height, background, theme, linkWidth, font, links: [{x1,
-y1, x2, y2, color, opacity, link, heads, width, dash}], nodes: [{x, y, radius, color, opacity, node}], labels: [{x,
+y1, x2, y2, color, opacity, link, heads, width, dash, curve}], nodes: [{x, y, radius, color, opacity, node}], labels: [{x,
 y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}`.
 `pictureToSVG(picture, {precision, title})` writes it (`precision`: decimals of coordinates, 1).
 
@@ -1384,8 +1417,8 @@ use the same copy of w-gl (the demo's `vite.config.js` dedupes it).
 
 ## Not done yet
 
-Names on more than one line and shaped text (Arabic, Devanagari) in boxes, links without a head
-that end at a node's border, curved links, shapes of your own at run time, an icon beside a name
+Names on more than one line and shaped text (Arabic, Devanagari) in boxes, links that loop back
+to their node, links routed around nodes, shapes of your own at run time, an icon beside a name
 in one box, an image that fills its node (cut by the node's outline), icons in pictures, a shape
 that turns with the view, group (cluster) labels over the node labels, zoom ranges fixed once the layout settles (so
 zooming in never removes a label), picking links, cooperative gestures
