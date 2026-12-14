@@ -1,0 +1,60 @@
+var test = require('tap').test;
+
+// How links look in modules/view (links.js), and the options the view checks (options.js)
+var links = import('../modules/view/links.js');
+var options = import('../modules/view/options.js');
+
+test('a length is CSS pixels or scene units, and a dash is a pair of them', function (t) {
+  return links.then(function (m) {
+    t.equal(m.lengthOf(2, 'w'), 2, 'pixels as they are');
+    t.equal(m.lengthOf({scene: 0.5}, 'w'), -0.5, 'scene units negative');
+    [-1, NaN, Infinity, '2', {scene: -1}, {scene: 1, px: 2}, [1], null].forEach(function (value) {
+      t.throws(function () { m.lengthOf(value, 'linkWidth'); }, /linkWidth is a number of CSS pixels or \{scene: n\}/, JSON.stringify(value) + ' is not a length');
+    });
+    t.same(m.dashOf(null, 'd'), [0, 0], 'null is a solid line');
+    t.same(m.dashOf([4, 2], 'd'), [4, 2]);
+    t.same(m.dashOf({scene: [1, 0.5]}, 'd'), [-1, -0.5]);
+    t.throws(function () { m.dashOf([0, 2], 'linkDash'); }, /on above 0/);
+    t.throws(function () { m.dashOf(4, 'linkDash'); }, /linkDash is \[on, off\]/);
+    t.equal(m.pixelsOf(2, 10, 2), 4, 'a CSS pixel is pixelRatio pixels');
+    t.equal(m.pixelsOf(-2, 10, 2), 20, 'a scene unit is as many pixels as the zoom makes it');
+    t.end();
+  });
+});
+
+test('one look for every link, or a look per link from functions', function (t) {
+  return links.then(function (m) {
+    var fixed = m.linkLook({linkWidth: 2, linkArrowSize: {scene: 3}, linkDash: [4, 2]});
+    t.same(Array.from(fixed.constant), [2, -3, 4, 2], 'four numbers for all of them');
+    t.equal(fixed.of, null);
+    t.same(Array.from(m.linkLook({}).constant), [1, 0, 0, 0], 'a solid line a pixel wide with the default head');
+    var perLink = m.linkLook({linkWidth: function (link) { return {scene: link.data}; }, linkDash: function (link) { return link.data > 1 ? [3, 3] : null; }});
+    t.equal(perLink.constant, null);
+    var out = new Float32Array(8);
+    perLink.of({data: 2, fromId: 'a', toId: 'b'}, out, 0);
+    perLink.of({data: 1, fromId: 'b', toId: 'c'}, out, 4);
+    t.same(Array.from(out), [-2, 0, 3, 3, -1, 0, 0, 0], 'each link writes its own');
+    t.throws(function () { perLink.of({data: 'wide', fromId: 'a', toId: 'b'}, out, 0); }, /linkWidth of link a → b is a number of CSS pixels/, 'a wrong value names its link');
+    t.throws(function () { m.linkLook({linkWidth: '2px'}); }, /linkWidth is a number/);
+    t.equal(m.gapOf(undefined), 0);
+    t.equal(m.gapOf({scene: 1}), -1);
+    t.end();
+  });
+});
+
+test('the view checks its options when they are given', function (t) {
+  return options.then(function (m) {
+    var graph = {}, layout = {};
+    t.doesNotThrow(function () {
+      m.checkOptions({graph: graph, layout: layout, linkWidth: function () { return 2; }, linkArrow: 'none', linkArrowSize: 9, linkDash: null, nodeShape: 'circle', nodeCorner: 0.5, fog: 1, input: false, occlusion: true, nodeColor: 0x90f8fcff}, m.VIEW_OPTIONS, 'createView()');
+    }, 'what the view takes');
+    t.throws(function () { m.checkOptions({graph: graph, linkColour: 0xff0000ff}, m.VIEW_OPTIONS, 'createView()'); }, /createView\(\) has no option linkColour. Its options: graph, layout/, 'a name it does not know');
+    t.throws(function () { m.checkOptions({linkWidth: '2px'}, m.VIEW_OPTIONS, 'createView()'); }, /createView\(\): linkWidth is a width: CSS pixels, \{scene: n\}, or link => one of those, not '2px'/);
+    t.throws(function () { m.checkOptions({linkArrow: 'up'}, m.VIEW_OPTIONS, 'createView()'); }, /linkArrow is true, 'to', 'from', 'both', 'none'/);
+    t.throws(function () { m.checkOptions({nodeShape: 'star'}, m.VIEW_OPTIONS, 'createView()'); }, /nodeShape is one of disc, pill/);
+    t.throws(function () { m.checkOptions({nodeColor: '#fff'}, m.VIEW_OPTIONS, 'createView()'); }, /nodeColor is 0xRRGGBBAA/);
+    t.throws(function () { m.checkOptions({blend: 'screen'}, m.VIEW_OPTIONS, 'createView()'); }, /blend is 'normal' or 'add'/);
+    t.throws(function () { m.checkOptions({graph: graph}, m.DRAWING_OPTIONS, 'setDrawing()'); }, /setDrawing\(\) has no option graph/);
+    t.end();
+  });
+});

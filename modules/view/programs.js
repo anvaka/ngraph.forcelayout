@@ -1,5 +1,5 @@
-// The programs of the view: nodes as discs, boxes and other shapes, edges as lines of a fixed
-// width on screen, and edges with arrow heads that end at the borders of their nodes.
+// The programs of the view: nodes as discs, boxes and other shapes, and links that end at the
+// borders of their nodes, with arrow heads, as wide and dashed as each says (links.js).
 // Both read node positions from the positions texture (see positions.js), so the CPU never touches
 // an edge after it is built. The texture's fourth float holds the node's flags (see flags.js):
 // nodes and links read their style from it with the same fetch.
@@ -298,63 +298,57 @@ const LINK_HEAD = `
   }
 `;
 
-const EDGE_VERTEX = `
-  ${LINK_HEAD}
-  uniform float width;
-  attribute vec2 ends;  // rows of the two nodes, per edge
-  varying float vAcross; // distance from the middle of the line, in pixels
-  void main() {
-    vec4 from = positionOf(ends.x);
-    vec4 to = positionOf(ends.y);
-    if (!inPass(from, to)) {
-      gl_Position = NOWHERE;
-      return;
-    }
-    vec4 clip0 = modelViewProjection * vec4(from.xyz, 1.0);
-    vec4 clip1 = modelViewProjection * vec4(to.xyz, 1.0);
-    vec2 screen0 = resolution * (0.5 * clip0.xy/clip0.w + 0.5);
-    vec2 screen1 = resolution * (0.5 * clip1.xy/clip1.w + 0.5);
-    gl_Position = lineCorner(clip0, clip1, screen0, screen1, width, vAcross);
-    vColor = linkColor(from, to, gl_Position.w);
-  }`;
-
-// A link that ends at the borders of the nodes it points at, and where its heads begin (arrows.js)
-const ARROW_LINE_VERTEX = `
+// A link from border to border of its nodes, short of its heads (arrows.js), as wide as its look
+// says, solid or dashed
+const LINE_VERTEX = `
   ${LINK_HEAD}
   ${NODE_SIDES}
   ${LINK_ENDS}
+  // In pixels: how far from the middle of the line, and the line's width
   varying float vAcross;
+  varying float vWidth;
+  // The dashes, on and off in pixels (0: solid), and where along the line (see below)
+  varying vec2 vDash;
+  varying vec2 vAlong;
   void main() {
     vec4 from = positionOf(ends.x);
     vec4 to = positionOf(ends.y);
     vec4 clip0, clip1;
-    vec2 screen0, screen1, heads;
-    if (!inPass(from, to) || !linkEnds(from, to, clip0, clip1, screen0, screen1, heads)) {
+    vec2 screen0, screen1, heads, wide;
+    if (!inPass(from, to) || !linkEnds(from, to, clip0, clip1, screen0, screen1, heads, wide)) {
       gl_Position = NOWHERE;
       return;
     }
     vec2 along = normalize(screen1 - screen0);
-    gl_Position = lineCorner(clip0, clip1, screen0 + along * heads.x, screen1 - along * heads.y, width, vAcross);
+    vec2 start = screen0 + along * heads.x, end = screen1 - along * heads.y;
+    vWidth = mix(wide.x, wide.y, point.y);
+    gl_Position = lineCorner(clip0, clip1, start, end, vWidth, vAcross);
+    float scale = pixelsPerUnit(gl_Position.w);
+    vDash = look.z == 0.0 ? vec2(0.0) : vec2(pixelsOf(look.z, scale), pixelsOf(look.w, scale));
+    // Dashes are counted in pixels along the screen, but a varying is interpolated over depth:
+    // it gets the pixels times w, and w, and the fragment divides
+    vAlong = vec2(point.y * length(end - start), 1.0) * gl_Position.w;
     vColor = linkColor(from, to, gl_Position.w);
   }`;
 
 // The heads at one end of the links (\`tip\` 1: where they point, 0: where they start). A head is
 // a triangle in a quad: from a pixel behind its base to its tip, a pixel wider on each side
-const ARROW_HEAD_VERTEX = `
+const HEAD_VERTEX = `
   ${LINK_HEAD}
   ${NODE_SIDES}
   ${LINK_ENDS}
   uniform float tip;
   // In pixels: how far the fragment is from the head's base (toward the tip) and from its middle
-  // line, and the head's length and width
+  // line, the head's length and width, and the line's width
   varying vec2 vAt;
   varying vec2 vSize;
+  varying float vWidth;
   void main() {
     vec4 from = positionOf(ends.x);
     vec4 to = positionOf(ends.y);
     vec4 clip0, clip1;
-    vec2 screen0, screen1, heads;
-    if (!inPass(from, to) || !linkEnds(from, to, clip0, clip1, screen0, screen1, heads)) {
+    vec2 screen0, screen1, heads, wide;
+    if (!inPass(from, to) || !linkEnds(from, to, clip0, clip1, screen0, screen1, heads, wide)) {
       gl_Position = NOWHERE;
       return;
     }
@@ -366,6 +360,7 @@ const ARROW_HEAD_VERTEX = `
     vec2 toward = normalize(screen1 - screen0) * (tip > 0.5 ? 1.0 : -1.0);
     vec2 at = tip > 0.5 ? screen1 : screen0;
     vec4 clip = tip > 0.5 ? clip1 : clip0;
+    vWidth = tip > 0.5 ? wide.y : wide.x;
     vSize = vec2(size, ${HEAD_WIDTH.toFixed(4)} * size);
     vAt = vec2(mix(-1.0, size, point.y), (vSize.y + 2.0) * point.x);
     vec2 pt = at - toward * (size - vAt.x) + vec2(-toward.y, toward.x) * vAt.y;
@@ -373,30 +368,38 @@ const ARROW_HEAD_VERTEX = `
     vColor = linkColor(from, to, clip.w);
   }`;
 
-const ARROW_HEAD_FRAGMENT = `
+const HEAD_FRAGMENT = `
   precision highp float;
-  uniform float width;
   varying vec4 vColor;
   varying vec2 vAt;
   varying vec2 vSize;
+  varying float vWidth;
   void main() {
     float halfWidth = 0.5 * vSize.y;
     // The distance to the head's slanted sides, below 0 inside it
     float side = (abs(vAt.y) * vSize.x + vAt.x * halfWidth - vSize.x * halfWidth) / length(vec2(vSize.x, halfWidth));
     // The line ends where the head begins: no smoothing where the two meet, so they neither
     // overlap nor part; the base is smoothed beside the line
-    float base = abs(vAt.y) <= 0.5 * width ? step(0.0, vAt.x) : clamp(vAt.x + 0.5, 0.0, 1.0);
+    float base = abs(vAt.y) <= 0.5 * vWidth ? step(0.0, vAt.x) : clamp(vAt.x + 0.5, 0.0, 1.0);
     gl_FragColor = vec4(vColor.rgb, vColor.a * clamp(0.5 - side, 0.0, 1.0) * base);
   }`;
 
-const EDGE_FRAGMENT = `
+const LINE_FRAGMENT = `
   precision highp float;
-  uniform float width;
   varying vec4 vColor;
   varying float vAcross;
+  varying float vWidth;
+  varying vec2 vDash;
+  varying vec2 vAlong;
   void main() {
     // the part of this pixel (one unit wide, centered here) that the line covers
-    float coverage = clamp(0.5 * width + 0.5 - abs(vAcross), 0.0, 1.0);
+    float coverage = clamp(0.5 * vWidth + 0.5 - abs(vAcross), 0.0, 1.0);
+    if (vDash.x > 0.0) {
+      // ...and of its dash: from the dash's start and end, or the next dash's start
+      float period = vDash.x + vDash.y;
+      float at = mod(vAlong.x / vAlong.y, period);
+      coverage *= clamp(max(min(at, vDash.x - at), at - period) + 0.5, 0.0, 1.0);
+    }
     gl_FragColor = vec4(vColor.rgb, vColor.a * coverage);
   }`;
 
@@ -489,88 +492,39 @@ export function createNodeProgram(gl, instancing) {
 }
 
 /**
- * Draws `edges.count` edges, `width` pixels wide: buffers `edges.ends` (two rows per edge) and
- * `edges.colors`. `style.litAlpha` and `style.dimAlpha` style links by the flags of their ends.
+ * Draws links: `drawLines()` their lines, `drawHeads()` their heads (arrows.js), each of
+ * `edges.count` links from the buffers `edges.ends` (two rows per link), `edges.colors`,
+ * `edges.arrows` (a number of ARROWS per link, or null: none) and `edges.looks` (four numbers
+ * per link, see links.js, or null: `edges.look` for all of them). `edges.heads` says which ends
+ * any link has a head at (bit 1: where links point, bit 2: where they start), and `edges.gap` is
+ * the room between a link and its nodes. `outlines` is a texture with a row per node, as the
+ * positions: its width, its height (0: a dot), its shape and its room. `style.litAlpha` and
+ * `style.dimAlpha` style links by the flags of their ends.
  */
-export function createEdgeProgram(gl, instancing) {
-  let info = createProgram(gl, EDGE_VERTEX, EDGE_FRAGMENT, ['point', 'ends', 'color'], POSITION_UNIFORMS.concat(LINK_UNIFORMS));
+export function createLinkProgram(gl, instancing) {
+  let attributes = ['point', 'ends', 'arrow', 'look', 'color'];
+  let uniforms = POSITION_UNIFORMS.concat(['resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog',
+    'outlines', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'pixelRatio', 'gap']);
+  let lines = createProgram(gl, LINE_VERTEX, LINE_FRAGMENT, attributes, uniforms);
+  let heads = createProgram(gl, HEAD_VERTEX, HEAD_FRAGMENT, attributes, uniforms);
   let quad = createBuffer(gl, EDGE_QUAD);
-  let a = info.attributes, u = info.uniforms;
 
   return {
-    draw(edges, positions, modelViewProjection, drawContext, style, pass) {
+    drawLines(edges, positions, outlines, modelViewProjection, drawContext, style, pass) {
       if (!edges.count) return;
-      gl.useProgram(info.program);
-      setPositionUniforms(gl, u, positions, modelViewProjection);
-      setLinkUniforms(gl, u, edges, drawContext, style, pass);
-      bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
-      bindAttribute(gl, instancing, a.ends, edges.ends, 2, gl.FLOAT, false, 1);
-      bindAttribute(gl, instancing, a.color, edges.colors, 4, gl.UNSIGNED_BYTE, true, 1);
+      use(lines, edges, positions, outlines, modelViewProjection, drawContext, style, pass);
       instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, edges.count);
-      [a.point, a.ends, a.color].forEach(location => unbindAttribute(gl, instancing, location));
+      release(lines, edges);
     },
-    dispose() {
-      gl.deleteBuffer(quad);
-      gl.deleteProgram(info.program);
-    }
-  };
-}
-
-/**
- * Draws edges that have heads (arrows.js): `edges.arrows` says which ends of each (a number of
- * ARROWS per edge), `edges.heads` which ends any edge has a head at (bit 1: where links point,
- * bit 2: where they start) and `edges.head` how long a head is, in pixels. `outlines` is a
- * texture with a row per node, as the positions: its width, its height (0: a dot), its shape
- * and its room. The lines come first, then the heads of each end.
- */
-export function createArrowProgram(gl, instancing) {
-  let attributes = ['point', 'ends', 'arrow', 'color'];
-  let uniforms = POSITION_UNIFORMS.concat(LINK_UNIFORMS, ['outlines', 'head', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize']);
-  let lines = createProgram(gl, ARROW_LINE_VERTEX, EDGE_FRAGMENT, attributes, uniforms);
-  let heads = createProgram(gl, ARROW_HEAD_VERTEX, ARROW_HEAD_FRAGMENT, attributes, uniforms);
-  let quad = createBuffer(gl, EDGE_QUAD);
-
-  return {
-    draw(edges, positions, outlines, modelViewProjection, drawContext, style, pass) {
-      if (!edges.count) return;
-      use(lines);
-      instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, edges.count);
-      release(lines);
-      if (!edges.heads) return;
-      use(heads);
+    drawHeads(edges, positions, outlines, modelViewProjection, drawContext, style, pass) {
+      if (!edges.count || !edges.heads || !edges.arrows) return;
+      use(heads, edges, positions, outlines, modelViewProjection, drawContext, style, pass);
       for (let end = 1; end <= 2; ++end) {
         if (!(edges.heads & end)) continue;
         gl.uniform1f(heads.uniforms.tip, end === 1 ? 1 : 0);
         instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, edges.count);
       }
-      release(heads);
-
-      function use(info) {
-        let a = info.attributes, u = info.uniforms;
-        gl.useProgram(info.program);
-        setPositionUniforms(gl, u, positions, modelViewProjection);
-        setLinkUniforms(gl, u, edges, drawContext, style, pass);
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, outlines);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.uniform1i(u.outlines, 1);
-        gl.uniform1f(u.head, edges.head);
-        gl.uniform1f(u.upright, uprightOf(modelViewProjection, positions.hasDepth));
-        gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);
-        gl.uniform2fv(u.pointedSize, style.pointedSize);
-        gl.uniform2fv(u.selectedSize, style.selectedSize);
-        gl.uniform1f(u.minSize, style.minSize || 0);
-        gl.uniform1f(u.baseSize, style.baseSize || 1);
-                bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
-        bindAttribute(gl, instancing, a.ends, edges.ends, 2, gl.FLOAT, false, 1);
-        bindAttribute(gl, instancing, a.arrow, edges.arrows, 1, gl.FLOAT, false, 1);
-        bindAttribute(gl, instancing, a.color, edges.colors, 4, gl.UNSIGNED_BYTE, true, 1);
-      }
-
-      function release(info) {
-        let a = info.attributes;
-        [a.point, a.ends, a.arrow, a.color].forEach(location => unbindAttribute(gl, instancing, location));
-      }
+      release(heads, edges);
     },
     dispose() {
       gl.deleteBuffer(quad);
@@ -578,19 +532,51 @@ export function createArrowProgram(gl, instancing) {
       gl.deleteProgram(heads.program);
     }
   };
-}
 
-const LINK_UNIFORMS = ['width', 'resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog'];
+  function use(info, edges, positions, outlines, modelViewProjection, drawContext, style, pass) {
+    let a = info.attributes, u = info.uniforms;
+    gl.useProgram(info.program);
+    setPositionUniforms(gl, u, positions, modelViewProjection);
+    gl.uniform1f(u.pass, pass);
+    gl.uniform1f(u.litAlpha, style.litAlpha);
+    gl.uniform4fv(u.litColor, style.litColor);
+    gl.uniform1f(u.dimAlpha, style.dimAlpha);
+    gl.uniform3fv(u.fog, style.fog);
+    gl.uniform2f(u.resolution, drawContext.width, drawContext.height);
+    gl.uniform1f(u.pixelRatio, drawContext.pixelRatio || 1);
+    gl.uniform1f(u.gap, edges.gap || 0);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, outlines);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.uniform1i(u.outlines, 1);
+    gl.uniform1f(u.upright, uprightOf(modelViewProjection, positions.hasDepth));
+    gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);
+    gl.uniform2fv(u.pointedSize, style.pointedSize);
+    gl.uniform2fv(u.selectedSize, style.selectedSize);
+    gl.uniform1f(u.minSize, style.minSize || 0);
+    gl.uniform1f(u.baseSize, style.baseSize || 1);
+    bindAttribute(gl, instancing, a.point, quad, 2, gl.FLOAT, false, 0);
+    bindAttribute(gl, instancing, a.ends, edges.ends, 2, gl.FLOAT, false, 1);
+    bindAttribute(gl, instancing, a.color, edges.colors, 4, gl.UNSIGNED_BYTE, true, 1);
+    // (one value for every link: no buffer)
+    if (edges.arrows) bindAttribute(gl, instancing, a.arrow, edges.arrows, 1, gl.FLOAT, false, 1);
+    else {
+      gl.disableVertexAttribArray(a.arrow);
+      gl.vertexAttrib1f(a.arrow, 0);
+    }
+    if (edges.looks) bindAttribute(gl, instancing, a.look, edges.looks, 4, gl.FLOAT, false, 1);
+    else {
+      gl.disableVertexAttribArray(a.look);
+      gl.vertexAttrib4fv(a.look, edges.look);
+    }
+  }
 
-function setLinkUniforms(gl, u, edges, drawContext, style, pass) {
-  gl.uniform1f(u.pass, pass);
-  gl.uniform1f(u.litAlpha, style.litAlpha);
-  gl.uniform4fv(u.litColor, style.litColor);
-  gl.uniform1f(u.dimAlpha, style.dimAlpha);
-  gl.uniform3fv(u.fog, style.fog);
-  // (CSS pixels, drawn in the canvas's)
-  gl.uniform1f(u.width, edges.width * (drawContext.pixelRatio || 1));
-  gl.uniform2f(u.resolution, drawContext.width, drawContext.height);
+  function release(info, edges) {
+    let a = info.attributes;
+    [a.point, a.ends, a.color].forEach(location => unbindAttribute(gl, instancing, location));
+    if (edges.arrows) unbindAttribute(gl, instancing, a.arrow);
+    if (edges.looks) unbindAttribute(gl, instancing, a.look);
+  }
 }
 
 // -1 when the view mirrors the scene: what points up in the scene points down on the screen

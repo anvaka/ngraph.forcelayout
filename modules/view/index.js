@@ -17,10 +17,12 @@
 // wheel and keys go through one input layer, which modules share with the camera.
 import {Element} from 'w-gl';
 import {getCapabilities, setBufferData, createFloatTexture} from './gl.js';
-import {createNodeProgram, createEdgeProgram, createArrowProgram} from './programs.js';
+import {createNodeProgram, createLinkProgram} from './programs.js';
 import {TEXTURE_WIDTH, textureRows, packPositions, collectNodes, collectEdges} from './positions.js';
 import {shapeName, KINDS} from './shapes.js';
-import {arrowOf, headSize} from './arrows.js';
+import {arrowOf} from './arrows.js';
+import {linkLook, gapOf} from './links.js';
+import {checkOptions, VIEW_OPTIONS, DRAWING_OPTIONS} from './options.js';
 import {createProjector, ORIGIN, Z_NORMAL} from './math.js';
 import {pickNode, nodesInRect, projectAll, depthNear, shownMiddle} from './pick.js';
 import {createFlags, layoutFlags, SELECTED} from './flags.js';
@@ -50,6 +52,8 @@ const DEFAULTS = {
   linkWidth: 1,
   linkArrow: undefined,
   linkArrowSize: undefined,
+  linkDash: null,
+  linkGap: 0,
   // Size of a node in scene units: a number is the diameter of a disc, [width, height] a box
   nodeSize: node => (node.data && node.data.size) || 1,
   // How round a box's corners are: their radius as a share of its shorter side (0 to 0.5)
@@ -121,12 +125,13 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  *   'rect', 'ellipse', 'diamond', 'hexagon' or 'triangle' (shapes.js). Without one a number is
  *   a disc and a pair is a box with round corners (`nodeCorner`: their radius as a share of the
  *   shorter side, 0.25, or `node => share`).
- * - `linkWidth`: width of links in CSS pixels (1).
+ * - `linkWidth`: width of links (1), `linkDash`: [on, off] for dashed links (null: solid),
+ *   `linkArrowSize`: the length of an arrow head (9, or 4 link widths when that is more). Each
+ *   is one value or `link => value`, and a length is CSS pixels or `{scene: n}`, scene units
+ *   (links.js). `linkGap`: room between a link and its nodes (0).
  * - `linkArrow`: which end of a link has an arrow head: true or 'to' (where the link points, its
- *   `toId`), 'from', 'both', or nothing; or `link => one of those`. A link with a head is drawn
- *   from border to border of its nodes, whatever their shapes, and its head ends at the border
- *   (arrows.js). `linkArrowSize`: the length of a head in CSS pixels (9, or 4 link widths when
- *   that is more).
+ *   `toId`), 'from', 'both', or nothing; or `link => one of those`. Links are drawn from border to
+ *   border of their nodes, whatever their shapes, and a head ends at the border (arrows.js).
  * - `nodeLabel`: `node => text` that stands for a node in tooltips, search and announcements
  *   (default: `data.label`, `data.name`, or the id).
  * - `styles`: how flagged nodes look (STYLES above).
@@ -141,7 +146,8 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  *   `(x, y) => boolean` that says whether a canvas point (CSS pixels) is hidden.
  *
  * Functions are called once per node or link when the view builds its buffers (the first frame,
- * graph changes, setLayout(), setNodeColor(), refresh()), never on every frame.
+ * graph changes, setLayout(), setNodeColor(), refresh()), never on every frame. An option the view
+ * doesn't take, or a value it can't use, is an error that says what it takes (options.js).
  */
 export default function createView(scene, options = {}) {
   let gl = scene.getGL();
@@ -150,8 +156,9 @@ export default function createView(scene, options = {}) {
   if (!graph) throw new Error('createView() needs a graph');
   let canvas = scene.getDrawContext().canvas;
 
+  checkOptions(options, VIEW_OPTIONS, 'createView()');
   let settings = {...DEFAULTS};
-  ['theme', 'nodeColor', 'linkColor', 'linkWidth', 'linkArrow', 'linkArrowSize', 'nodeSize', 'nodeShape', 'nodeCorner', 'nodeLabel', 'nodeMinSize', 'nodeRoom', 'blend', 'fog'].forEach(name => {
+  Object.keys(DEFAULTS).forEach(name => {
     if (options[name] !== undefined) settings[name] = options[name];
   });
   let theme = themeValues(settings.theme);
@@ -168,11 +175,9 @@ export default function createView(scene, options = {}) {
   };
 
   let nodeProgram = createNodeProgram(gl, instancing);
-  let edgeProgram = createEdgeProgram(gl, instancing);
-  // Made when the first link gets a head
-  let arrowProgram = null;
-  // What a link has to know of the nodes it points at, a row per node as the positions: width,
-  // height (0: a dot), shape and room. Kept only while links have heads
+  let linkProgram = createLinkProgram(gl, instancing);
+  // What a link has to know of the nodes it ends at, a row per node as the positions: width,
+  // height (0: a dot), shape and room
   let outlines = {texture: null, rows: 0, data: null, stale: true};
   // `hasDepth`: the layout has a third axis, so nodes are drawn with depth (see programs.js)
   let positions = {texture: null, width: TEXTURE_WIDTH, rows: 0, data: null, hasDepth: false};
@@ -187,12 +192,13 @@ export default function createView(scene, options = {}) {
   let bounds = {cx: 0, cy: 0, cz: 0, radius: 0, box: [0, 0, 0, 0, 0, 0], at: -1, found: false};
   // How many times the positions were packed for the GPU
   let packed = 0;
-  // `heads`: which ends any link has a head at (0: none, see collectEdges), `head`: a head's length
-  let edges = {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: gl.createBuffer(), width: settings.linkWidth, heads: 0, head: 0};
+  // Links as programs.js draws them: `heads`, which ends any link has a head at (0: none, see
+  // collectEdges); `arrows` and `looks`, buffers, or null when every link has no head or `look`
+  let edges = createEdges();
   // Nodes and links drawn again on top (see flags.js)
   let top = {
     nodes: {count: 0, rows: gl.createBuffer(), shapes: gl.createBuffer(), kinds: gl.createBuffer(), colors: gl.createBuffer()},
-    edges: {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: gl.createBuffer(), width: settings.linkWidth, heads: 0, head: 0}
+    edges: createEdges()
   };
   // What the last build read: the node of each row, sizes, shapes and colors (see collectNodes)
   let nodeData = {nodes: [], sizes: new Float32Array(0), shapes: new Float32Array(0), kinds: new Float32Array(0), corners: new Float32Array(0),
@@ -339,28 +345,31 @@ export default function createView(scene, options = {}) {
 
   /**
    * New drawing settings, any of `nodeSize`, `nodeShape`, `nodeCorner`, `linkWidth`, `linkArrow`,
-   * `linkArrowSize`, `nodeRoom`, `fog`, `blend` (as in the options): what they change is built
+   * `linkArrowSize`, `linkDash`, `linkGap`, `nodeRoom`, `fog`, `blend` (as in the options): what they change is built
    * again at the next frame. `nodeShape: null` takes the shapes back to discs and boxes, and
    * `linkArrow: null` takes the heads off the links.
    */
   function setDrawing(drawing) {
-    ['nodeSize', 'nodeShape', 'nodeCorner', 'linkWidth', 'linkArrow', 'linkArrowSize', 'nodeRoom', 'fog', 'blend'].forEach(name => {
+    checkOptions(drawing, DRAWING_OPTIONS, 'setDrawing()');
+    DRAWING_OPTIONS.forEach(name => {
       if (drawing[name] !== undefined) settings[name] = drawing[name];
     });
     if (drawing.nodeSize !== undefined || drawing.nodeShape !== undefined || drawing.nodeCorner !== undefined) nodesDirty = true;
-    if (drawing.linkWidth !== undefined || drawing.linkArrow !== undefined || drawing.linkArrowSize !== undefined) edgesDirty = true;
+    if (['linkWidth', 'linkArrow', 'linkArrowSize', 'linkDash', 'linkGap'].some(name => drawing[name] !== undefined)) edgesDirty = true;
     rooms.stale = true;
     outlines.stale = true;
     scene.renderFrame();
   }
 
   function setNodeColor(color) {
+    checkOptions({nodeColor: color}, ['nodeColor'], 'setNodeColor()');
     settings.nodeColor = color;
     nodesDirty = true;
     scene.renderFrame();
   }
 
   function setLinkColor(color) {
+    checkOptions({linkColor: color}, ['linkColor'], 'setLinkColor()');
     settings.linkColor = color;
     edgesDirty = true;
     scene.renderFrame();
@@ -904,18 +913,21 @@ export default function createView(scene, options = {}) {
     let mvp = element.modelViewProjection;
     let add = settings.blend === 'add';
     if (add) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    drawEdges(edges, 0, mvp, drawContext);
+    linkProgram.drawLines(edges, positions, outlines.texture, mvp, drawContext, style, 0);
     // Nodes cover the links under them, also in additive light (no spokes inside a disc)
     if (add) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    top.edges.width = edges.width;
     // The links of highlighted nodes go over the other nodes, so a dot on their way doesn't cut
     // them. Boxes are read, not passed over: with boxes they stay under every node
-    if (nodeData.boxed) drawEdges(top.edges, 1, mvp, drawContext);
+    if (nodeData.boxed) linkProgram.drawLines(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
     let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, time: performance.now()} : null;
     drawLayers(frame, true, false);
     nodeProgram.draw(nodes, positions, mvp, drawContext, style, 0);
-    if (!nodeData.boxed) drawEdges(top.edges, 1, mvp, drawContext);
+    if (!nodeData.boxed) linkProgram.drawLines(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
     drawLayers(frame, false, false);
+    // Heads go over what modules draw on nodes (a badge, a name), so a link's direction shows
+    // where a badge sits on the border it points at
+    linkProgram.drawHeads(edges, positions, outlines.texture, mvp, drawContext, style, 0);
+    linkProgram.drawHeads(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
     // Highlighted nodes last, over the labels too: a found or selected node is never under a label
     drawLayers(frame, true, true);
     nodeProgram.draw(top.nodes, positions, mvp, drawContext, style, 1);
@@ -929,14 +941,19 @@ export default function createView(scene, options = {}) {
     }
   }
 
-  // Plain lines, or lines that end at their nodes' borders with heads, when a link has one
-  function drawEdges(list, pass, mvp, drawContext) {
-    // (a link's width and a head's length are in CSS pixels; the programs draw in the canvas's)
-    let ratio = drawContext.pixelRatio || 1;
-    list.head = headSize(settings.linkArrowSize, edges.width) * ratio;
-    if (!edges.heads) return edgeProgram.draw(list, positions, mvp, drawContext, style, pass);
-    if (!arrowProgram) arrowProgram = createArrowProgram(gl, instancing);
-    arrowProgram.draw(list, positions, outlines.texture, mvp, drawContext, style, pass);
+  function createEdges() {
+    return {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: null, looks: null, look: new Float32Array([1, 0, 0, 0]), heads: 0, gap: 0};
+  }
+
+  // A buffer of `edges`, made when it is first needed and deleted when it is not
+  function edgeBuffer(list, name, data) {
+    if (!data) {
+      if (list[name]) gl.deleteBuffer(list[name]);
+      list[name] = null;
+      return;
+    }
+    if (!list[name]) list[name] = gl.createBuffer();
+    setBufferData(gl, list[name], data);
   }
 
   function prepare() {
@@ -964,11 +981,10 @@ export default function createView(scene, options = {}) {
     if (moved) rooms.stale = true;
     if (settings.nodeRoom > 0 && rooms.stale) measureRooms();
     if (textureDirty) uploadTexture();
-    if (edges.heads && outlines.stale) uploadOutlines();
+    if (edges.count && outlines.stale) uploadOutlines();
   }
 
-  // What the links with heads read of their nodes: the sizes, shapes and rooms the nodes are
-  // drawn with
+  // What links read of their nodes: the sizes, shapes and rooms the nodes are drawn with
   function uploadOutlines() {
     let rows = positions.rows;
     if (!outlines.texture || outlines.rows !== rows) {
@@ -1163,15 +1179,18 @@ export default function createView(scene, options = {}) {
 
   function buildEdges() {
     let colorOf = linkColorOf();
-    let built = collectEdges(graph, layout, colorOf, theme.linkColor, arrowOf(settings.linkArrow));
+    let look = linkLook(settings);
+    let built = collectEdges(graph, layout, colorOf, theme.linkColor, arrowOf(settings.linkArrow), look.of);
     setBufferData(gl, edges.ends, built.ends);
     setBufferData(gl, edges.colors, built.colors);
-    if (built.heads) setBufferData(gl, edges.arrows, built.arrows);
-    // The links drawn on top have heads at the same ends
-    if (built.heads !== edges.heads) flagsDirty = true;
+    edgeBuffer(edges, 'arrows', built.heads ? built.arrows : null);
+    edgeBuffer(edges, 'looks', built.looks);
+    // The links drawn on top have heads at the same ends, and look the same
     edges.heads = top.edges.heads = built.heads;
+    if (look.constant) edges.look = top.edges.look = look.constant;
+    edges.gap = top.edges.gap = gapOf(settings.linkGap);
     edges.count = built.count;
-    edges.width = settings.linkWidth;
+    outlines.stale = true;
     edgesDirty = false;
     flagsDirty = true;
   }
@@ -1227,9 +1246,11 @@ export default function createView(scene, options = {}) {
 
     let colorOf = linkColorOf();
     let arrow = edges.heads ? arrowOf(settings.linkArrow) : null;
+    let look = edges.looks ? linkLook(settings).of : null;
     let ends = new Float32Array(laid.topLinks.length * 2);
     let linkColors = new Uint32Array(laid.topLinks.length);
     let arrows = arrow ? new Float32Array(laid.topLinks.length) : null;
+    let looks = look ? new Float32Array(laid.topLinks.length * 4) : null;
     let k = 0;
     laid.topLinks.forEach(link => {
       let from = rowOf(link.fromId), to = rowOf(link.toId);
@@ -1238,11 +1259,13 @@ export default function createView(scene, options = {}) {
       ends[2 * k + 1] = to;
       linkColors[k] = colorOf(link) || theme.linkColor;
       if (arrows) arrows[k] = arrow(link);
+      if (looks) look(link, looks, 4 * k);
       k += 1;
     });
     setBufferData(gl, top.edges.ends, ends.subarray(0, 2 * k));
     setBufferData(gl, top.edges.colors, linkColors.subarray(0, k));
-    if (arrows) setBufferData(gl, top.edges.arrows, arrows.subarray(0, k));
+    edgeBuffer(top.edges, 'arrows', arrows && arrows.subarray(0, k));
+    edgeBuffer(top.edges, 'looks', looks && looks.subarray(0, 4 * k));
     top.edges.count = k;
 
     flagsDirty = false;
@@ -1281,12 +1304,11 @@ export default function createView(scene, options = {}) {
 
   function disposeGL() {
     nodeProgram.dispose();
-    edgeProgram.dispose();
-    if (arrowProgram) arrowProgram.dispose();
+    linkProgram.dispose();
     if (outlines.texture) gl.deleteTexture(outlines.texture);
     clearTimeout(rooms.timer);
-    [nodes.rows, nodes.shapes, nodes.kinds, nodes.colors, roomBuffer, edges.ends, edges.colors, edges.arrows,
-      top.nodes.rows, top.nodes.shapes, top.nodes.kinds, top.nodes.colors, top.edges.ends, top.edges.colors, top.edges.arrows
+    [nodes.rows, nodes.shapes, nodes.kinds, nodes.colors, roomBuffer, edges.ends, edges.colors, edges.arrows, edges.looks,
+      top.nodes.rows, top.nodes.shapes, top.nodes.kinds, top.nodes.colors, top.edges.ends, top.edges.colors, top.edges.arrows, top.edges.looks
     ].forEach(buffer => gl.deleteBuffer(buffer));
     if (positions.texture) gl.deleteTexture(positions.texture);
     positions.texture = null;

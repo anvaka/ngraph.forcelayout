@@ -3,7 +3,7 @@
 //
 // A look module exports:
 //   nodes: [{id, data}]          the nodes to draw
-//   links: [[fromId, toId]]      the links between them
+//   links: [[fromId, toId, data]] the links between them (data, optional: the link's data)
 //   look(node)                   makes the node's marks and returns its port
 //   options (optional): {theme: 'dark' | 'light', background: '#rrggbb', nodeColor: node => 0xRRGGBBAA
 //     (for ports without a color of their own), linkColor: 0xRRGGBBAA, linkArrow: true | false,
@@ -32,7 +32,7 @@ async function run() {
   const options = mod.options || {};
   const graph = createGraph();
   for (const node of mod.nodes || []) graph.addNode(node.id, node.data);
-  for (const [from, to] of mod.links || []) graph.addLink(from, to);
+  for (const [from, to, data] of mod.links || []) graph.addLink(from, to, data);
 
   // Every node is laid out first (an error names its node). Its marks are listed in the order
   // they are drawn: the first `under` of them under the port

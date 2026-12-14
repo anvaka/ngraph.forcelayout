@@ -7,6 +7,7 @@ var arrows = import('../modules/view/arrows.js');
 var shapes = import('../modules/view/shapes.js');
 var positions = import('../modules/view/positions.js');
 var picture = import('../modules/view/picture/index.js');
+var links = import('../modules/view/links.js');
 
 function near(t, found, wanted, message, within) {
   t.ok(Math.abs(found - wanted) < (within || 1e-3), message + ' (' + found + ' for ' + wanted + ')');
@@ -20,27 +21,33 @@ test('linkArrow says which end of a link has a head', function (t) {
     t.equal(m.arrowCode('from'), A.from);
     t.equal(m.arrowCode('both'), A.both);
     t.equal(A.both, A.to | A.from, 'both ends are the two ends');
-    [false, undefined, null, 0, 1, 'none', 'toString', 'sideways', {}].forEach(function (value) {
+    [false, undefined, null, 0, 'none'].forEach(function (value) {
       t.equal(m.arrowCode(value), 0, String(value) + ' is no head');
+    });
+    [1, 'toString', 'sideways', {}].forEach(function (value) {
+      t.throws(function () { m.arrowCode(value); }, /linkArrow is true, 'to', 'from', 'both', or 'none'/, String(value) + ' is an error that says what it takes');
     });
 
     t.equal(m.arrowOf(undefined), null, 'without linkArrow no link is asked');
     t.equal(m.arrowOf(false), null);
-    t.equal(m.arrowOf('nowhere'), null);
+    t.throws(function () { m.arrowOf('nowhere'); }, /not 'nowhere'/);
     t.equal(m.arrowOf(true)({}), A.to, 'one value is for every link');
     var byLink = m.arrowOf(function (link) { return link.data; });
     t.equal(byLink({data: 'both'}), A.both, 'a function is asked for each link');
     t.equal(byLink({data: undefined}), 0);
+    t.throws(function () { byLink({data: 'up', fromId: 'a', toId: 'b'}); }, /linkArrow of link a → b is true/, 'a wrong value names its link');
     t.end();
   });
 });
 
 test('a head has its size in pixels, and a short link has none', function (t) {
-  return arrows.then(function (m) {
-    t.equal(m.headSize(undefined, 2), 9, 'the default');
-    t.equal(m.headSize(undefined, 5), 20, 'four widths of a wide link');
-    t.equal(m.headSize(14, 2), 14, 'the size that was asked for');
-    t.equal(m.headSize(0, 2), 9, 'a size of 0 is none');
+  return Promise.all([arrows, links]).then(function (loaded) {
+    var m = loaded[0], l = loaded[1];
+    t.equal(l.headPixels(0, 2, 1), 9, 'the default');
+    t.equal(l.headPixels(0, 5, 1), 20, 'four widths of a wide link');
+    t.equal(l.headPixels(14, 2, 1), 14, 'the size that was asked for');
+    t.equal(l.headPixels(0, 2, 1, 2), 18, 'CSS pixels, so twice as many on a 2x screen');
+    t.equal(l.headPixels(l.lengthOf({scene: 3}), 2, 10), 30, 'scene units, as many pixels as the zoom makes them');
 
     t.equal(m.headLength(10, 100, 2), 10, 'a long link: the whole head');
     t.equal(m.headLength(10, 12, 2), 6, 'never more than half of what shows of the link');
@@ -58,6 +65,15 @@ test('the border of every shape is where its distance is 0', function (t) {
     near(t, m.borderAlong(K.rect, 1, 0, 4, 2, 0), 4, 'a rectangle: half its width');
     near(t, m.borderAlong(K.rect, 0, -1, 4, 2, 0), 2, 'half its height');
     near(t, m.borderAlong(K.rect, 4, 2, 4, 2, 0), Math.hypot(4, 2), 'its corner');
+    // A box with round corners is found in closed form: the distance there is 0, in every direction
+    [[K.disc, 3, 3, 3], [K.disc, 6, 2, 2], [K.box, 5, 3, 1], [K.rect, 4, 2, 0]].forEach(function (shape) {
+      for (var a = 0; a < 2 * Math.PI; a += 0.13) {
+        var reach = m.borderAlong(shape[0], Math.cos(a), Math.sin(a), shape[1], shape[2], shape[3]);
+        var off = m.shapeDistance(shape[0], Math.cos(a) * reach, Math.sin(a) * reach, shape[1], shape[2], shape[3]);
+        if (Math.abs(off) > 1e-9) t.fail('kind ' + shape[0] + ' at ' + a.toFixed(2) + ': ' + off);
+      }
+    });
+    t.pass('boxes, pills and circles: on the border in every direction');
     t.ok(m.borderAlong(K.box, 4, 2, 4, 2, 1) < Math.hypot(4, 2) - 0.3, 'a round corner is nearer');
     near(t, m.borderAlong(K.diamond, 1, 0, 4, 2, 0), 4, 'a diamond: its point');
     near(t, m.borderAlong(K.diamond, 2, 1, 4, 2, 0), Math.hypot(2, 1), 'the middle of its side');
@@ -91,7 +107,13 @@ test('a link is cut at the borders of the nodes it points at', function (t) {
     var box = {x: 100, y: 0, kind: K.rect, hx: 10, hy: 4, corner: 0.25};
 
     var plain = m.cutLink(disc, box, 0, 10, 2);
-    t.same([plain.x1, plain.y1, plain.x2, plain.y2, plain.heads.length], [0, 0, 100, 0, 0], 'no head: from middle to middle');
+    near(t, plain.x1, 5, 'no head: from border to border too');
+    near(t, plain.x2, 90, 'to the border of the box');
+    t.same([plain.y1, plain.y2, plain.heads.length], [0, 0, 0]);
+    var apart = m.cutLink(disc, box, 0, 10, 2, 3);
+    near(t, apart.x1, 8, 'a gap leaves room at each end');
+    near(t, apart.x2, 87, 'both of them');
+    t.equal(m.cutLink(disc, {x: 12, y: 0, kind: K.rect, hx: 10, hy: 4, corner: 0}, 0, 10, 2), null, 'nodes that overlap show no link');
 
     var to = m.cutLink(disc, box, A.to, 10, 2);
     near(t, to.x1, 5, 'it starts at the border of its first node');
@@ -170,8 +192,12 @@ test('a picture has the heads, and the SVG draws them', function (t) {
     var positionOf = function (node) { return place[node.id]; };
 
     var plain = m.createPicture(graph, positionOf, options);
-    t.equal(plain.links[0].heads, undefined, 'without linkArrow a link is a line');
-    t.equal(plain.links[0].x2, 150);
+    t.same(plain.links[0].heads, [], 'without linkArrow a link is a line');
+    t.equal(plain.links[0].x2, 145, 'that ends at the border too');
+    var spaced = m.createPicture(graph, positionOf, Object.assign({linkGap: 3, linkDash: [4, 2], linkWidth: function (link) { return link.toId === 'c' ? {scene: 3} : 1; }}, options));
+    t.equal(spaced.links[0].x2, 142, 'a gap at each end');
+    t.same([spaced.links[0].width, spaced.links[1].width], [1, 3], 'widths per link, in pixels or scene units');
+    t.ok(/stroke-width="3" stroke-dasharray="4 2"/.test(m.pictureToSVG(spaced)), 'the SVG has the widths and the dashes');
     t.notOk(/polygon/.test(m.pictureToSVG(plain)));
 
     var drawn = m.createPicture(graph, positionOf, Object.assign({linkArrow: true}, options));
@@ -188,7 +214,7 @@ test('a picture has the heads, and the SVG draws them', function (t) {
     t.equal(sized.links[0].heads.length, 2);
     near(t, sized.links[0].x1, 75, 'a head of the size that was asked for');
     var some = m.createPicture(graph, positionOf, Object.assign({linkArrow: function (link) { return link.toId === 'c' && 'from'; }}, options));
-    t.equal(some.links[0].heads, undefined, 'a function chooses the links');
+    t.same(some.links[0].heads, [], 'a function chooses the links');
     near(t, some.links[1].heads[0][1], 55, 'and the end');
 
     // Nodes that overlap leave nothing of the link between them

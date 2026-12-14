@@ -20,18 +20,20 @@ export function pictureToSVG(picture, options = {}) {
   if (picture.background) out.push(`<rect width="100%" height="100%" fill="${picture.background}"/>`);
 
   if (picture.links.length) {
-    // By color and opacity, in the order they first come
+    // By color, opacity, width and dashes, in the order they first come
     let groups = new Map();
     picture.links.forEach(link => {
-      let key = link.color + '|' + link.opacity;
+      let lineWidth = link.width === undefined ? picture.linkWidth : link.width;
+      let key = link.color + '|' + link.opacity + '|' + lineWidth + '|' + (link.dash || '');
       let group = groups.get(key);
-      if (!group) groups.set(key, group = {link, paths: [], heads: []});
+      if (!group) groups.set(key, group = {link, width: lineWidth, paths: [], heads: []});
       group.paths.push(`<path d="M${f(link.x1)} ${f(link.y1)}L${f(link.x2)} ${f(link.y2)}"/>`);
       (link.heads || []).forEach(head => group.heads.push(`<polygon points="${head.map(f).join(' ')}"/>`));
     });
-    out.push(`<g fill="none" stroke-width="${f(picture.linkWidth)}">`);
+    out.push('<g fill="none">');
     groups.forEach(group => {
-      out.push(`<g stroke="${group.link.color}"${opacity('stroke-opacity', group.link.opacity)}>`);
+      let dash = group.link.dash ? ` stroke-dasharray="${group.link.dash.map(f).join(' ')}"` : '';
+      out.push(`<g stroke="${group.link.color}" stroke-width="${f(group.width)}"${dash}${opacity('stroke-opacity', group.link.opacity)}>`);
       out.push(group.paths.join('\n'));
       out.push('</g>');
       if (group.heads.length) {

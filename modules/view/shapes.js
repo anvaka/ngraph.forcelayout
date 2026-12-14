@@ -23,7 +23,7 @@ export const KINDS = {
   triangle: 6   // points up
 };
 
-const ALIASES = {circle: 'disc', square: 'rect', rectangle: 'rect', rhombus: 'diamond'};
+export const ALIASES = {circle: 'disc', square: 'rect', rectangle: 'rect', rhombus: 'diamond'};
 
 /** The names `nodeShape` takes */
 export const SHAPES = ['disc', 'pill', 'box', 'rect', 'ellipse', 'diamond', 'hexagon', 'triangle'];
@@ -98,6 +98,7 @@ export function borderAlong(kind, dx, dy, hx, hy, radius = 0) {
   let length = Math.hypot(dx, dy);
   if (!(length > 0) || !(hx > 0) || !(hy > 0)) return 0;
   let ux = dx / length, uy = dy / length;
+  if (kind <= KINDS.rect) return roundedBorder(Math.abs(ux), Math.abs(uy), hx, hy, Math.min(radius, hx, hy));
   let near = 0, far = Math.hypot(hx, hy);
   for (let i = 0; i < BORDER_STEPS; ++i) {
     let middle = 0.5 * (near + far);
@@ -105,6 +106,19 @@ export function borderAlong(kind, dx, dy, hx, hy, radius = 0) {
     else far = middle;
   }
   return 0.5 * (near + far);
+}
+
+// Where a ray from the middle of a box with round corners (a circle, a pill, a rect: every link
+// to most nodes looks for it) leaves it, toward ax, ay (a unit direction, both not below 0): out
+// of the box, or out of the circle of the corner it passes
+function roundedBorder(ax, ay, hx, hy, radius) {
+  let t = Math.min(ax > 0 ? hx / ax : Infinity, ay > 0 ? hy / ay : Infinity);
+  let cx = hx - radius, cy = hy - radius;
+  if (radius > 0 && ax * t > cx && ay * t > cy) {
+    let b = ax * cx + ay * cy;
+    t = b + Math.sqrt(Math.max(b * b - cx * cx - cy * cy + radius * radius, 0));
+  }
+  return t;
 }
 
 // Halvings in borderAlong(): the border is found to 1/65536 of the node's size
@@ -206,6 +220,19 @@ export const BORDER_ALONG = `
   float borderAlong(float kind, vec2 toward, vec3 shape) {
     float near = 0.0, far = length(shape.xy);
     if (min(shape.x, shape.y) <= 0.0) return 0.0;
+    // A box with round corners (a circle, a pill, a rect): where the ray leaves the box, or the
+    // circle of the corner it passes (as roundedBorder() in JS)
+    if (kind < 2.5) {
+      vec2 a = abs(toward);
+      float radius = min(shape.z, min(shape.x, shape.y));
+      float t = min(a.x > 0.0 ? shape.x / a.x : 1e20, a.y > 0.0 ? shape.y / a.y : 1e20);
+      vec2 c = shape.xy - radius;
+      if (radius > 0.0 && a.x * t > c.x && a.y * t > c.y) {
+        float b = dot(a, c);
+        t = b + sqrt(max(b * b - dot(c, c) + radius * radius, 0.0));
+      }
+      return t;
+    }
     for (int i = 0; i < ${BORDER_STEPS}; i++) {
       float middle = 0.5 * (near + far);
       if (shapeDistance(kind, toward * middle, shape) < 0.0) near = middle;

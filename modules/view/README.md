@@ -14,7 +14,7 @@ The module is not on npm yet. The [modules page](../README.md#how-to-use-them-to
 install it today.
 
 * [Usage](#usage): a page that draws a graph, then all options and methods
-* What nodes and links look like: [boxes](#boxes), [shapes](#shapes), [arrows](#arrows)
+* What nodes and links look like: [boxes](#boxes), [shapes](#shapes), [links](#links), [arrows](#arrows)
 * [Input](#input): the [camera](#camera), [gestures](#gestures),
   [what the user sees](#what-the-user-sees), [events](#events), [picking](#picking),
   [flags](#flags)
@@ -101,11 +101,15 @@ the drawing buffer to the canvas.
 * `blend` (`'normal'`): `'add'` lets links add their light, so where they crowd the drawing glows
   (on a dark background; nodes still cover the links under them). Highlights and layers blend
   normally.
-* `linkWidth` (1): width of links in CSS pixels, as every size of the view is (a 2x screen draws
-  it 2 canvas pixels wide).
-* `linkArrow`: which end of a link has an arrow head: `true` or `'to'`, `'from'`, `'both'`, or a
-  function of the link that gives one of them. `linkArrowSize`: the length of a head in CSS
-  pixels. See [Arrows](#arrows).
+* `linkWidth` (1): width of links. `linkDash` (null): `[on, off]` for dashed links. Each is one
+  value or `link => value`, and a length is CSS pixels, as every size of the view is (a 2x
+  screen draws a 1-pixel link 2 canvas pixels wide), or `{scene: n}`: scene units, which grow
+  and shrink with the nodes (a lane on a map, passes between two players). See
+  [Links](#links).
+* `linkGap` (0): room between links and their nodes, in CSS pixels or `{scene: n}`.
+* `linkArrow`: which end of a link has an arrow head: `true` or `'to'`, `'from'`, `'both'`,
+  `'none'`, or a function of the link that gives one of them. `linkArrowSize`: the length of a
+  head, a length or `link => length`. See [Links](#links).
 * `nodeLabel`: `node => text` that stands for a node in tooltips, search and announcements.
   Default: `data.label`, else `data.name`, else the id.
 * `styles`: how flagged nodes and links look (see [Flags](#flags)).
@@ -124,9 +128,13 @@ The view has these methods:
 * `setNodeColor(color)`, `setLinkColor(color)`: new colors (a value or a function).
   `getNodeColor()`: the node color as it was given (undefined: the theme's).
 * `setNodeMinSize(pixels)`: a new `nodeMinSize`.
-* `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, linkArrow, linkArrowSize, nodeRoom,
-  fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back to discs and
-  boxes, and `linkArrow: null` takes the heads off the links.
+* `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, linkDash, linkArrow, linkArrowSize,
+  linkGap, nodeRoom, fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back
+  to discs and boxes, and `linkArrow: null` takes the heads off the links.
+
+An option the view doesn't take, or a value it can't use, is an error that names it and says
+what it takes (`createView(): linkWidth is a width: CSS pixels, {scene: n}, or link => one of
+those, not '2px'`). A function's answer is checked per node or link, when the view calls it.
 * `hasBoxes()`: whether a node has a width and a height. `staysLevel()`: whether a node's
   outline has a way up (a node with sides, or a dot that is not a disc). `nodeExtent()`: the
   largest half width and half height of any node, `{x, y}` in scene units.
@@ -275,7 +283,29 @@ for the shader and for picking, with the shape's corners for a picture and the p
 name may take. A new shape is added there. Shapes are not registered at run time: the shader
 is compiled once, with the shapes it knows.
 
-## Arrows
+## Links
+
+Every link runs from the border of one node to the border of the other, whatever their shapes,
+so a clear or see-through node shows no link inside it. Each link may have its own width, dashes
+and heads:
+
+``` js
+const view = createView(scene, {graph, layout,
+  linkWidth: link => ({scene: 0.2 * link.data.passes}),   // grows with the zoom, as the nodes do
+  linkDash: link => (link.data.delayed ? [6, 4] : null),  // CSS pixels; or {scene: [on, off]}
+  linkGap: 2                                              // 2 CSS pixels short of each node
+});
+```
+
+* **A length is CSS pixels or scene units.** A number keeps its size on the screen at any zoom;
+  `{scene: n}` is n units of the layout, so it grows and shrinks with the nodes. This goes for
+  `linkWidth`, `linkDash`, `linkArrowSize` and `linkGap`.
+* **One value, or one per link.** A function is called once per link when the view builds its
+  buffers, as `linkColor` is. Without functions every link shares one look and the view keeps
+  no buffer for it.
+* **Dashes are counted along the screen** from where the line starts, after its head.
+
+### Arrows
 
 A link of the graph goes from `fromId` to `toId`. `linkArrow` says which of its ends gets an
 arrow head:
@@ -290,31 +320,35 @@ view.setDrawing({linkArrow: link => link.data.mutual ? 'both' : 'to'}); // or by
 | `true`, `'to'` | at `toId`, where the link points |
 | `'from'` | at `fromId` |
 | `'both'` | at both ends |
-| `'none'`, anything else | none |
+| `'none'`, `false`, `null` | none |
 
-* **A link with a head runs from border to border.** The link looks for the borders of its two
-  nodes along its own line, with the function the nodes are drawn with (see
-  [Shapes](#shapes)), so a head touches a disc, a box, a diamond or a triangle alike, at the
-  size the node has on the screen: the least size in pixels, the room where nodes crowd and
-  the growth of a hovered dot are counted. The line stops where its head begins, so a
-  see-through link is not darker under its head.
-* **A head has its size in pixels,** as a link has its width: `linkArrowSize` CSS pixels long
-  (9, or 4 link widths when that is more) and three quarters as wide, at any zoom.
+Anything else is an error that says what `linkArrow` takes.
+
+* **A head touches the border.** A link looks for the borders of its two nodes along its own
+  line, with the function the nodes are drawn with (see [Shapes](#shapes)), so a head touches a
+  disc, a box, a diamond or a triangle alike, at the size the node has on the screen: the least
+  size in pixels, the room where nodes crowd and the growth of a hovered dot are counted. The
+  line stops where its head begins, so a see-through link is not darker under its head.
+* **A head has its size as a link has its width:** `linkArrowSize` long (9 CSS pixels, or 4 link
+  widths when that is more) and three quarters as wide.
+* **Heads are drawn over what modules draw on nodes,** a badge or a name, so a link's direction
+  shows where a badge sits on the border it points at. Lines stay under them.
 * **Short links lose their heads.** A head is never longer than half of what shows of its link
   between the two nodes, and a head that would be no wider than the line is left out. A large
   graph seen from far away is drawn as lines, and the heads come as you zoom in.
 * **It takes the link's color** and is lit and dimmed with it.
-* **In pictures too.** `createPicture()` and `toSVG()` take `linkArrow` and `linkArrowSize`:
-  a link has its `heads` as triangles, and its line from border to head.
-* **Without `linkArrow` nothing changes:** links are drawn by the plain program, as before. With
-  it the view keeps one more texture, with a row per node (its size, shape and room), and draws
-  the links in up to three calls instead of one. On WordNet's nouns (74,241 nodes, 75,628
-  links) with a head on every link, Chrome still draws 60 frames a second on an Apple M4 Max
-  (a 2800 by 1800 canvas).
+* **In pictures too.** `createPicture()` and `toSVG()` take `linkArrow`, `linkArrowSize`,
+  `linkWidth`, `linkDash` and `linkGap`: a link has its `heads` as triangles, its line from
+  border to head, its `width` and its `dash`.
+* **Cost.** The view keeps a texture with a row per node (its size, shape and room), and draws
+  the lines in one call and the heads of each end in one more. The border of a disc, a pill or a
+  box is found in closed form; other shapes take sixteen halvings. With 50,000 nodes and 200,000
+  links at random places on a 2560 by 1600 canvas (Apple M4 Max), a frame takes 1.1 ms of the GPU
+  without heads and 1.5 ms with a head on every link; boxes 1.1 and 1.6 ms.
 
-What arrows don't do yet: a link without a head still runs from middle to middle, under its
-nodes. Links are straight, and there is one head shape. In 3D a link that runs into the depth is
-cut by the node's size across the screen, which is only right for a round node.
+What links don't do yet: they are straight, aim at the middles of their nodes, carry no marks,
+and there is one head shape. In 3D a link that runs into the depth is cut by the node's size
+across the screen, which is only right for a round node.
 
 ## Input
 
@@ -1225,7 +1259,8 @@ canvas (each is its own path).
 | `nodeColor`, `linkColor`, `nodeSize` | the style's | `0xRRGGBBAA` or a function of the node or link; `nodeSize` is `node => diameter` in layout units, or `node => [width, height]` for a [box](#boxes) |
 | `nodeShape` | | The shape of each node, a name or `node => name`, as in the [view](#shapes) |
 | `nodeCorner` | 0.25 | How round a box's corners are, as in the view |
-| `linkArrow`, `linkArrowSize` | none, 9 | Which end of a link has an [arrow head](#arrows), and a head's length in pixels, as in the view |
+| `linkArrow`, `linkArrowSize` | none, 9 | Which end of a link has an [arrow head](#arrows), and a head's length, as in the view |
+| `linkWidth`, `linkDash`, `linkGap` | the style's, none, 0 | As in the view ([Links](#links)); a scene unit is as many pixels as it is in the link's middle |
 | `names` | `true` | The names in the boxes, as the [names module](#names) writes them, or its options (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). `false`: boxes without names |
 | `background` | the style's | `false`: a see-through picture (colors still suit the style's background) |
 | `labels` | `false` | `true`, or options of the labels module: `importance`, `max`, `tiers`, `text`, `font`, `padding`, `spacing`, `gap`, `haloWidth`, `maxLength` |
@@ -1237,7 +1272,7 @@ Without a page, colors are `#rrggbb` or `#rgb` (names such as `'white'` need a b
 
 `createPicture(graph, layout, options)` returns what `toSVG` draws, in pixels, for another
 drawer (a 2D canvas, a PDF): `{width, height, background, theme, linkWidth, font, links: [{x1,
-y1, x2, y2, color, opacity, link, heads}], nodes: [{x, y, radius, color, opacity, node}], labels: [{x,
+y1, x2, y2, color, opacity, link, heads, width, dash}], nodes: [{x, y, radius, color, opacity, node}], labels: [{x,
 y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}`.
 `pictureToSVG(picture, {precision, title})` writes it (`precision`: decimals of coordinates, 1).
 
