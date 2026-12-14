@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="380" viewBox="0 0 640 380">
+  <rect width="640" height="380" fill="#f9f7f1"/>
+
+  <!-- links: route segments, drawn as thick coloured lines at 0/45/90 degrees; parallel lines are offset 12px -->
+  <g fill="none" stroke-width="8" stroke-linejoin="round" stroke-linecap="butt">
+    <path d="M460,20 V370" stroke="#00a650"/>
+    <path d="M40,332 L160,212 H320 L400,292 H548" stroke="#0072ce"/>
+    <path d="M30,70 L160,200 H460 L600,60 H640" stroke="#e2231a"/>
+  </g>
+
+  <!-- node: Harbour St (ordinary stop: a tick on the line, label beside) -->
+  <g font-family="system-ui, sans-serif">
+    <path d="M100,140 L108.5,131.5" stroke="#e2231a" stroke-width="5"/>
+    <text x="114" y="128" font-size="12.5" fill="#1a1a1a">Harbour St</text>
+  </g>
+
+  <!-- node: Central (interchange where two parallel lines share the station: capsule) -->
+  <g font-family="system-ui, sans-serif">
+    <rect x="250" y="189" width="20" height="34" rx="10" fill="#ffffff" stroke="#1a1a1a" stroke-width="3"/>
+    <text x="225.5" y="178" font-size="14" font-weight="700" fill="#1a1a1a">Central</text>
+    <g transform="translate(280.5,166)">
+      <rect width="14" height="14" rx="2.5" fill="#0072ce"/>
+      <circle cx="7.6" cy="3.2" r="1.4" fill="#ffffff"/>
+      <path d="M7.2,5 V8.4 H10 L11,11.2 M5.6,7 A3.2,3.2 0 1 0 9.6,11.6" fill="none" stroke="#ffffff" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </g>
+
+  <!-- node: Museum (interchange where lines cross: ring; label set at -45 degrees) -->
+  <g font-family="system-ui, sans-serif">
+    <circle cx="460" cy="200" r="9" fill="#ffffff" stroke="#1a1a1a" stroke-width="3"/>
+    <text transform="translate(447,215) rotate(-45)" text-anchor="end" font-size="13" font-weight="700" fill="#1a1a1a">Museum</text>
+  </g>
+
+  <!-- node: Kingsbridge (terminus: line bullet ends the route, label under it) -->
+  <g font-family="system-ui, sans-serif">
+    <circle cx="560" cy="292" r="12" fill="#0072ce" stroke="#f9f7f1" stroke-width="2.5"/>
+    <text x="560" y="296.5" text-anchor="middle" font-size="13" font-weight="800" fill="#ffffff">B</text>
+    <text x="560" y="323" text-anchor="middle" font-size="13" font-weight="700" fill="#1a1a1a">Kingsbridge</text>
+  </g>
+</svg>

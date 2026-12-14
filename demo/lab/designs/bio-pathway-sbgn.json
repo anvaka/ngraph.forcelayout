@@ -1,0 +1,85 @@
+{
+  "id": "bio-pathway-sbgn",
+  "title": "SBGN-style pathway: macromolecules with state variables on the border, a complex holding subunits, a process node with ports",
+  "domain": "biology pathways (SBGN Process Description notation)",
+  "background": "#ffffff",
+  "nodes": [
+    { "id": "akt1-in", "data": { "class": "macromolecule", "label": "AKT1", "unitsOfInformation": ["mt:prot"], "stateVariables": [ { "variable": "T308", "value": "P", "side": "top", "changed": false }, { "variable": "S473", "value": "", "side": "bottom", "changed": false } ] } },
+    { "id": "p1", "data": { "class": "process", "label": null, "orientation": "horizontal" } },
+    { "id": "akt1-out", "data": { "class": "macromolecule", "label": "AKT1", "unitsOfInformation": ["mt:prot"], "stateVariables": [ { "variable": "T308", "value": "P", "side": "top", "changed": false }, { "variable": "S473", "value": "P", "side": "bottom", "changed": true } ] } },
+    { "id": "mtorc2", "data": { "class": "complex", "label": "mTORC2", "subunits": [ { "class": "macromolecule", "label": "mTOR" }, { "class": "macromolecule", "label": "RICTOR" } ] } }
+  ],
+  "links": [["akt1-in", "p1"], ["p1", "akt1-out"], ["mtorc2", "p1"]],
+  "link_data": {
+    "akt1-in->p1": { "class": "consumption", "toPort": "left" },
+    "p1->akt1-out": { "class": "production", "fromPort": "right" },
+    "mtorc2->p1": { "class": "catalysis", "toSide": "top" }
+  },
+  "elements": [
+    {
+      "name": "macromolecule body",
+      "shows": "class == macromolecule",
+      "where": "the node's shape, centred on its position",
+      "size": "120 x 52, radius 10",
+      "style": "fill #e8f0fe, stroke #1a237e 1.5px"
+    },
+    {
+      "name": "macromolecule label",
+      "shows": "label",
+      "where": "centred in the body (baseline 5px below the centre)",
+      "size": "14px",
+      "style": "system-ui weight 700 #0d1b5e"
+    },
+    {
+      "name": "unit of information",
+      "shows": "unitsOfInformation[0]",
+      "where": "a rectangle centred ON the top border (half outside), its left edge 8px in from the body's left edge",
+      "size": "42 x 16 (width = text + 8)",
+      "style": "fill #ffffff, stroke #1a237e 1.2px, square corners; text 9.5px system-ui #1a237e centred"
+    },
+    {
+      "name": "state variable",
+      "shows": "value + '@' + variable (empty value shows '@' + variable)",
+      "where": "a pill centred ON the border named by side (top or bottom), right edge 14px in from the body's right edge so it stays on the straight part of the border",
+      "size": "50 x 16 (width = text + 14), fully rounded",
+      "style": "fill #ffffff, stroke #1a237e 1.2px, text 9.5px #1a237e; empty value: text #8a93b8; changed == true: fill #fff59d and text weight 700"
+    },
+    {
+      "name": "complex body",
+      "shows": "class == complex",
+      "where": "the node's shape, centred on its position",
+      "size": "150 x 96 with 12px cut corners (an octagon); grows to fit the subunits",
+      "style": "fill #f3e5f5, stroke #6a1b9a 1.5px"
+    },
+    {
+      "name": "subunits",
+      "shows": "subunits[] (each drawn as a smaller macromolecule glyph)",
+      "where": "inside the complex, in a row starting 12px from its left edge and 14px from its top, 6px apart",
+      "size": "60 x 32 each, radius 8",
+      "style": "same as a macromolecule but stroke 1.2px and label 11-12px weight 700"
+    },
+    {
+      "name": "complex label",
+      "shows": "label",
+      "where": "centred horizontally inside the complex, baseline 18px above its bottom edge",
+      "size": "12.5px",
+      "style": "system-ui weight 700 #4a148c"
+    },
+    {
+      "name": "process square",
+      "shows": "class == process",
+      "where": "centred on the node position",
+      "size": "16 x 16",
+      "style": "fill #ffffff, stroke #333333 1.5px"
+    },
+    {
+      "name": "process ports",
+      "shows": "orientation",
+      "where": "two stubs on opposite sides of the square (left and right when horizontal), each 12px long; their outer ends are the ports",
+      "size": "12px, stroke 1.5px",
+      "style": "#333333"
+    }
+  ],
+  "links_attach": "Consumption arcs end at the process's LEFT port (the end of the stub), production arcs start at its RIGHT port, so substrates and products always attach on opposite sides whatever the layout. Catalysis and other modulation arcs attach to the process square itself on one of the two free sides (top here), never at the ports. On entity nodes arcs attach where the straight line meets the body's outline. Arc heads by class: consumption none; production filled triangle 10x8 #333333; catalysis an open circle radius 5 (white fill, #333333 1.5px stroke) whose edge touches the target; stimulation (not shown) an open triangle; inhibition (not shown) a bar. Stroke #333333 1.5px, orthogonal here.",
+  "notes": "Decorations sit ON the border (half in, half out), so the node's drawn extent is 8px larger than its body on top and bottom, but arcs must stop at the body. A complex is a node that draws other nodes' glyphs inside it, and its size depends on its subunits. The process node is tiny and has ports with a fixed role (in on one side, out on the other). The class decides the glyph; state changes are highlighted on the product."
+}

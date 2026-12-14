@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="410" viewBox="0 0 500 410">
+  <defs>
+    <marker id="arr" viewBox="0 0 9 8" refX="9" refY="4" markerWidth="9" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L9,4 L0,8 z" fill="#5c5240"/>
+    </marker>
+  </defs>
+  <rect width="500" height="410" fill="#f4f1ea"/>
+
+  <!-- links: parent -> child, cut at the box edges -->
+  <g stroke="#5c5240" stroke-width="1.3" fill="none" marker-end="url(#arr)">
+    <line x1="145" y1="115" x2="215" y2="185"/>
+    <line x1="355" y1="115" x2="285" y2="185"/>
+    <line x1="250" y1="255" x2="250" y2="315"/>
+  </g>
+
+  <!-- node: Smoker (no evidence) -->
+  <g transform="translate(15,45)">
+    <rect width="190" height="70" rx="4" fill="#fffdf8" stroke="#8d7f63"/>
+    <path d="M0,26 V4 A4,4 0 0 1 4,0 H186 A4,4 0 0 1 190,4 V26 Z" fill="#e7dfc9"/>
+    <path d="M0,26 H190" stroke="#8d7f63"/>
+    <text x="10" y="17.5" font-family="system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#3b3325">Smoker</text>
+    <g font-family="system-ui, sans-serif" font-size="11" fill="#3b3325">
+      <text x="10" y="42">yes</text>
+      <text x="10" y="60">no</text>
+    </g>
+    <g font-family="ui-monospace, monospace" font-size="11" fill="#3b3325" text-anchor="end">
+      <text x="96" y="42">30.0</text>
+      <text x="96" y="60">70.0</text>
+    </g>
+    <rect x="104" y="33" width="66" height="10" fill="#efe8d8"/>
+    <rect x="104" y="51" width="66" height="10" fill="#efe8d8"/>
+    <rect x="104" y="33" width="19.8" height="10" fill="#c8a24a"/>
+    <rect x="104" y="51" width="46.2" height="10" fill="#c8a24a"/>
+  </g>
+
+  <!-- node: Pollution (evidence entered: High) -->
+  <g transform="translate(295,45)">
+    <rect width="190" height="70" rx="4" fill="#fffdf8" stroke="#3d5a80" stroke-width="1.5"/>
+    <path d="M0,26 V4 A4,4 0 0 1 4,0 H186 A4,4 0 0 1 190,4 V26 Z" fill="#3d5a80"/>
+    <text x="10" y="17.5" font-family="system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#ffffff">Pollution</text>
+    <g transform="translate(172,13)" fill="none" stroke="#ffffff" stroke-width="1.4">
+      <path d="M-8,0 C-5,-5 5,-5 8,0 C5,5 -5,5 -8,0 Z"/>
+      <circle r="2.2" fill="#ffffff"/>
+    </g>
+    <g font-family="system-ui, sans-serif" font-size="11" fill="#3b3325">
+      <text x="10" y="42" fill="#9a907c">low</text>
+      <text x="10" y="60" font-weight="700">high</text>
+    </g>
+    <g font-family="ui-monospace, monospace" font-size="11" text-anchor="end">
+      <text x="96" y="42" fill="#9a907c">0.0</text>
+      <text x="96" y="60" fill="#3b3325" font-weight="700">100.0</text>
+    </g>
+    <rect x="104" y="33" width="66" height="10" fill="#efe8d8"/>
+    <rect x="104" y="51" width="66" height="10" fill="#3d5a80"/>
+  </g>
+
+  <!-- node: Cancer (posterior changed by the evidence) -->
+  <g transform="translate(155,185)">
+    <rect width="190" height="70" rx="4" fill="#fffdf8" stroke="#8d7f63"/>
+    <path d="M0,26 V4 A4,4 0 0 1 4,0 H186 A4,4 0 0 1 190,4 V26 Z" fill="#e7dfc9"/>
+    <path d="M0,26 H190" stroke="#8d7f63"/>
+    <text x="10" y="17.5" font-family="system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#3b3325">Cancer</text>
+    <g font-family="system-ui, sans-serif" font-size="11" fill="#3b3325">
+      <text x="10" y="42">true</text>
+      <text x="10" y="60">false</text>
+    </g>
+    <g font-family="ui-monospace, monospace" font-size="11" fill="#3b3325" text-anchor="end">
+      <text x="96" y="42">5.0</text>
+      <text x="96" y="60">95.0</text>
+    </g>
+    <rect x="104" y="33" width="66" height="10" fill="#efe8d8"/>
+    <rect x="104" y="51" width="66" height="10" fill="#efe8d8"/>
+    <rect x="104" y="33" width="3.3" height="10" fill="#c8a24a"/>
+    <rect x="104" y="51" width="62.7" height="10" fill="#c8a24a"/>
+    <path d="M175,43 L179,36 L183,43 Z" fill="#c0392b"/>
+    <path d="M175,54 L179,61 L183,54 Z" fill="#2471a3"/>
+  </g>
+
+  <!-- node: X-ray (posterior changed) -->
+  <g transform="translate(155,315)">
+    <rect width="190" height="70" rx="4" fill="#fffdf8" stroke="#8d7f63"/>
+    <path d="M0,26 V4 A4,4 0 0 1 4,0 H186 A4,4 0 0 1 190,4 V26 Z" fill="#e7dfc9"/>
+    <path d="M0,26 H190" stroke="#8d7f63"/>
+    <text x="10" y="17.5" font-family="system-ui, sans-serif" font-size="12.5" font-weight="700" fill="#3b3325">X-ray</text>
+    <g font-family="system-ui, sans-serif" font-size="11" fill="#3b3325">
+      <text x="10" y="42">positive</text>
+      <text x="10" y="60">negative</text>
+    </g>
+    <g font-family="ui-monospace, monospace" font-size="11" fill="#3b3325" text-anchor="end">
+      <text x="96" y="42">22.5</text>
+      <text x="96" y="60">77.5</text>
+    </g>
+    <rect x="104" y="33" width="66" height="10" fill="#efe8d8"/>
+    <rect x="104" y="51" width="66" height="10" fill="#efe8d8"/>
+    <rect x="104" y="33" width="14.85" height="10" fill="#c8a24a"/>
+    <rect x="104" y="51" width="51.15" height="10" fill="#c8a24a"/>
+    <path d="M175,43 L179,36 L183,43 Z" fill="#c0392b"/>
+    <path d="M175,54 L179,61 L183,54 Z" fill="#2471a3"/>
+  </g>
+</svg>

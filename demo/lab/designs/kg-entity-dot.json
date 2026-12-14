@@ -1,0 +1,56 @@
+{
+  "id": "kg-entity-dot",
+  "title": "Knowledge graph entity: a dot with a label beside it",
+  "domain": "knowledge graphs (Wikidata-style entity browser)",
+  "background": "#fbfaf7",
+  "nodes": [
+    { "id": "Q7186", "data": { "label": "Marie Curie", "qid": "Q7186", "type": "human", "sitelinks": 290, "focused": true } },
+    { "id": "Q37463", "data": { "label": "Pierre Curie", "qid": "Q37463", "type": "human", "sitelinks": 120, "focused": false } },
+    { "id": "Q38104", "data": { "label": "Nobel Prize in Physics", "qid": "Q38104", "type": "award", "sitelinks": 160, "focused": false } },
+    { "id": "Q979", "data": { "label": "Polonium", "qid": "Q979", "type": "chemical element", "sitelinks": 40, "focused": false } }
+  ],
+  "links": [
+    ["Q7186", "Q38104"],
+    ["Q7186", "Q37463"],
+    ["Q979", "Q7186"],
+    ["Q37463", "Q38104"]
+  ],
+  "link_data": {
+    "Q7186->Q38104": { "predicate": "award received" },
+    "Q7186->Q37463": { "predicate": "spouse" },
+    "Q979->Q7186": { "predicate": "discoverer or inventor" },
+    "Q37463->Q38104": { "predicate": "award received" }
+  },
+  "elements": [
+    {
+      "name": "dot",
+      "shows": "type (fill colour) and sitelinks (radius)",
+      "where": "centred on the node position; this is the node's shape",
+      "size": "radius = 4 + 0.65 * sqrt(sitelinks) px (Marie Curie 15, Nobel 12, Pierre 11, Polonium 8)",
+      "style": "fill by type: human #e4572e, award #e9a23b, chemical element #3a7ca5, other #8c8a84; stroke #fbfaf7 (the background colour) 2.5px as a halo that separates the dot from links passing under it"
+    },
+    {
+      "name": "focus ring",
+      "shows": "focused == true",
+      "where": "concentric with the dot, outside it with a 5px gap (radius = dot radius + 5)",
+      "size": "stroke 2px",
+      "style": "no fill, stroke = the dot's type colour (#e4572e for Marie Curie)"
+    },
+    {
+      "name": "name label",
+      "shows": "label",
+      "where": "to the RIGHT of the dot: left edge 11px past the dot's right edge (past the focus ring if there is one: x = cx + radius + 11, or cx + 26 for the focused node); baseline at cy + 4 so the cap height sits centred on the dot",
+      "size": "13px",
+      "style": "system-ui, weight 600, fill #1f2328, halo: stroke #fbfaf7 4px painted under the fill (paint-order: stroke)"
+    },
+    {
+      "name": "id and type line",
+      "shows": "qid + ' · ' + type",
+      "where": "directly under the name label, same left edge, baseline 14px below the name's baseline",
+      "size": "10px",
+      "style": "monospace, weight 400, fill #8c8a84, halo stroke #fbfaf7 3px"
+    }
+  ],
+  "links_attach": "Straight lines that aim at the dot centre and stop at the dot's halo (radius + 3px), or outside the focus ring (radius + 7px) for the focused node. Directed: a filled triangular arrowhead 8x6px, #9a9893, tip on that boundary. Link stroke #b9b6ae 1.2px. The labels beside the dots do NOT count as part of the node for clipping: links end at the dot, never at the text. Link label: the predicate, 10px italic system-ui #8c8a84 with a 3px background-coloured halo, placed beside the link's midpoint.",
+  "notes": "The label is outside the shape, so the node's visual extent is much wider than its dot and is asymmetric (it extends to the right). A layout that knows node sizes should reserve the label's box too, otherwise labels overlap neighbours. Only the focused (selected) node gets the ring. Dot size encodes popularity (sitelinks), colour encodes the entity's class. All other entities in the graph look the same; there is no box, no card."
+}

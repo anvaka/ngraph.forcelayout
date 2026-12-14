@@ -1,0 +1,71 @@
+{
+  "id": "dep-package",
+  "title": "Package card: name and version, chips, update hint, vulnerability badge on the corner",
+  "domain": "software dependency graphs (npm-style audit view)",
+  "background": "#0d1117",
+  "nodes": [
+    { "id": "my-shop-web", "data": { "name": "my-shop-web", "version": "1.4.2", "kind": "root", "private": true, "depCount": 34, "license": null, "size": null, "latest": null, "vulns": null } },
+    { "id": "react-dom", "data": { "name": "react-dom", "version": "18.2.0", "kind": "direct", "license": "MIT", "size": "130 kB", "latest": "19.0.0", "vulns": null } },
+    { "id": "lodash", "data": { "name": "lodash", "version": "4.17.20", "kind": "direct", "license": "MIT", "size": "72 kB", "latest": "4.17.21", "vulns": { "count": 1, "severity": "high" } } },
+    { "id": "scheduler", "data": { "name": "scheduler", "version": "0.23.0", "kind": "transitive", "license": "MIT", "size": "5 kB", "latest": null, "vulns": null } }
+  ],
+  "links": [["my-shop-web", "react-dom"], ["my-shop-web", "lodash"], ["react-dom", "scheduler"]],
+  "link_data": {
+    "my-shop-web->react-dom": { "range": "^18.2.0", "vulnerablePath": false },
+    "my-shop-web->lodash": { "range": "^4.17.20", "vulnerablePath": true },
+    "react-dom->scheduler": { "range": "^0.23.0", "vulnerablePath": false, "transitive": true }
+  },
+  "elements": [
+    {
+      "name": "card",
+      "shows": "kind; vulns (outline colour)",
+      "where": "the node's shape, centred on its position",
+      "size": "210 x 64, radius 8",
+      "style": "direct: fill #161b22, stroke #30363d 1px. Vulnerable: stroke #da3633 1.2px. Transitive: fill #0d1117 (same as background), stroke #3d444d dashed 5/4. Root: fill #0c2240, stroke #2f81f7 1.5px plus an outer ring 3px outside (216 x 70, radius 10) #2f81f7 at 35% opacity, 3px wide"
+    },
+    {
+      "name": "package pictogram",
+      "shows": "constant (colour by kind)",
+      "where": "row 1, centred at (19, 20) from the card's top-left",
+      "size": "12 x 13 isometric cube outline",
+      "style": "stroke 1.3px: root #58a6ff, direct #8b949e, transitive #6e7681"
+    },
+    {
+      "name": "name",
+      "shows": "name",
+      "where": "row 1, x 32, baseline 24.5",
+      "size": "13px",
+      "style": "monospace weight 700 #e6edf3 (transitive #9198a1)"
+    },
+    {
+      "name": "version chip",
+      "shows": "version",
+      "where": "row 1, right-aligned 10px from the card's right edge, top 12",
+      "size": "17px tall pill, width = text + 14px",
+      "style": "fill #21262d, stroke #30363d, text 10.5px monospace #8b949e centred. Root: fill #132f57, stroke #1f4f8f, text #a5c8ff. Transitive: fill #161b22, text #6e7681"
+    },
+    {
+      "name": "fact chips",
+      "shows": "license, size (root: 'private', depCount + ' deps')",
+      "where": "row 2, left to right from x 12 with 4px gaps, top 38",
+      "size": "16px tall pills, width = text + 16px",
+      "style": "fill #21262d (root #132f57, transitive #161b22), no stroke, text 10px system-ui #8b949e (root #a5c8ff, transitive #6e7681)"
+    },
+    {
+      "name": "update chip",
+      "shows": "latest (hidden when null)",
+      "where": "row 2, right-aligned 10px from the right edge, top 38",
+      "size": "16px tall pill, width = arrow + text + 16px",
+      "style": "fill #2d2205, stroke #9e6a03, an up-arrow pictogram (stroke #d29922 1.4px) then the latest version, 10px monospace #d29922"
+    },
+    {
+      "name": "vulnerability badge",
+      "shows": "vulns.count + ' ' + vulns.severity (hidden when null)",
+      "where": "straddles the card's top border, centred on it vertically, right edge 4px inside the card's right edge",
+      "size": "58 x 18 pill with a 2px background-coloured outline",
+      "style": "fill by severity: critical #8e1519, high #da3633, moderate #d29922, low #6e7681; white shield pictogram 8 x 10.5, then the text 10px system-ui weight 700 #ffffff"
+    }
+  ],
+  "links_attach": "Links leave the dependent from the middle of its BOTTOM edge and arrive at the middle of the dependency's TOP edge, as a vertical S-curve (cubic, vertical tangents at both ends), stroke 1.5px #484f58, arrowhead 8x7 #6e7681 at the dependency. A link into a vulnerable package is #f85149 at 75% opacity with a red arrowhead. A link to a transitive dependency is dashed 5/4. Each link carries its semver range in a pill at its midpoint: 10px monospace #8b949e on #0d1117 with a #30363d outline (red path: #ff7b72 on #6e2b2b outline).",
+  "notes": "Three emphasis levels by kind: root (blue, glowing), direct (normal), transitive (dashed, dimmed). Problems layer on top: red outline + corner badge for vulnerabilities, amber chip for updates. The badge sticks out 9px above the card, so the node's top extent is not the card's top edge but the attach point stays on the card edge."
+}

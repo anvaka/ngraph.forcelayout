@@ -1,0 +1,64 @@
+{
+  "id": "transit-station",
+  "title": "Transit map stations: tick, interchange ring, interchange capsule, terminus bullet",
+  "domain": "transit / metro maps",
+  "background": "#f9f7f1",
+  "nodes": [
+    { "id": "harbour-st", "data": { "name": "Harbour St", "kind": "stop", "lines": ["red"], "stepFree": false, "labelSide": "right", "labelAngle": 0, "tickDirection": "up-right" } },
+    { "id": "central", "data": { "name": "Central", "kind": "interchange", "lines": ["red", "blue"], "linesParallel": true, "stepFree": true, "labelSide": "top", "labelAngle": 0 } },
+    { "id": "museum", "data": { "name": "Museum", "kind": "interchange", "lines": ["red", "green"], "linesParallel": false, "stepFree": false, "labelSide": "bottom-left", "labelAngle": -45 } },
+    { "id": "kingsbridge", "data": { "name": "Kingsbridge", "kind": "terminus", "lines": ["blue"], "lineLetter": "B", "stepFree": false, "labelSide": "bottom", "labelAngle": 0 } }
+  ],
+  "links": [["harbour-st", "central"], ["central", "museum"], ["central", "kingsbridge"]],
+  "link_data": {
+    "harbour-st->central": { "line": "red", "color": "#e2231a", "bends": [[160, 200]] },
+    "central->museum": { "line": "red", "color": "#e2231a", "bends": [] },
+    "central->kingsbridge": { "line": "blue", "color": "#0072ce", "bends": [[320, 212], [400, 292]] }
+  },
+  "elements": [
+    {
+      "name": "tick (kind = stop)",
+      "shows": "a stop served by one line",
+      "where": "starts at the node position, which lies ON the line's centre, and sticks out perpendicular to the line on the label's side (tickDirection)",
+      "size": "12px long from the line centre (so about 8px past the line's edge), 5px wide, butt ends",
+      "style": "the line's colour (#e2231a); no outline, no fill shape"
+    },
+    {
+      "name": "ring (kind = interchange, lines cross)",
+      "shows": "a station where lines meet at an angle",
+      "where": "centred on the crossing point",
+      "size": "radius 9, stroke 3px",
+      "style": "fill #ffffff, stroke #1a1a1a"
+    },
+    {
+      "name": "capsule (kind = interchange, linesParallel)",
+      "shows": "a station shared by lines that run side by side",
+      "where": "centred between the parallel lines, its long axis perpendicular to them, so every parallel line passes through it",
+      "size": "20px wide; long side = (number of lines - 1) * 12 + 22 (34px for two lines); fully rounded ends",
+      "style": "fill #ffffff, stroke #1a1a1a 3px"
+    },
+    {
+      "name": "line bullet (kind = terminus)",
+      "shows": "lineLetter",
+      "where": "centred where the route ends; the route line stops at the bullet's edge",
+      "size": "circle radius 12 with a 2.5px background-coloured outline",
+      "style": "fill = the line's colour, letter 13px system-ui weight 800 #ffffff"
+    },
+    {
+      "name": "station name",
+      "shows": "name",
+      "where": "on labelSide, rotated by labelAngle: right of a tick (6px past its end, baseline 4px above the tick's tip); above a capsule (baseline 11px above its top, centred as a row together with the step-free badge); below a bullet (baseline 31px under its centre, centred); at -45 degrees for Museum, text ending 6px down-left of the ring so it reads up towards the station",
+      "size": "12.5px for stops, 13-14px for interchanges and termini",
+      "style": "system-ui #1a1a1a; weight 400 for stops, 700 for interchanges and termini"
+    },
+    {
+      "name": "step-free badge",
+      "shows": "stepFree == true",
+      "where": "right after the name, 5px gap, vertically centred on the name's cap height",
+      "size": "14 x 14, radius 2.5",
+      "style": "fill #0072ce with a white wheelchair pictogram (stroke 1.3px)"
+    }
+  ],
+  "links_attach": "Links are route segments, 8px wide in the line's colour, running only at 0/45/90 degrees with mitred bends (bend points come with the data). They do not stop at the node's edge: they pass straight through the node's centre and the station marker is drawn ON TOP of them. Where two routes share a stretch (Central), each is offset sideways by 6px from the shared centreline (12px apart), so the attach point of a link depends on which line it belongs to. At a terminus the route stops at the bullet. No arrows.",
+  "notes": "Four quite different markers chosen by kind, and the labels are placed per node (side and angle come from the data, as a cartographer would set them). The capsule's length depends on how many lines run through it, and its orientation follows the lines. The stop's tick is not centred on the node position: it extends to one side. Nodes are tiny compared to their labels."
+}

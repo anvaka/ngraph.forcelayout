@@ -1,0 +1,104 @@
+{
+  "id": "crm-deal-card",
+  "title": "Sales deal card: logo tile, big amount, stage chip, win-probability bar, owner and age footer",
+  "domain": "CRM / sales pipeline (account map of related deals)",
+  "background": "#eef1f6",
+  "nodes": [
+    { "id": "corvid-pilot", "data": { "company": "Corvid Labs", "monogram": "CL", "brandColor": "#1f2937", "title": "Pilot · 20 seats", "amount": 9800, "currency": "USD", "stage": "Closed won", "probability": 1.0, "owner": { "name": "Jen K.", "initials": "JK", "color": "#6366f1" }, "daysInStage": null, "closedOn": "Mar 3", "hot": false } },
+    { "id": "corvid-expansion", "data": { "company": "Corvid Labs", "monogram": "CL", "brandColor": "#1f2937", "title": "Enterprise expansion", "amount": 48000, "currency": "USD", "stage": "Negotiation", "probability": 0.70, "owner": { "name": "Jen K.", "initials": "JK", "color": "#6366f1" }, "daysInStage": 12, "closedOn": null, "hot": false } },
+    { "id": "bluefin-rollout", "data": { "company": "Bluefin Health", "monogram": "BH", "brandColor": "#0ea5e9", "title": "Clinic network rollout", "amount": 126500, "currency": "USD", "stage": "Proposal", "probability": 0.45, "owner": { "name": "Ana R.", "initials": "AR", "color": "#f43f5e" }, "daysInStage": 34, "closedOn": null, "hot": true } }
+  ],
+  "links": [["corvid-pilot", "corvid-expansion"], ["corvid-pilot", "bluefin-rollout"]],
+  "link_data": {
+    "corvid-pilot->corvid-expansion": { "relation": "upsell" },
+    "corvid-pilot->bluefin-rollout": { "relation": "referral" }
+  },
+  "elements": [
+    {
+      "name": "card",
+      "shows": "constant",
+      "where": "the node's shape, centred on its position",
+      "size": "230 x 128, radius 10",
+      "style": "fill #ffffff, stroke #dde3ec 1px, soft shadow 0 2px 6px #1e2533 at 10%"
+    },
+    {
+      "name": "logo tile",
+      "shows": "monogram on brandColor (a real logo image when available)",
+      "where": "top-left, 14px from the top and left edges",
+      "size": "30 x 30, radius 7",
+      "style": "fill brandColor, monogram 12px system-ui weight 800 #ffffff centred"
+    },
+    {
+      "name": "company",
+      "shows": "company",
+      "where": "right of the logo: x 54, baseline 26",
+      "size": "13px",
+      "style": "system-ui weight 700 #1e2533"
+    },
+    {
+      "name": "deal title",
+      "shows": "title",
+      "where": "under the company: x 54, baseline 41",
+      "size": "11.5px",
+      "style": "system-ui #5b6577"
+    },
+    {
+      "name": "hot flag",
+      "shows": "hot == true",
+      "where": "top-right corner, centre at (209, 24) from the card's top-left",
+      "size": "16 x 21 flame pictogram",
+      "style": "outer flame #ff6b35, inner #ffc94d"
+    },
+    {
+      "name": "amount",
+      "shows": "amount formatted as currency, no decimals",
+      "where": "x 14, baseline 72",
+      "size": "20px",
+      "style": "system-ui weight 800 #1e2533"
+    },
+    {
+      "name": "stage chip",
+      "shows": "stage",
+      "where": "right-aligned to x 216, top 57 (same row as the amount)",
+      "size": "18px tall pill, width = text + 18px",
+      "style": "text 10.5px weight 700. Proposal: fill #f0ebff text #5f3dc4; Negotiation: fill #fff4db text #b26a00; Closed won: fill #e6fcf5 text #0b8a63; Closed lost: fill #fff0f0 text #c92a2a"
+    },
+    {
+      "name": "probability bar",
+      "shows": "probability",
+      "where": "x 14 to 176, top 84",
+      "size": "track 162 x 6, radius 3; fill width = probability * 162",
+      "style": "track #e8ecf2; fill by stage: Proposal #7c5cff, Negotiation #f59f00, Closed won #12b886"
+    },
+    {
+      "name": "probability value",
+      "shows": "round(probability * 100) + '%'",
+      "where": "right-aligned to x 216, baseline 91",
+      "size": "10.5px",
+      "style": "system-ui weight 700 #5b6577"
+    },
+    {
+      "name": "divider",
+      "shows": "constant",
+      "where": "full card width at y 101",
+      "size": "1px",
+      "style": "#edf0f5"
+    },
+    {
+      "name": "owner",
+      "shows": "owner.initials, owner.name",
+      "where": "footer, left: avatar circle centred at (23, 114), name at x 37 baseline 118",
+      "size": "avatar radius 9 (initials 8.5px weight 700 white); name 10.5px",
+      "style": "avatar fill owner.color; name #5b6577"
+    },
+    {
+      "name": "age / outcome",
+      "shows": "daysInStage + ' d in stage' (open deals) or 'Won ' + closedOn (won deals)",
+      "where": "footer, right-aligned to x 216, baseline 118, with a pictogram 6px before the text (clock for open, tick for won)",
+      "size": "10.5px; pictogram 10px",
+      "style": "normal: #5b6577 with a #8a94a6 clock; stale (daysInStage > 30): #d64545 weight 700 with a red clock; won: #0b8a63 with a green tick"
+    }
+  ],
+  "links_attach": "Links run side to side: they leave the source from its right edge and enter the target at the middle of its left edge, as horizontal-tangent cubic curves. When a card has several outgoing links, their start points are spread along the right edge (here 12px above and below the middle). Stroke #8a94a6 1.5px, arrowhead 8x7 at the target. The relation name sits in a white pill (stroke #d5dbe5, text 10px weight 600 #5b6577) at the link's midpoint.",
+  "notes": "Dense card with many independent pieces aligned to two columns (left text, right-aligned chips and values). The pictogram before the right-aligned footer text must move with the text's measured width. Stage drives two colours (chip and bar); staleness turns the footer red; hot adds the flame. All cards are the same size."
+}

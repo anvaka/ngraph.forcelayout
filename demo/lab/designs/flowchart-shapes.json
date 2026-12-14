@@ -1,0 +1,72 @@
+{
+  "id": "flowchart-shapes",
+  "title": "Flowchart: the shape says the step type, numbered badge, four side ports",
+  "domain": "flowcharts and business processes",
+  "background": "#ffffff with a dot grid (#dfe3e8 dots, radius 0.9, every 16px)",
+  "nodes": [
+    { "id": "start", "data": { "kind": "terminal", "label": "Order received", "detail": null, "step": null, "selected": false } },
+    { "id": "validate", "data": { "kind": "process", "label": "Validate payment", "detail": "Stripe API · 2 s timeout", "step": 1, "selected": false } },
+    { "id": "ok", "data": { "kind": "decision", "label": "Payment OK?", "detail": null, "step": 2, "selected": true } },
+    { "id": "receipt", "data": { "kind": "io", "label": "Email receipt", "detail": "SendGrid · R-12", "icon": "envelope", "step": 3, "selected": false } }
+  ],
+  "links": [["start", "validate"], ["validate", "ok"], ["ok", "receipt"], ["ok", "validate"]],
+  "link_data": {
+    "start->validate": { "fromPort": "S", "toPort": "N" },
+    "validate->ok": { "fromPort": "S", "toPort": "N" },
+    "ok->receipt": { "fromPort": "E", "toPort": "W", "label": "Yes" },
+    "ok->validate": { "fromPort": "W", "toPort": "W", "label": "No" }
+  },
+  "elements": [
+    {
+      "name": "shape",
+      "shows": "kind",
+      "where": "centred on the node position",
+      "size": "terminal: stadium 160 x 40 (radius 20); process: rectangle 180 x 56 (radius 4); decision: diamond 150 x 90 (corners at the midpoints of its box); io: parallelogram 180 x 50 box whose top edge is shifted 20px right of its bottom edge (corners at (+20,0), (180,0), (160,50), (0,50) of the box)",
+      "style": "stroke 1.5px, round joins. terminal fill #e8f5e9 stroke #2e7d32; process fill #e3f2fd stroke #1565c0; decision fill #fff8e1 stroke #f9a825; io fill #f3e5f5 stroke #7b1fa2"
+    },
+    {
+      "name": "label",
+      "shows": "label",
+      "where": "centred in the shape; when there is a detail line, the label's baseline is 3px above the centre, otherwise the text is centred vertically. With an icon, icon + label are centred together as one row",
+      "size": "13px (12.5px in the diamond)",
+      "style": "system-ui weight 600, a dark shade of the stroke colour: terminal #1b5e20, process #0d3c61, decision #6d4c00, io #4a148c"
+    },
+    {
+      "name": "detail line",
+      "shows": "detail (optional)",
+      "where": "centred, baseline 16px under the label's baseline",
+      "size": "10.5px",
+      "style": "system-ui weight 400, muted shade: process #4a6785, io #6a4a7e"
+    },
+    {
+      "name": "icon",
+      "shows": "icon (optional)",
+      "where": "left of the label on the same row, 6px gap",
+      "size": "17 x 12 px",
+      "style": "outline pictogram, stroke = the shape's stroke colour, 1.5px (envelope here)"
+    },
+    {
+      "name": "step badge",
+      "shows": "step (omitted when null)",
+      "where": "centred on the top-left corner of the node's bounding box (for the diamond and the parallelogram that point lies outside the shape itself)",
+      "size": "circle radius 10, 2px white outline",
+      "style": "fill = the shape's stroke colour (decision uses the darker #e09b00), number 11px system-ui weight 700 #ffffff"
+    },
+    {
+      "name": "ports",
+      "shows": "four named attach points N, E, S, W",
+      "where": "midpoints of the bounding box's sides; for the diamond these are its corners, for the parallelogram W and E are the midpoints of its slanted sides (x 10px in from the box edge)",
+      "size": "drawn only when selected: circle radius 4, stroke 1.5px",
+      "style": "fill #ffffff, stroke #1e88e5"
+    },
+    {
+      "name": "selection box",
+      "shows": "selected == true",
+      "where": "the bounding box grown by 6px on every side",
+      "size": "stroke 1px",
+      "style": "no fill, stroke #1e88e5, dash 4/3"
+    }
+  ],
+  "links_attach": "Every link names its ports: it leaves the source at fromPort and enters the target at toPort, exactly at the port point (not at the shape's centre-aimed intersection). Routing is orthogonal: straight when the ports line up, otherwise with right-angle bends; a link from W to W goes out 55px to the left, runs vertically, and comes back in. Stroke #607d8b 1.5px, filled arrowhead 8x8 #455a64 at the target port. Labels ('Yes', 'No') sit on a white backing rect just after the source port: 11px weight 700, Yes #2e7d32, No #c62828.",
+  "notes": "Four different outlines in one graph, chosen by data. The port positions must follow the actual outline (the parallelogram's side midpoints are not its box's side midpoints). The step badge sticks out of the top-left of the bounding box. Selection shows the ports and a dashed box; nothing else changes."
+}

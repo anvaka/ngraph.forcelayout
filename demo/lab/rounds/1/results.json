@@ -1,0 +1,1280 @@
+{
+ "designs": [
+  {
+   "id": "kg-entity-dot",
+   "title": "Knowledge graph entity: a dot with a label beside it",
+   "domain": "knowledge graphs (Wikidata-style)",
+   "svg": "demo/lab/designs/kg-entity-dot.svg",
+   "png": "demo/lab/designs/kg-entity-dot.png",
+   "spec": "demo/lab/designs/kg-entity-dot.json",
+   "summary": "The minimal design. A dot, coloured by entity type and sized by popularity, with a background-coloured halo. A two-line label sits to the right: a semibold name over a monospace 'QID \u00b7 type' line, with a text halo. The focused node gets a concentric ring. Links stop at the dot, not at the label, with small arrowheads and italic predicate labels. The challenge is that the node's extent is lopsided: the label makes it much wider than its shape, and only on one side."
+  },
+  {
+   "id": "org-person-card",
+   "title": "Org chart person card with avatar, presence and a reports badge",
+   "domain": "org charts / people",
+   "svg": "demo/lab/designs/org-person-card.svg",
+   "png": "demo/lab/designs/org-person-card.png",
+   "summary": "A 220x80 white card. It has a department-coloured left stripe clipped by the rounded corners, a round avatar (a clipped photo or initials on a tint) and a presence dot on the avatar's rim. Text runs in three lines: name, title, and department with location. A pill with a chevron and the number of direct reports straddles the bottom edge. The selected card gets a blue halo. A vacancy has a dashed outline, an outlined person pictogram and an 'IN INTERVIEW' chip. Links are orthogonal tree connectors with no arrows: they leave below the badge, run along a shared bus and drop into the top centre of each child.",
+   "spec": "demo/lab/designs/org-person-card.json"
+  },
+  {
+   "id": "db-table-schema",
+   "title": "Database table: header bar, one row per column, ports on the rows",
+   "domain": "database schemas / ER diagrams",
+   "svg": "demo/lab/designs/db-table-schema.svg",
+   "png": "demo/lab/designs/db-table-schema.png",
+   "spec": "demo/lab/designs/db-table-schema.json",
+   "summary": "Dark theme. The header bar is coloured by schema, shows 'schema.' dimmed before the table name in bold, and has a row-count chip. Each column is a 22px row with two columns: the name on the left and the type right-aligned. Key pictograms are gold for primary keys and blue for foreign keys, nullable types get an amber '?', and dividers separate the rows. Height depends on the number of columns. Links run row to row, not table to table: small port circles sit on the left or right edge at that column's row. Link ends use crow's-foot cardinality (one, one-or-many, zero-or-many) instead of arrows. The selected table gets a blue outline and its related row is tinted."
+  },
+  {
+   "id": "infra-monitor-ring",
+   "title": "Service health node: pictogram in a disc, CPU arc, alert badge, two-line label below",
+   "domain": "network / infrastructure monitoring",
+   "svg": "demo/lab/designs/infra-monitor-ring.svg",
+   "png": "demo/lab/designs/infra-monitor-ring.png",
+   "spec": "demo/lab/designs/infra-monitor-ring.json",
+   "summary": "Dark theme. A disc holds a line pictogram for the kind of service (load balancer, gateway, service, database). Around it is a track ring with a partial arc whose length is the CPU value (0..1) and whose colour is the health: green, amber or red. A numbered alert badge sits on the ring at 1:30. A critical node also gets a red glow and a halo ring. Under the node are a monospace host name and a metrics line ('p95 \u00b7 CPU'). Links end outside the ring (or the halo) with arrowheads. Their width shows requests per second, they turn red when errors run high, and they carry rps pill labels."
+  },
+  {
+   "id": "social-avatar-ring",
+   "title": "Social profile: round photo, segmented story ring, LIVE tag, verified mark after the name",
+   "domain": "social networks",
+   "svg": "demo/lab/designs/social-avatar-ring.svg",
+   "png": "demo/lab/designs/social-avatar-ring.png",
+   "spec": "demo/lab/designs/social-avatar-ring.json",
+   "summary": "A photo clipped to a circle, sized by followers on a log scale. The story ring outside it is split into N arcs with gaps, one per story: unseen arcs share one orange-pink-purple gradient, seen arcs are grey. A live profile gets a full gradient ring and a LIVE tag overlapping the bottom. Below the photo is a stack: the name with a blue verified rosette inline right after it (the row is centred, so it needs the measured text width), then the @handle, then a followers chip. Mutual follows are plain lines, one-way follows have arrows, and width shows interactions."
+  },
+  {
+   "id": "mindmap-underline",
+   "title": "Mind map: a filled central topic and underlined branch topics fed by tapered ribbons",
+   "domain": "mind maps",
+   "svg": "demo/lab/designs/mindmap-underline.svg",
+   "png": "demo/lab/designs/mindmap-underline.png",
+   "spec": "demo/lab/designs/mindmap-underline.json",
+   "summary": "The root is a dark filled pill with a rocket pictogram and white bold text. Every other node has no box: its text sits on an underline in the branch colour, 3px thick at depth 1 and 2px deeper. Extras are an icon or a task checkbox before the text, and a numbered priority circle or an 'n/m' progress chip after it. A collapsed node ends its underline in a circled count of hidden children. Links are filled tapered ribbons that blend into the child's underline at its bottom-left end. A node's children leave from the right end of its underline. So the attach points are the two ends of a line at the node's bottom, not its centre or its box edge."
+  },
+  {
+   "id": "flowchart-shapes",
+   "title": "Flowchart: the shape says the step type, numbered badge, four side ports",
+   "domain": "flowcharts / processes",
+   "svg": "demo/lab/designs/flowchart-shapes.svg",
+   "png": "demo/lab/designs/flowchart-shapes.png",
+   "spec": "demo/lab/designs/flowchart-shapes.json",
+   "summary": "The data picks the shape: a stadium for terminals, a rectangle for processes, a diamond for decisions and a parallelogram for input/output. Each has its own fill and stroke colour, a label, an optional detail line and an optional icon. A numbered step badge sits on the top-left corner of the bounding box, outside the shape for the diamond and the parallelogram. Each node has four named ports (N/E/S/W) that follow the real outline: the parallelogram's side ports are the midpoints of its slanted sides. Links say which ports they use, are routed orthogonally (including a W-to-W loop back), end in arrowheads and carry Yes/No labels. A selected node shows its port handles and a dashed selection box."
+  },
+  {
+   "id": "bayes-belief-bars",
+   "title": "Bayesian network belief box: one bar per state, evidence shown in the header",
+   "domain": "Bayesian / causal networks",
+   "svg": "demo/lab/designs/bayes-belief-bars.svg",
+   "png": "demo/lab/designs/bayes-belief-bars.png",
+   "spec": "demo/lab/designs/bayes-belief-bars.json",
+   "summary": "A Netica-style box with a header for the variable name and one row per state. Each row has three columns: the state name, the percentage right-aligned in monospace, and a horizontal belief bar on a track. A red or blue triangle shows whether the value went up or down from the prior. An observed (evidence) node gets a blue header with an eye pictogram, a blue outline, a full blue bar for the observed state, and grey for the other states. Height grows with the number of states. Arrows are cut at the box borders."
+  },
+  {
+   "id": "dep-package",
+   "title": "Package card: name and version, chips, update hint, vulnerability badge on the corner",
+   "domain": "software dependency graphs",
+   "svg": "demo/lab/designs/dep-package.svg",
+   "png": "demo/lab/designs/dep-package.png",
+   "spec": "demo/lab/designs/dep-package.json",
+   "summary": "Dark GitHub-like theme. A 210x64 card. Row 1 has a cube pictogram, a monospace name and a right-aligned version chip. Row 2 has license and size chips, plus an amber 'up arrow + latest version' chip that is right-aligned. A red vulnerability pill with a shield straddles the top-right corner and the card outline turns red. Three emphasis levels: the root is blue with a glow, direct dependencies are normal, transitive ones are dashed and dimmed. Links are vertical S-curves from the bottom centre to the top centre, with semver-range pills. The path to the vulnerable package is red, and links to transitive packages are dashed."
+  },
+  {
+   "id": "transit-station",
+   "title": "Transit map stations: tick, interchange ring, interchange capsule, terminus bullet",
+   "domain": "transit / metro maps",
+   "svg": "demo/lab/designs/transit-station.svg",
+   "png": "demo/lab/designs/transit-station.png",
+   "spec": "demo/lab/designs/transit-station.json",
+   "summary": "Four markers chosen by kind of station. An ordinary stop is a one-sided tick in the line's colour, sticking out from the line. Where lines cross, the station is a white ring with a black outline. Where lines run in parallel, it is a white capsule laid across them; its length depends on the number of lines. A terminus is a line bullet with a letter. Each label has its own side and angle, including one set at -45 degrees, and the 'Central' label is followed by a step-free badge. Links are 8px route segments at 0/45/90 degrees that pass through the station centres underneath the markers. Parallel routes are offset 12px apart, so where a link attaches depends on its line. There are no arrows."
+  },
+  {
+   "id": "crm-deal-card",
+   "title": "Sales deal card: logo tile, big amount, stage chip, win-probability bar, owner and age footer",
+   "domain": "CRM / sales pipeline",
+   "svg": "demo/lab/designs/crm-deal-card.svg",
+   "png": "demo/lab/designs/crm-deal-card.png",
+   "spec": "demo/lab/designs/crm-deal-card.json",
+   "summary": "A 230x128 card. A monogram logo tile sits next to the company name and the deal title, and a flame flag marks hot deals. Below that are a large dollar amount and a stage chip coloured by stage, then a probability bar with a right-aligned percentage, then a divider. The footer has the owner's avatar with initials and name, and a right-aligned age line with a clock: red when the deal has sat in its stage over 30 days, or a green tick with 'Won Mar 3' for a won deal. The pictogram has to move with the measured width of the right-aligned text. Links run from the right edge to the left edge as horizontal-tangent curves. When a card has several outgoing links their start points are spread along the edge, and each link has a relation pill ('upsell', 'referral')."
+  },
+  {
+   "id": "bio-pathway-sbgn",
+   "title": "SBGN-style pathway: macromolecules with state variables on the border, a complex holding subunits, a process node with ports",
+   "domain": "biology pathways (SBGN Process Description)",
+   "svg": "demo/lab/designs/bio-pathway-sbgn.svg",
+   "png": "demo/lab/designs/bio-pathway-sbgn.png",
+   "spec": "demo/lab/designs/bio-pathway-sbgn.json",
+   "summary": "A macromolecule is a rounded rectangle. A 'mt:prot' unit-of-information box and pill-shaped state variables ('P@T308', '@S473') sit half in and half out on its top and bottom borders, and a changed state is highlighted yellow. A complex is a cut-corner octagon that draws its subunits (mTOR, RICTOR) inside it as smaller macromolecule shapes, with its name at the bottom. A process is a tiny square with stubs on opposite sides: consumption arcs end at the left stub and production arcs start at the right one. The catalysis arc meets the square's top with an open-circle head, and production gets a filled arrowhead. Arcs must stop at the body, not at the decorations on the border."
+  }
+ ],
+ "results": [
+  {
+   "id": "kg-entity-dot",
+   "look_file": "demo/lab/looks/kg-entity-dot.js",
+   "render_png": "demo/lab/renders/kg-entity-dot.png",
+   "fidelity": "close",
+   "lines_of_code": 20,
+   "renders": 2,
+   "render_log": [
+    "Render 1: the port came out in the theme's teal even though shape('disc', {color: BACKGROUND}) gave it a color. The view ignores a port's own color, so I moved it to options.nodeColor.",
+    "Render 2: matches the design (dot sizes and colors, focus ring, halo, arrow tips at the halo, name beside the dot, id line under it) except for things the API can't do (grey id text, link labels). Stopped."
+   ],
+   "missing": [
+    {
+     "feature": "Per-text color (the grey #8c8a84 id/type line)",
+     "why": "text() takes only ink 'auto' | 'dark' | 'light'. dark and light are module-wide markNodes options, and text over the background takes the theme's text color.",
+     "workaround": "none: the line is in the theme's near-black",
+     "suggested_api": "text(value, {color: 0xRRGGBBAA, halo: 0xRRGGBBAA | false})"
+    },
+    {
+     "feature": "Stroke or ring on a shape (the 2.5px background halo, the 2px focus ring)",
+     "why": "shape() is fill only",
+     "workaround": "concentric discs pinned to the port, drawn in the order they are found from the port",
+     "suggested_api": "shape(kind, {stroke: color, strokeWidth}) or a ring mark"
+    },
+    {
+     "feature": "Link labels (the predicate at each link's midpoint)",
+     "why": "marks belong to nodes; a link has no marks",
+     "workaround": "none",
+     "suggested_api": "linkMarks(link => text(...)) with pin(mark, link, 'middle')"
+    },
+    {
+     "feature": "Arrowhead color apart from the link's, and a link width per drawing (1.2px)",
+     "why": "a head always takes its link's color; the lab passes no linkWidth",
+     "workaround": "none",
+     "suggested_api": "linkArrowColor; linkWidth as link => px"
+    }
+   ],
+   "friction": [
+    "A port's color can't be set in the look. It goes through the view's nodeColor, so the look and the view options both depend on the node's data.",
+    "Stacking order isn't documented. Shapes draw in the order connected() finds them from the port (the port's relations in creation order, then deeper marks). I had to read compose.js to stack the ring discs safely.",
+    "On the plus side, pin(name, dot, 'right') plus stack('down', [name, about], {align: 'start'}) needed no extra work: the capitals of a text sit in the middle of its box, so the name centres on the dot."
+   ],
+   "library_bugs": [
+    "A port's own color is ignored when drawing. Repro: look = node => shape('disc', {size: 5, color: 0xfbfaf7ff}), with no nodeColor in the view options. The port is drawn in the theme's default (0x0b7a8aff on light) and no error is raised. The color only feeds the ink choice in marks.js toneOf()."
+   ],
+   "notes": "Scale: 5px per scene unit. The port is a background-colored disc of radius r+3 (r+7 when focused), so link heads stop at the halo as in the design. The visible dot and ring are marks over it. 0 overlaps: the labels count in the node's room."
+  },
+  {
+   "id": "infra-monitor-ring",
+   "look_file": "demo/lab/looks/infra-monitor-ring.js",
+   "render_png": "demo/lab/renders/infra-monitor-ring.png",
+   "fidelity": "close",
+   "lines_of_code": 59,
+   "renders": 1,
+   "render_log": [
+    "Render 1: rings, CPU arc (with a hole for the badge), critical halo, pictograms, badge and the two label lines all match the design's structure and sizes. What's left (metric text colors, link widths and labels) the API can't do. Stopped."
+   ],
+   "missing": [
+    {
+     "feature": "An arc or partial ring mark (the CPU gauge)",
+     "why": "shapes are full outlines only",
+     "workaround": "a canvas draw-function picture (a small chart, so a legitimate picture)",
+     "suggested_api": "shape('arc', {from: 0, to: cpu, width}) or ring(port, {width, value})"
+    },
+    {
+     "feature": "Stacking order between shapes and pictures (the badge over the arc)",
+     "why": "every picture is drawn after every shape, so the arc picture covers the badge disc",
+     "workaround": "the arc's draw function cuts a hole (destination-out) where the badge sits, so the picture has to know the badge's position",
+     "suggested_api": "marks drawn in creation order across types, or a {z} option"
+    },
+    {
+     "feature": "Stroke and transparency on stacked shapes (core stroke, track, 45% halo ring over a 10% glow)",
+     "why": "fill-only shapes; a see-through disc stacked over another blends with that disc, not the background",
+     "workaround": "4 to 6 opaque concentric discs per node, with blended colors worked out by hand",
+     "suggested_api": "shape(kind, {stroke, strokeWidth, fillOpacity, strokeOpacity})"
+    },
+    {
+     "feature": "Per-text color (grey #8b98a9 metrics, red #ff7b72 when critical)",
+     "why": "text ink is only 'auto' | 'dark' | 'light'",
+     "workaround": "none: the theme's text color",
+     "suggested_api": "text(value, {color})"
+    },
+    {
+     "feature": "A position on the ring at an angle (badge at 1:30, 24px right and up)",
+     "why": "pin() has sides and 45-degree corners on the outline, and its gap applies to both axes",
+     "workaround": "pin(outline, track, 'top-right', {gap: 24 - 35.5/sqrt(2)}), a gap computed by hand",
+     "suggested_api": "pin(mark, target, {angle: 45, radius}) or {offset: [dx, dy]}"
+    },
+    {
+     "feature": "Link width by traffic, arrowhead color, pill labels on links",
+     "why": "one linkWidth for every link (and the lab passes none); a head takes its link's color; links have no marks",
+     "workaround": "link color by error rate only",
+     "suggested_api": "linkWidth: link => px; linkArrowColor; linkMarks"
+    }
+   ],
+   "friction": [
+    "The port's color (the background's, or the critical glow's) has to come from options.nodeColor, worked out from the same data as the look.",
+    "The blended colors for the see-through glow and halo ring were worked out by hand.",
+    "A function picture is a different source for each node (cpu differs). That works because nodeMarks caches each node's layout, but the docs warn to give a node the same function each time."
+   ],
+   "library_bugs": [],
+   "notes": "Scale: 4px per scene unit. The port is a disc of radius 40 (46 for critical) colored as the background or the glow, so link heads stop just outside the CPU ring as in the design. The badge number's auto ink came out right: dark on amber, white on red."
+  },
+  {
+   "id": "flowchart-shapes",
+   "look_file": "demo/lab/looks/flowchart-shapes.js",
+   "render_png": "demo/lab/renders/flowchart-shapes.png",
+   "fidelity": "partial",
+   "lines_of_code": 54,
+   "renders": 2,
+   "render_log": [
+    "Render 1: the selection box (a blue rect with a white rect over it, to make a 1px outline) hid the heads of the links ending at the diamond, because links are drawn under every mark. I replaced it with four 1px bars pinned to the sides.",
+    "Render 2: heads show at the diamond. Outlines, strokes, badges on the box corners, handles and labels match. What's left (named ports, orthogonal links, the parallelogram's attach points, dashes, text colors) the API can't do. Stopped."
+   ],
+   "missing": [
+    {
+     "feature": "A parallelogram, or any polygon outline",
+     "why": "SHAPES is a fixed list (disc, pill, box, rect, ellipse, diamond, hexagon, triangle) compiled into the shader",
+     "workaround": "the outline (fill and stroke) drawn as an SVG picture over a clear 'rect' port. Links end at the box, not the slanted sides (E/W 10px off)",
+     "suggested_api": "shape('polygon', {points}) or shape('parallelogram', {skew}), with a distance function for links and picking"
+    },
+    {
+     "feature": "Stroke on a shape (1.5px outline in another color)",
+     "why": "shapes are fill only",
+     "workaround": "a shape in the stroke color under a smaller one in the fill color; the diamond's inset worked out by hand",
+     "suggested_api": "shape(kind, {stroke, strokeWidth})"
+    },
+    {
+     "feature": "Hollow, dashed outline (the selection box)",
+     "why": "no fill: none and no dashes. A filled inner rect hides link heads, since links draw under all marks",
+     "workaround": "four 1px rect bars, solid",
+     "suggested_api": "shape('rect', {fill: null, stroke, dash: [4, 3]})"
+    },
+    {
+     "feature": "Corner radius per shape (the 4px rect)",
+     "why": "a 'box' mark's corner is markNodes' module-wide share (0.25 of the shorter side, so 14px)",
+     "workaround": "'rect' with square corners",
+     "suggested_api": "shape('box', {corner: units})"
+    },
+    {
+     "feature": "Per-text color (each kind's dark shade, the muted detail)",
+     "why": "text ink is only 'auto' | 'dark' | 'light'",
+     "workaround": "none: dark ink",
+     "suggested_api": "text(value, {color})"
+    },
+    {
+     "feature": "Named ports and orthogonal links (N/E/S/W, fromPort/toPort, the W-to-W loop, Yes/No labels)",
+     "why": "a link aims at its node's centre and ends at the port outline; a look returns one port; links are straight and have no marks",
+     "workaround": "none: straight centre-aimed links (the two links between ok and validate overlap)",
+     "suggested_api": "look returns {port, anchors: {N: mark, ...}} with linkEnds: link => [fromAnchor, toAnchor], plus an orthogonal router and link marks"
+    }
+   ],
+   "friction": [
+    "To put the step badge on the corner of the box rather than the diamond's outline, I needed 'inside-top-left' with gap = -badge radius. The obvious pin(badge, group(port), 'top-left') silently drops the badge (see the bug).",
+    "A clear port needs a non-zero color with alpha 0 (0xffffff00), because nodeColor 0 means the default.",
+    "Links run under every mark, so any opaque mark near the port hides link heads. That isn't stated in the docs.",
+    "The stroke-under-fill trick depends on the undocumented order in which marks are found from the port."
+   ],
+   "library_bugs": [
+    "A mark pinned to a group that holds the port is dropped silently. Repro (node, compose.js): let port = shape('diamond', {size: [25, 15]}); pin(shape('disc', {size: 3}), group(port), 'top-left'); layOut(port).marks.length === 0. No error. connected() never reaches a group's own relations from its members, so whatever is pinned to the group isn't part of the node."
+   ],
+   "notes": "Scale: 6px per scene unit. The node marks are close, but links and ports are half of this design, so fidelity is partial."
+  },
+  {
+   "id": "transit-station",
+   "look_file": "demo/lab/looks/transit-station.js",
+   "render_png": "demo/lab/renders/transit-station.png",
+   "fidelity": "partial",
+   "lines_of_code": 55,
+   "renders": 1,
+   "render_log": [
+    "Render 1: tick, ring, capsule, lettered bullet, step-free badge row and labels are where the API can put them. What's left (8px routes with bends, the rotated label, ticks and capsules turned to the actual lines) the API can't do. Stopped."
+   ],
+   "missing": [
+    {
+     "feature": "Rotated marks (the tick at 45 degrees, Museum's label at -45 degrees)",
+     "why": "every mark is axis-aligned and has no rotation",
+     "workaround": "the tick drawn as an SVG picture (a shape inside a picture); the label left unrotated, hanging down-left of the ring",
+     "suggested_api": "{rotate: degrees} on shape, text and picture"
+    },
+    {
+     "feature": "Turning a marker to its node's links (tick perpendicular to the line, capsule across parallel lines)",
+     "why": "look(node) runs once, before the layout, and knows nothing of its links' directions",
+     "workaround": "the direction comes from the data (tickDirection); in a force layout it doesn't match the drawn line",
+     "suggested_api": "marks that turn with a link: shape('rect', {along: link, side: 'left'}), updated by the view"
+    },
+    {
+     "feature": "Placing a mark by a point of its own (name's bottom-left corner at the tick's tip)",
+     "why": "pin() centres the mark on a side's middle or puts its middle on a corner; there is no anchor or offset",
+     "workaround": "an empty text('') pinned at the corner as an invisible point, then stack('right' | 'left', [point, label], {align})",
+     "suggested_api": "pin(mark, target, 'top-right', {anchor: 'bottom-left'}) or {offset: [dx, dy]}"
+    },
+    {
+     "feature": "Routes as links: 8px wide, 45-degree bends, lines offset by 6px through a shared station",
+     "why": "one linkWidth for every link (and the lab passes none); straight links; a link attaches at its node's middle",
+     "workaround": "2px straight links colored by line",
+     "suggested_api": "linkWidth: link => px; link paths with bend points; a per-link attach offset at each end"
+    }
+   ],
+   "friction": [
+    "Putting the tick's base on the station meant working out where pin() puts a corner on the port's outline (r/sqrt(2)) and making up the rest with the gap.",
+    "The empty-text anchor works because text('') has size [0, 0] and isn't drawn. That is undocumented behaviour I relied on.",
+    "Very different markers by kind were easy with one look function and a few helpers: the relations held up well."
+   ],
+   "library_bugs": [],
+   "notes": "Scale: 4px per scene unit. Ports are clear and arrows are off, so links run through the station's middle under the marker, as the design wants. The lettered bullet's background-colored outline makes the blue route stop just short of the bullet."
+  },
+  {
+   "id": "org-person-card",
+   "look_file": "demo/lab/looks/org-person-card.js",
+   "render_png": "demo/lab/renders/org-person-card.png",
+   "fidelity": "close",
+   "lines_of_code": 59,
+   "renders": 4,
+   "render_log": [
+    "Render 1: the initials discs (RM, SA) were missing. They were drawn under the white card: the avatar was pinned to the port and reached before the card, which hung off the stripe. Fix: pin the stripe, then the card, then the avatar directly to the port, in that order.",
+    "Render 2: every element shows. The remaining differences are API limits: text colour, corner radius, no stroke, dash or shadow, straight links.",
+    "Render 3: zoomed on Dana (--node dana) to check the badge, stripe and presence dot. No change.",
+    "Render 4: re-render after renaming a variable. Same mark counts."
+   ],
+   "missing": [
+    {
+     "feature": "Per-text colour (grey job title #5e6c84 and meta line #8993a4, initials in the department's dark shade, teal chip text, badge number #42526e)",
+     "why": "text() only takes ink 'auto' | 'dark' | 'light'. The markNodes dark/light inks are global to the module.",
+     "workaround": "none: all text is near-black #0e1624, so the hierarchy rests on size and weight only",
+     "suggested_api": "text(value, {color: 0xRRGGBBAA}), with ink 'auto' kept as the default"
+    },
+    {
+     "feature": "Shape outline / stroke (1px card border, badge border, 2px selection stroke)",
+     "why": "shape() is fill-only",
+     "workaround": "Layered fills: the port is drawn in the border colour (nodeColor) and a white box inset by the border width lies on it. The badge is a white pill inside a grey pill. The selection halo is a 30%-blue box 4px larger than the card, under the white card, so there is no gap between stroke and halo.",
+     "suggested_api": "shape(kind, {stroke: 0xRRGGBBAA, strokeWidth}) (scene units or pixels)"
+    },
+    {
+     "feature": "Dashed outlines (vacant card, vacant avatar circle)",
+     "why": "no strokes, so no dashes",
+     "workaround": "The vacant card border is solid. The dashed avatar circle is drawn inside the vacancy pictogram SVG (an outline drawn inside a picture).",
+     "suggested_api": "shape(kind, {stroke, strokeWidth, dash: [on, off]})"
+    },
+    {
+     "feature": "Absolute corner radius per mark (card radius 8px)",
+     "why": "A 'box' rounds its corners by 25% of its shorter side (markNodes `corner`, global), so an 80px card gets 20px corners",
+     "workaround": "accepted the 20px corners",
+     "suggested_api": "shape('box', {corner: radius in scene units})"
+    },
+    {
+     "feature": "Clipping one mark by another (department stripe clipped by the card's rounded corners; photo clipped to the avatar circle)",
+     "why": "no clip or mask relation",
+     "workaround": "The stripe is a department-coloured box under the white card, which is 4px narrower and pinned inside-right: a crescent like CSS border-left, not a clipped band. The portrait SVG is drawn already clipped to a circle.",
+     "suggested_api": "picture(src, {clip: 'disc'}), or a clip option on any mark: {clipTo: shapeMark}"
+    },
+    {
+     "feature": "A shape drawn over a picture (presence dot on the photo)",
+     "why": "markNodes draws all shapes, then all pictures, then all texts, so a shape dot on a photo is half hidden",
+     "workaround": "The presence dot with its white ring is an SVG picture for every avatar (an outline drawn inside a picture).",
+     "suggested_api": "draw marks in one order whatever their type (creation or relation order), or {layer: n}"
+    },
+    {
+     "feature": "Explicit stacking order among shapes",
+     "why": "Shapes are drawn in the order relations reach them from the port (connected() in compose.js). That is neither creation order nor documented.",
+     "workaround": "Pinned the stripe, the white card and the avatar straight to the port, in the order they must stack",
+     "suggested_api": "document it and make it creation order, or add above(mark, other) / {z}"
+    },
+    {
+     "feature": "Drop shadow",
+     "why": "no such option",
+     "workaround": "none",
+     "suggested_api": "shape(kind, {shadow: {dy, blur, color}})"
+    },
+    {
+     "feature": "Orthogonal tree connectors that leave from below the reports badge",
+     "why": "Links are straight; without an arrow they run middle to middle under the nodes. No link anchor below a mark.",
+     "workaround": "straight links under the cards (linkArrow false)",
+     "suggested_api": "linkRoute: 'orthogonal' | link => path, and per-node link anchors (e.g. look returns {port, anchors: {bottom: badge}})"
+    },
+    {
+     "feature": "Italic text ('Open role')",
+     "why": "text() has no style option",
+     "workaround": "weight: 'italic 400'. It works only because the weight is pasted into the CSS font shorthand.",
+     "suggested_api": "text(value, {style: 'italic'})"
+    }
+   ],
+   "friction": [
+    "Draw order among shapes is hidden: it is the order in which relations reach marks from the port. My first render hid the initials disc under the white card; I had to reorder pins to fix it.",
+    "Each outline costs two fills, and the outer one must be the port, because the view draws the port under every mark.",
+    "A text box is centred on its capital letters, so spacing lines by baseline needs gap = baseline - 0.96*size - 0.24*sizeAbove. That relies on the internal cap height of about 0.72.",
+    "Straddling an edge (badge half in, half out) needs pin(badge, port, 'bottom', {gap: -halfHeight}). There is no 'middle on the side' spot like the one corners have.",
+    "The port's own {color} is not what the view draws: nodeColor is. The border colour has to go in nodeColor, separately from the look."
+   ],
+   "library_bugs": [
+    "The port shape's colour is ignored when drawing but used for ink (from reading modules/marks.js toneOf and lab/main.js). The view draws the port in nodeColor; shape(kind, {color}) on the port is never passed to the view. toneOf() still uses marks.port.color to pick the ink of texts lying on the port. Repro: return shape('box', {size: [10, 4], color: 0x000000ff}) as the port with a text inside and nodeColor left light. The port is drawn light, but the text gets light ink, chosen for black."
+   ],
+   "notes": "Recognisable and every data field is shown. The losses are text colour (the grey secondary lines), 20px instead of 8px corners, solid instead of dashed vacancy outline, no shadow, and straight links instead of the orthogonal bus. Scale is 0.1 unit per mockup px (card 22 x 8 units). Report: demo/lab/rounds/1/reports/org-person-card.md"
+  },
+  {
+   "id": "social-avatar-ring",
+   "look_file": "demo/lab/looks/social-avatar-ring.js",
+   "render_png": "demo/lab/renders/social-avatar-ring.png",
+   "fidelity": "close",
+   "lines_of_code": 55,
+   "renders": 2,
+   "render_log": [
+    "Render 1: ring, photo and LIVE tag right, but the whole name/handle/chip column was missing with no error. It was pinned to group(ring, photo, tag), and marks pinned to a group are never reached from the port. Fix: pin it to the lowest leaf instead (the tag when live, else the ring or the outline disc).",
+    "Render 2: column shows. Matches the mockup within API limits: grey text drawn dark, no letter-spacing, one link width and head colour."
+   ],
+   "missing": [
+    {
+     "feature": "Segmented story ring: arcs with 10-degree gaps, round caps, one gradient across all unseen arcs",
+     "why": "no arc or ring mark, no stroke, no gradient fill",
+     "workaround": "The whole ring is an SVG picture built from the data (arcs inside a picture)",
+     "suggested_api": "shape('ring', {thickness, from, to, cap: 'round'}) plus gradient fills, e.g. {color: {gradient: [c0, c1, c2], angle}}"
+    },
+    {
+     "feature": "LIVE plate drawn over the photo and the ring",
+     "why": "all shapes are drawn under all pictures",
+     "workaround": "The plate (pink rounded rect with a 2px white outline) is an SVG picture. 'LIVE' is a text mark with ink 'light', since texts draw over pictures.",
+     "suggested_api": "one draw order for every mark type, or {layer: n}"
+    },
+    {
+     "feature": "Photo clipped to a circle",
+     "why": "no clip/mask for pictures",
+     "workaround": "portraits drawn already clipped in SVG; a real rectangular photo URL could not be made round",
+     "suggested_api": "picture(src, {clip: 'disc'})"
+    },
+    {
+     "feature": "Per-text colour (handle and chip text #536471)",
+     "why": "ink is only dark, light or auto",
+     "workaround": "none (dark ink in the chip, the theme's text colour under the node)",
+     "suggested_api": "text(value, {color})"
+    },
+    {
+     "feature": "Letter-spacing ('LIVE', 0.6px)",
+     "why": "text() has no tracking option",
+     "workaround": "none",
+     "suggested_api": "text(value, {tracking: em})"
+    },
+    {
+     "feature": "Per-link width (1.5 to 2.5px by interactions) and an arrowhead colour different from the line",
+     "why": "the view's linkWidth is one number; a head takes its link's colour",
+     "workaround": "none: all links are the same width, heads the line's colour",
+     "suggested_api": "linkWidth: link => px; linkArrowColor"
+    },
+    {
+     "feature": "Links that stop 4px outside the ring, for links without heads too",
+     "why": "Only links with a head run border to border; others run to the middle under the node",
+     "workaround": "The port is a disc 4px outside the ring, filled with the background colour, so it hides the link ends. Works only on a plain background.",
+     "suggested_api": "a port that is not drawn (transparent) and still clips links, or a linkGap/inset option"
+    }
+   ],
+   "friction": [
+    "pin(x, group(...)) silently dropped x and everything under it. It cost a render, and there was no error to point at the cause.",
+    "'Under whichever is lowest of ring, tag and photo' had to be decided by hand, because a group can't be a target.",
+    "Whether a mark can sit on top of another depends on its type, not on intent: anything over a picture has to be a picture or a text."
+   ],
+   "library_bugs": [
+    "A mark pinned to a group() target is silently dropped: not drawn, not in room, no error. Repro with modules/view/marks/compose.js: let port = shape('disc', {size: 4}); let a = pin(shape('disc', {size: 1, color: 0xff0000ff}), port, 'top'); let b = pin(shape('disc', {size: 1, color: 0x00ff00ff}), port, 'bottom'); pin(text('under both'), group(a, b), 'bottom'); layOut(port).marks lists only the two discs. Cause: group()'s tie relation lists only its members, so connected(port) never reaches the group mark or the pin that uses it.",
+    "The same happens with a stack() as the target when the stack itself is not placed by a relation. Repro: let first = pin(shape('rect', {size: 1, color: 0xffffffff}), port, 'inside-left'); let row = stack('right', [first, shape('rect', {size: 1, color: 0xffffffff})]); pin(text('x'), row, 'bottom'); layOut(port).marks has no text. It works only when the stack is itself pinned (pin(row, port, ...))."
+   ],
+   "notes": "Faithful on the parts that matter: size by followers, segmented gradient ring, seen/unseen colours, LIVE tag on the ring, verified mark inline after the name, chip, and arrows only on one-way follows. The losses are grey secondary text, letter-spacing, per-link width and the darker head colour. Report: demo/lab/rounds/1/reports/social-avatar-ring.md"
+  },
+  {
+   "id": "bayes-belief-bars",
+   "look_file": "demo/lab/looks/bayes-belief-bars.js",
+   "render_png": "demo/lab/renders/bayes-belief-bars.png",
+   "fidelity": "close",
+   "lines_of_code": 38,
+   "renders": 1,
+   "render_log": [
+    "Render 1: matched the mockup's layout (header, eye, columns, bars, change markers, arrows cut at the box borders). I left the remaining differences as findings: greyed state text, square corners, 2px links, a 1px seam on the observed header."
+   ],
+   "missing": [
+    {
+     "feature": "Greyed text for the states that were not observed (#9a907c); header text #3b3325",
+     "why": "ink is only dark, light or auto",
+     "workaround": "none: 'low 0.0' in the observed node reads like any other state; only the observed state's weight 700 and blue bar mark it",
+     "suggested_api": "text(value, {color})"
+    },
+    {
+     "feature": "Down-pointing triangle (decrease marker)",
+     "why": "'triangle' only points up and shapes cannot be rotated",
+     "workaround": "both change markers are SVG pictures",
+     "suggested_api": "shape('triangle', {rotate: 180}) or a 'triangle-down' kind"
+    },
+    {
+     "feature": "Small absolute corner radius (4px)",
+     "why": "a 'box' rounds by 25% of its shorter side: 17.5px on a 70px box",
+     "workaround": "square 'rect' corners",
+     "suggested_api": "shape('box', {corner: radius})"
+    },
+    {
+     "feature": "Outline and divider strokes",
+     "why": "shapes are fill-only",
+     "workaround": "The port is drawn in the outline colour with the body inset by 1 or 1.5px. The divider is a 1px rect pinned under the header.",
+     "suggested_api": "shape(kind, {stroke, strokeWidth})"
+    },
+    {
+     "feature": "Placing a mark's x from one mark and its y from another (state name at x 10 of the box, y of its row)",
+     "why": "pin() and stack() always set both coordinates",
+     "workaround": "A body-coloured frame rect per row, as wide as the box. The name, track, number and marker are pinned to it or to the track.",
+     "suggested_api": "an align(mark, target, 'left' | 'top', {gap}) relation that sets one axis, or pin(..., {axis: 'x'})"
+    }
+   ],
+   "friction": [
+    "The row frames must be opaque, in the body's colour, not transparent: a text over a transparent shape gets white ink.",
+    "Layered fills that share an edge leave an anti-aliasing seam. The pixel at the observed header's left edge is (108,129,157), lighter than the blue (61,90,128), because the cream body shows through the header's smoothed edge.",
+    "The right-aligned numbers work nicely as pin(number, track, 'left', {gap}), but only because the track happens to have a fixed x."
+   ],
+   "library_bugs": [
+    "Ink ignores alpha (from reading modules/marks.js). toneOf() picks the smallest shape under a text and calls lightOn(color), which reads only RGB. A fully transparent frame (0x00000000) is taken as black, so the text over it gets white ink and vanishes on a light card. Repro: on a white card, pin(text('x'), shape('rect', {size: 5, color: 0x00000000}), 'center') with ink 'auto'."
+   ],
+   "notes": "This design suits the API best: near-black text on light fills, and columns expressed as pins against the bar track. All differences are small: one greyed state, square instead of 4px corners, 2px instead of 1.3px links (the harness leaves the default width). Report: demo/lab/rounds/1/reports/bayes-belief-bars.md"
+  },
+  {
+   "id": "crm-deal-card",
+   "look_file": "demo/lab/looks/crm-deal-card.js",
+   "render_png": "demo/lab/renders/crm-deal-card.png",
+   "fidelity": "partial",
+   "lines_of_code": 49,
+   "renders": 2,
+   "render_log": [
+    "Render 1: layout right, but the 'box' card had 32px corners (25% of 128px) and the square white footer row poked out past the rounded bottom corners. Fix: switched the card to 'rect'.",
+    "Render 2: final. Remaining differences: text colours, no shadow, straight unlabelled links instead of curved labelled ones."
+   ],
+   "missing": [
+    {
+     "feature": "Per-text colour (grey titles, owner and age; chip text in the stage colour; red stale age; green 'Won Mar 3')",
+     "why": "ink is only dark, light or auto",
+     "workaround": "None for the text. The stale and won states still show through the red clock, the green tick and bold weight.",
+     "suggested_api": "text(value, {color})"
+    },
+    {
+     "feature": "Link labels ('upsell', 'referral' in a white pill at the middle of each link)",
+     "why": "a link cannot carry marks or text",
+     "workaround": "none: the relation name is not shown",
+     "suggested_api": "linkMarks: link => marks, placed at the link's middle (and along it)"
+    },
+    {
+     "feature": "Side-to-side curved links: leave the right edge, enter the middle of the target's left edge, starts spread along the edge",
+     "why": "links are straight, from border to border along the line between the middles",
+     "workaround": "straight arrows",
+     "suggested_api": "linkCurve: 'horizontal', and per-end anchors (link, end) => side or point"
+    },
+    {
+     "feature": "Absolute corner radius (10px)",
+     "why": "a 'box' rounds by 25% of its shorter side (32px here), and square children poke out of such corners",
+     "workaround": "square 'rect' card",
+     "suggested_api": "shape('box', {corner: radius})"
+    },
+    {
+     "feature": "Soft drop shadow",
+     "why": "no such option",
+     "workaround": "none",
+     "suggested_api": "shape(kind, {shadow: {dy, blur, color}})"
+    },
+    {
+     "feature": "Card border stroke",
+     "why": "shapes are fill-only",
+     "workaround": "the port in the border colour with a white rect inset 1px",
+     "suggested_api": "shape(kind, {stroke, strokeWidth})"
+    },
+    {
+     "feature": "Items aligned to a left column and a right column in the same row (amount and chip; bar and percentage; owner and age)",
+     "why": "pin() sets x and y together, and the inside gap is one number for both axes",
+     "workaround": "a white 'row' rect, 202px wide, per row; items pinned inside-left and inside-right of it, rows stacked with hand-computed gaps",
+     "suggested_api": "inside pins with [gapX, gapY], and/or an align relation per axis"
+    }
+   ],
+   "friction": [
+    "The vertical rhythm is a list of hand-computed gaps (8.8, 3.9, 7.2, 3.5 px), converted from the mockup's baselines through the 1.2-line text box centred on capitals.",
+    "The 'box' radius grows with the box's height, so a tall card cannot be gently rounded, and its square content pokes through the corners.",
+    "The right group (icon, then text) following the measured text width worked well: stack('right', [icon, text]) pinned inside-right."
+   ],
+   "library_bugs": [],
+   "notes": "The card itself is close: logo tile with its 7.5px corner, chip widths from the text, probability bar, footer, flame. Rated partial because the links lose real information (relation labels) and the curved side-port routing, and because colour carries the stage and staleness in the mockup's text. Report: demo/lab/rounds/1/reports/crm-deal-card.md"
+  },
+  {
+   "id": "db-table-schema",
+   "look_file": "demo/lab/looks/db-table-schema.js",
+   "render_png": "demo/lab/renders/db-table-schema.png",
+   "fidelity": "close",
+   "lines_of_code": 54,
+   "renders": 3,
+   "render_log": [
+    "1: the whole table came out right first time (header, divider rows from a fill showing through 0.1 gaps, key icons, highlighted row, selected outline, port rings). The layout was too spread out (springLength 30) and links run table to table, not row to row. Changed springLength to 14.",
+    "2: the layout was compact. What still differed came from the API (text colours, square corners, link ends). No change to the look.",
+    "3: a --node public.orders render to inspect details. It barely zoomed in and showed nothing new. Stopped."
+   ],
+   "missing": [
+    {
+     "feature": "Per-text colour and opacity: grey type column #8a93a6, amber '?' #c0841a, 'schema.' at 65% opacity",
+     "why": "text() takes only ink 'auto' | 'dark' | 'light', and dark/light are module-wide markNodes options",
+     "workaround": "none: every text is white",
+     "suggested_api": "text(value, {color: 0x8a93a6ff}), with alpha in the colour for opacity"
+    },
+    {
+     "feature": "Per-mark corner radius (6px body, rounded top corners on the header only)",
+     "why": "A 'box' corner is a share (0.25) of the shorter side, set module-wide (corner) and view-wide (nodeCorner): that is 30px on a 122px table",
+     "workaround": "'rect' with square corners",
+     "suggested_api": "shape('box', {corner: 0.6}) in scene units, or per corner {corner: [0.6, 0.6, 0, 0]}"
+    },
+    {
+     "feature": "Shape stroke (outline) as part of a shape",
+     "why": "Shapes are fill only",
+     "workaround": "Nested around(): a fill rect inside a rect of the outline colour (the port), pad = stroke width. This depends on the undocumented draw order",
+     "suggested_api": "shape(kind, {color, stroke: 0x333846ff, strokeWidth: 0.1})"
+    },
+    {
+     "feature": "Links that end at a column's row port (several attach points per node)",
+     "why": "A node has one port, and links end at its border on the line between node centres",
+     "workaround": "Port rings drawn on the linked rows, but links still go table to table",
+     "suggested_api": "A named anchor mark in the look, anchor(ring, 'id'), plus view option linkEnds: link => ({from: 'id', to: 'user_id'})"
+    },
+    {
+     "feature": "Port ring on the side that faces the other table",
+     "why": "The look runs before the layout and has no positions",
+     "workaround": "Fixed sides: referenced column on the right, referencing column on the left",
+     "suggested_api": "anchor(row, {sides: ['left', 'right']}), with the side chosen at draw time from the other end's position"
+    },
+    {
+     "feature": "Crow's-foot cardinality ends and horizontal S-curves",
+     "why": "linkArrow offers only filled triangles; links are straight",
+     "workaround": "Straight links with no heads",
+     "suggested_api": "linkEnds: link => ({from: 'one', to: 'many'}) with markers 'bar', 'one', 'many', 'zero-many', 'circle'; linkCurve: 'horizontal'"
+    }
+   ],
+   "friction": [
+    "Shapes are drawn in the order compose.js's connected() discovers marks. This is undocumented; I read the source to make sure the fill draws over the outline shape.",
+    "An outline takes two nested around() calls on every outlined shape.",
+    "Auto ink on a translucent chip (0xffffff33 over the blue header) would choose dark ink, so ink: 'light' had to be forced.",
+    "Text is centred on its cap height in its box, so the spec's 'baseline at y' had to be converted by hand. Fine for single-size rows."
+   ],
+   "library_bugs": [
+    "Draw order depends on the order relations are made, though the README says relations can be made in any order. Repro: fill = shape('rect', {size: [10, 4], color}); port = shape('rect'); badge = shape('disc', {size: 2, color: red}); pin(badge, port, 'inside-top-right'); around(port, fill, 0.2). layOut(port).marks is [badge, fill], so the badge is drawn under the fill and hidden. Reversing the two lines gives [fill, badge].",
+    "Auto ink ignores a shape's alpha (lightOn() in modules/marks.js reads only RGB). A text in shape('pill', {color: 0xffffff33}) over a dark blue header gets dark ink, though the visible colour is mid-blue and light ink would read (found by reading the code; I avoided it with ink: 'light')."
+   ],
+   "notes": "The node glyph is very close. Rows as a stack with a fill of the divider colour showing through 0.1 gaps gave the dividers for free. What is lost is colour hierarchy in text, rounded corners, and all of the link semantics (row-level ends, crow's feet, curves). The lab doesn't expose linkWidth, so links are 2px instead of 1.5px."
+  },
+  {
+   "id": "mindmap-underline",
+   "look_file": "demo/lab/looks/mindmap-underline.js",
+   "render_png": "demo/lab/renders/mindmap-underline.png",
+   "fidelity": "close",
+   "lines_of_code": 62,
+   "renders": 2,
+   "render_log": [
+    "1: root pill, icons, underlines, priority badge, checkbox, chip and collapsed count were all right. The port was the underline, so links aimed at its middle and cut through the topic text. Made the port a 0.3-unit speck pinned at the underline's left end.",
+    "2: incoming ribbons now meet the underline's left end as designed. The outgoing Marketing-to-Landing link also leaves from the left end, because there is one port per node. Stopped: what remains is the API."
+   ],
+   "missing": [
+    {
+     "feature": "Separate in and out attach points (into the left end of the underline, out of its right end)",
+     "why": "One port per node; links run between port middles",
+     "workaround": "Port = a speck at the line's left end: incoming links are right, outgoing links leave from the wrong end and can cross the icon",
+     "suggested_api": "Anchors with roles: anchor(markAtLeftEnd, 'in'), anchor(markAtRightEnd, 'out'), and linkEnds: link => ({from: 'out', to: 'in'})"
+    },
+    {
+     "feature": "A shape sized by content on one axis and fixed on the other (underline as wide as the row, 0.3 high)",
+     "why": "around() always sizes both axes; a shape's size is all or nothing",
+     "workaround": "Measured the text with nameBox(text, size, {weight, pad: 0}) and added up icon, gap and chip widths by hand",
+     "suggested_api": "shape('rect', {size: [null, 0.3]}) where null is left to a relation, or around(line, row, [0.35, 0], {axes: 'x'})"
+    },
+    {
+     "feature": "Tapered, curved ribbons (8px to 3px, horizontal S-curves)",
+     "why": "Links are straight, with one pixel width for all links",
+     "workaround": "Straight 2px links in the child's branch colour",
+     "suggested_api": "linkWidth: link => [from, to] in scene units; linkCurve: 'horizontal'"
+    },
+    {
+     "feature": "Coloured text: the count '4' in branch green, the chip's '3/5' in #b85c00",
+     "why": "Text ink is only auto/dark/light",
+     "workaround": "Dark ink",
+     "suggested_api": "text(value, {color})"
+    }
+   ],
+   "friction": [
+    "stack() has one gap for all pairs. The 6px and 8px gaps needed a stack of two-element stacks built in a loop.",
+    "The text and the line both have to be measured to size the line. A mark's size before layout is not part of the API (the text mark has .size, but it is undocumented), so I used nameBox.",
+    "Turning the spec's 'baseline 6px above the line' into a pin gap took arithmetic with the cap height."
+   ],
+   "library_bugs": [],
+   "notes": "Choosing the port is a powerful lever: a port doesn't have to be the largest shape, and a speck at the left end gives exactly the attach point the spec asks for incoming links. It can't also give the outgoing one. The force layout doesn't make a left-to-right mind map, so where a parent sits to the right of a child, the link enters the child's left end from the right and crosses its icon."
+  },
+  {
+   "id": "dep-package",
+   "look_file": "demo/lab/looks/dep-package.js",
+   "render_png": "demo/lab/renders/dep-package.png",
+   "fidelity": "close",
+   "lines_of_code": 67,
+   "renders": 2,
+   "render_log": [
+    "1: cards, title row, version chip, fact chips, update chip, the vulnerability badge straddling the border, the root glow and the red vulnerable link were all right. The transitive card had a solid outline instead of a dashed one. Added dashes: stacks of 0.5 x 0.1 rects along each straight side.",
+    "2: the transitive card reads as dashed, though its round corners have no dashes. Stopped: text colours, corner radius and link labels are API gaps."
+   ],
+   "missing": [
+    {
+     "feature": "Text colours: grey chip and version text, dimmed transitive name, amber update text, light-blue root chips",
+     "why": "Text ink is only auto/dark/light",
+     "workaround": "All white; the dimmed emphasis level is lost in the text",
+     "suggested_api": "text(value, {color})"
+    },
+    {
+     "feature": "Dashed outline (transitive card)",
+     "why": "Shapes have no stroke, let alone a dash pattern",
+     "workaround": "47 rect marks in 4 stacks along the straight sides; the corners have no dashes",
+     "suggested_api": "shape(kind, {stroke, strokeWidth, dash: [0.5, 0.4]})"
+    },
+    {
+     "feature": "8px corner radius",
+     "why": "A 'box' corner is 0.25 of the shorter side (16px on a 64px card)",
+     "workaround": "'box' with 16px corners",
+     "suggested_api": "shape('box', {corner: 0.8})"
+    },
+    {
+     "feature": "Range label pill at each link's midpoint",
+     "why": "Links carry no marks",
+     "workaround": "none",
+     "suggested_api": "linkMarks: link => marks (the same compose API), pinned to the link's middle"
+    },
+    {
+     "feature": "Dashed link to a transitive dependency, a head colour of its own, vertical S-curve from bottom-centre to top-centre",
+     "why": "Links have one colour, a straight path and border-to-border ends along the centre line",
+     "workaround": "Straight links with a head in the link's colour",
+     "suggested_api": "linkDash: link => [5, 4]; linkArrowColor; anchors 'bottom'/'top' with linkCurve: 'vertical'"
+    },
+    {
+     "feature": "A glow ring outside the port (links should end at the card, not at the ring)",
+     "why": "Marks always draw over the port, so anything larger than the card that sits under it must be the port itself",
+     "workaround": "The 35% blue ring is the port (a box around a background-coloured gap around the outline); the root's links end at the ring, 0.45 units off the card",
+     "suggested_api": "A stroke-only shape (shape('box', {fill: 0, stroke})) or a mark option {under: true}"
+    },
+    {
+     "feature": "Different offsets on x and y in one pin (badge centred on the top border, right end 0.4 inside the card)",
+     "why": "pin() has a single gap for both axes",
+     "workaround": "A zero-size mark pinned inside-top-right, then the badge pinned 'left' of it with gap 0.4",
+     "suggested_api": "pin(mark, target, 'inside-top-right', {gap: [0.4, -0.9]}) or {dx, dy}"
+    }
+   ],
+   "friction": [
+    "nodeColor in the options has to repeat the look's outline-colour logic, because the port is drawn in the node's colour and its shape's color is ignored.",
+    "Each outlined chip is two nested around() calls; I wrote a chip() helper.",
+    "Draw order (outline under fill, cut-out pill under badge) is right only because nested around() happens to be discovered outside-in."
+   ],
+   "library_bugs": [
+    "The port shape's own color is ignored when it is drawn: nodeMarks() gives the view only size and kind, and the view draws the port in nodeColor. That color is still used to choose text ink (toneOf in modules/marks.js uses marks.port.color). Repro (from the code): a look returns around(shape('box', {color: 0x000000ff}), text('x')) with no nodeColor on a dark theme. The box is drawn in the theme's light cyan, while the text gets light ink chosen for black: white on light cyan."
+   ],
+   "notes": "All the node content is there: title, chips, update hint, badge and glow. The dashes are a costly workaround, and the missing text colours flatten the three emphasis levels. In this layout the arrow head into lodash happens to land under the vulnerability badge, because marks draw over links."
+  },
+  {
+   "id": "bio-pathway-sbgn",
+   "look_file": "demo/lab/looks/bio-pathway-sbgn.js",
+   "render_png": "demo/lab/renders/bio-pathway-sbgn.png",
+   "fidelity": "close",
+   "lines_of_code": 50,
+   "renders": 1,
+   "render_log": [
+    "1: macromolecules with the unit of information and state variables straddling the border (the changed one yellow and bold), the complex with its subunits and cut corners (white diamonds), the process with its stubs, and a filled head on production were all right. Stopped: what remains is ports with roles, head kinds and text colour, which the API doesn't have."
+   ],
+   "missing": [
+    {
+     "feature": "Process ports with roles: consumption into the left stub's end, production out of the right stub's end, catalysis onto the square's free side",
+     "why": "One port per node; links end at its border on the line between node centres",
+     "workaround": "Stubs drawn as marks; arcs hit the square wherever the layout puts the neighbours",
+     "suggested_api": "anchor(stubEnd, 'in') / anchor(stubEnd, 'out') plus linkEnds: link => ({from: 'out', to: 'in'}), and a 'side' anchor for modulation arcs"
+    },
+    {
+     "feature": "Arc heads by class: open circle (catalysis), bar (inhibition), open triangle (stimulation)",
+     "why": "linkArrow has only filled triangles",
+     "workaround": "No head on catalysis, so it looks like consumption",
+     "suggested_api": "linkArrow: link => 'circle' | 'bar' | 'open-triangle' | 'triangle'"
+    },
+    {
+     "feature": "Cut-corner (octagon) shape for the complex",
+     "why": "The shapes are disc, pill, box, rect, ellipse, diamond, hexagon and triangle",
+     "workaround": "Background-coloured diamonds centred on the rect's corners; the chamfer edges have no outline",
+     "suggested_api": "shape('octagon', {cut: 1.2}) or shape('rect', {cut: 1.2})"
+    },
+    {
+     "feature": "Text colours: grey '@S473' (empty value), purple complex label, navy labels",
+     "why": "Text ink is only auto/dark/light",
+     "workaround": "Dark ink #0e1624; the 'empty value' cue is lost",
+     "suggested_api": "text(value, {color})"
+    },
+    {
+     "feature": "Decorations at an offset along the border (on the top border, 0.8 in from the left)",
+     "why": "pin() has one gap for both axes",
+     "workaround": "A zero-size mark pinned inside-<corner>, then a second pin left/right of it",
+     "suggested_api": "pin(mark, target, 'top-left', {along: 0.8}) or {gap: [x, y]}"
+    },
+    {
+     "feature": "Orthogonal arcs",
+     "why": "Links are straight",
+     "workaround": "Straight arcs",
+     "suggested_api": "linkCurve: 'orthogonal'"
+    }
+   ],
+   "friction": [
+    "Outlines are two nested shapes again: an outlined() helper in every look that has borders.",
+    "The corner-marker trick (a zero-size invisible shape) is needed for every decoration that sits on a border at an offset."
+   ],
+   "library_bugs": [],
+   "notes": "The node glyphs are close: state variables half in and half out, the complex holding small macromolecules, the process square with stubs. Arcs stop at the body, as the spec asks. In this layout the production head lands under the product's P@T308 pill, because marks draw over links and the layout brought the arc in through the top border. With role ports it would come in from the left. The macromolecule's box corner is 13.75px instead of 10px."
+  }
+ ],
+ "skipped": [],
+ "critique": {
+  "per_look": [
+   {
+    "id": "kg-entity-dot",
+    "fidelity_verdict": "close",
+    "claims_checked": "Text color: the claim holds. text() has no color option, and the module-wide dark/light inks aren't passed by the lab. Stroke: holds, shapes are fill only. The view's FOCUSED flag with focusedRing draws a ring, but in CSS px, in one color per view, and a look can't reach it. Link labels: 'workaround none' is not quite true. kg-entity-dot--critic.js (label nodes at link midpoints, the developer's look imported unchanged) does draw the predicates. But links kink at the labels, the layout gets worse, and two links cross 'Marie Curie'. So the gap holds. Arrowhead color: holds (README: 'It takes the link's color'). Port-color bug: confirmed in the code. port.color is only read in toneOf (modules/marks.js:370); nodeMarks hands the view size and shape only.",
+    "correctness_issues": [
+     "The Pierre->Nobel link leaves the halo and runs straight through Pierre's 'Q37463' line. The 3-texel text halo doesn't hide it (see renders/kg-entity-dot.png).",
+     "A missing qid prints 'undefined \u00b7 human'. Missing sitelinks gives a NaN size, which throws for the whole node.",
+     "The ring sits under the dot only because the ring discs are pinned before the dot. Swap the lines and the outer ring disc covers the dot (draw order = discovery order)."
+    ],
+    "ease_of_use": 4,
+    "reusability": "The px() and BACKGROUND helpers are trivial. The port is a background-colored mask (r+3), not the dot. A port-based decorator such as withBadge would put its badge on the invisible halo, not on the dot.",
+    "comments": "The cleanest look: 20 lines, 2 renders. The port-color trap cost one render. Rings as concentric discs work but depend on the order the lines are written."
+   },
+   {
+    "id": "infra-monitor-ring",
+    "fidelity_verdict": "close",
+    "claims_checked": "Arc mark: holds. The function picture is a legitimate workaround. Stacking between shapes and pictures: holds. drawAll() draws every shape, then every picture, then every text. 'Transparency': partly wrong. Shapes do take alpha (org-person-card uses 0x4c9aff4d), and a 45% ring over a 10% glow blends the same way in SVG; the real gap is stroke. Angle position: holds; pin has only 45-degree corners and one gap. Link width and labels: hold; linkWidth is one number (index.js:50).",
+    "correctness_issues": [
+     "The red api-gw-02->orders-svc link runs through api-gw-02's own 'api-gw-02' and '78% CPU' lines.",
+     "An unknown kind throws (PICTOGRAM[kind] is not a function). An unknown health with alerts > 0 crashes in parseInt(undefined.slice). A missing cpu prints 'NaN% CPU'.",
+     "The hole in the arc for the badge is hard-coded at (60,12) in the arc's 72px box. Moving the badge silently leaves the hole behind.",
+     "The two link encodings of the data (traffic as width, rps and 5xx pills) are lost. Only the error color is left."
+    ],
+    "ease_of_use": 2,
+    "reusability": "disc() is yet another hand-made ring, and the blended colors were worked out by hand per state. cpuArc could serve as a reusable gauge, but it is coupled to the badge position.",
+    "comments": "The glyph is very faithful (1 render), but only after fighting z-order across mark types, alpha blending and corner geometry (gap = 24 - 35.5/sqrt(2))."
+   },
+   {
+    "id": "flowchart-shapes",
+    "fidelity_verdict": "partial",
+    "claims_checked": "Parallelogram: holds; SHAPES is fixed and compiled into the shader. Stroke, hollow and dashed: hold. Corner per mark: holds per mark. markNodes `corner` and the view's `nodeCorner` exist as shares, but the lab passes neither. Text color: holds. Named ports and orthogonal routing: hold. Bug pin(x, group(port)): confirmed, layOut(port).marks.length === 0 (scratchpad/bugs.mjs).",
+    "correctness_issues": [
+     "`step !== null`: a node with no step field gets a blank colored badge, because text(undefined) is ''.",
+     "An unknown kind or icon crashes. Long labels run out of the fixed-size shapes: there is no maxWidth and no minimum size for around().",
+     "validate->ok and ok->validate draw on top of each other as one double-headed line, so the 'No' loop is lost.",
+     "Badge 3 is a shape, drawn under the parallelogram picture. It shows only because it sits outside the slanted edge. Handles on a selected parallelogram would sit on its box, not its sides."
+    ],
+    "ease_of_use": 2,
+    "reusability": "layer() and grown() (stroke by layering, the diamond's inset math) are generic helpers the library should own. They are rebuilt in 6 other looks.",
+    "comments": "The node glyphs are close. The flowchart semantics (ports, Yes/No, routing) are gone, so partial is right."
+   },
+   {
+    "id": "transit-station",
+    "fidelity_verdict": "partial",
+    "claims_checked": "Rotation: holds. Turning markers to the links' directions: holds, and it is out of scope. Anchor and offset: holds. The text('') zero-size point works but is undocumented. Route width: holds; it is one number. Route geometry (45-degree bends, 6px parallel offsets): holds, and it is a metro-map layout problem, not a marks problem.",
+    "correctness_issues": [
+     "place() handles 'right' and 'bottom-left' only. labelSide 'top-right', 'top-left' or 'bottom-right' falls into pin(label, marker, corner), which centres the label on the corner, on top of the station.",
+     "A stop without tickDirection crashes (DIAGONALS[undefined][2]). An unknown line on a terminus crashes in hex(undefined).",
+     "2px lines against the design's 8px routes change the character of the map more than any marker difference."
+    ],
+    "ease_of_use": 2,
+    "reusability": "ringed() is the stroke helper again. place() would be a reusable label placer if pin had an anchor.",
+    "comments": "The markers are right. The map is not: it is mostly route geometry, which should stay out of scope."
+   },
+   {
+    "id": "org-person-card",
+    "fidelity_verdict": "close",
+    "claims_checked": "Text color, stroke and dash: hold. Corner radius: the per-mark claim holds. But every card is 220x80, so markNodes corner 0.1 plus the view's nodeCorner 0.1 would give about 8px. The lab harness passes neither, so 'accepted 20px' is a harness limit more than an API limit. Clip: holds. Shape over picture: holds (draw order by type). Shape stacking: holds; repro 5 in bugs.mjs shows discovery order, not creation order. Italic: works only through the weight hack.",
+    "correctness_issues": [
+     "An unknown department crashes (DEPT[d.department].tint).",
+     "Long names and titles run past the fixed card. There is no text maxWidth or ellipsis.",
+     "gapUnder() hard-codes the internal cap height (0.72) to turn baselines into gaps."
+    ],
+    "ease_of_use": 2,
+    "reusability": "column() and gapUnder() also appear in social-avatar-ring (gapUnder word for word) and crm-deal-card (a column() variant). Vertical rhythm is a missing library feature.",
+    "comments": "Four renders. The first lost the initials under the white card because of the hidden draw order."
+   },
+   {
+    "id": "social-avatar-ring",
+    "fidelity_verdict": "close",
+    "claims_checked": "Segmented gradient ring: holds; a picture is fine. LIVE plate over the photo: holds (types draw in a fixed order). Clip: holds. Text color, letter-spacing and per-link width: hold. Headless links stopping short of the ring: holds (README: a link without a head runs middle to middle). Group bug: confirmed in node. pin(text, group(a, b)) drops the text, and so does pin to a stack nothing placed.",
+    "correctness_issues": [
+     "Leo->Amara and Jonas->Mei run through those nodes' own handle and chip. Their heads land between the ring and the name, not clear of the label column.",
+     "Missing stories crashes (d.stories.length).",
+     "The white port is a link mask that only works on a plain background of the same color."
+    ],
+    "ease_of_use": 3,
+    "reusability": "storyRing() is a good reusable picture. gapUnder is duplicated from org-person-card. The 'pin under whichever mark is lowest' logic exists only to work around the group bug.",
+    "comments": "The group bug cost one render and gave no error."
+   },
+   {
+    "id": "bayes-belief-bars",
+    "fidelity_verdict": "close",
+    "claims_checked": "Greyed text: holds. Down triangle: holds; there is no rotation, so it is a picture. 4px corners: hold. A share can't give 4px on boxes whose heights differ. Stroke: holds. Setting one axis only: holds. The opaque row frame works as a workaround. Ink ignores alpha: confirmed (lightOn reads RGB only).",
+    "correctness_issues": [
+     "A variable with no states crashes. stack('down', []) throws 'A group needs at least one mark'.",
+     "p outside [0, 1] gives a negative size (throws for the node) or a bar wider than its track."
+    ],
+    "ease_of_use": 4,
+    "reusability": "stateRow() is a clean, self-contained reusable piece. The row-frame idiom (a body-colored rect as a table cell) recurs in crm-deal-card.",
+    "comments": "The best fit: close to faithful in 38 lines and one render."
+   },
+   {
+    "id": "crm-deal-card",
+    "fidelity_verdict": "close",
+    "claims_checked": "Text color, link labels, curved side links, shadow and stroke: all hold. Corner: holds. A 'box' takes 25% of 128px, and square rows poke out of those corners. Two columns in one row: holds; the frame idiom works. I rate the card close rather than partial: the lost link labels and curves are the cross-cutting link gap, and kg-entity-dot and dep-package were rated close with the same loss.",
+    "correctness_issues": [
+     "An unknown stage crashes (stage.chip).",
+     "An open deal with daysInStage null prints 'null d in stage'.",
+     "A long company or title runs under the flame. A long amount and a long stage chip are pinned inside-left and inside-right of the same row, and nothing keeps them apart."
+    ],
+    "ease_of_use": 3,
+    "reusability": "row() and column() repeat org-person-card's helpers. The gaps 8.8, 3.9, 7.2 and 3.5 were converted by hand from baselines.",
+    "comments": "A dense card came out close in 49 lines. The vertical rhythm is hand arithmetic."
+   },
+   {
+    "id": "db-table-schema",
+    "fidelity_verdict": "partial",
+    "claims_checked": "Text color: holds. Corner: holds, since table heights differ. Stroke: holds; nested around() works well for it. Row ports, the side that faces the other table, crow's feet and S-curves: all hold. Confirmed draw-order repro: [badge, fill] vs [fill, badge] depending on line order. Confirmed ink ignores alpha for the 0xffffff33 chip.",
+    "correctness_issues": [
+     "Downgraded from close. Row-level links with cardinality are the core of an ER diagram. Worse, the port rings drawn on the rows are not where links attach: users.id's ring sits on the right edge while its link leaves the table's top-right corner, which misleads.",
+     "A table with no columns crashes (empty stack).",
+     "Long column names and types overlap in a row (inside-left and inside-right with no constraint)."
+    ],
+    "ease_of_use": 4,
+    "reusability": "header() and row() are clean. Dividers as the fill showing through 0.1 gaps are elegant and reusable.",
+    "comments": "The glyph took one render. All link semantics are missing."
+   },
+   {
+    "id": "mindmap-underline",
+    "fidelity_verdict": "partial",
+    "claims_checked": "In and out anchors: holds. One-axis sizing: holds. around() sizes both axes and centres the content, so negative pads don't help. Ribbons: holds. Text color: holds. Critic test (mindmap-underline--critic.js): wrapping the look in the library's own withBadge puts the badge on the speck port at the underline's left end, over the icon. Its '7' also gets dark ink on the red badge (the root's is white), because ink takes the underline, the smaller box under the text's middle (scratchpad/ink.mjs).",
+    "correctness_issues": [
+     "Downgraded from close. The design is defined by tapered ribbons that become the underline. In the render, links cross the Engineering and Marketing icons, and outgoing links leave from the wrong end.",
+     "A depth >= 1 node with a null branchColor crashes (hex(null)). An unknown icon crashes.",
+     "The line's width is summed by hand from nameBox(), the icon and chip widths and the gaps. Any change to a gap breaks it silently."
+    ],
+    "ease_of_use": 3,
+    "reusability": "The stack-of-stacks loop exists because stack has one gap. The speck port breaks every port-based decorator.",
+    "comments": "The speck port is a clever use of the port, and it shows the port carries too many jobs at once."
+   },
+   {
+    "id": "dep-package",
+    "fidelity_verdict": "close",
+    "claims_checked": "Text color: holds. Dash: holds. Corner: holds per mark. All cards are 21x6.4, so a share of 0.125 would give 8px, but the harness passes no options. Link labels, link dash, curves and anchors: hold. Glow outside the port: holds; marks always draw over the port. xy offsets: hold. Port-color bug: confirmed.",
+    "correctness_issues": [
+     "A package with neither license nor size crashes: stack('right', []) throws 'A group needs at least one mark'.",
+     "The dashed card reads as four loose brackets. Its 1.6-unit corners have no dashes, and dashes() repeats the internal 0.25 corner share.",
+     "The head into lodash is hidden under the vulnerability badge (links and heads draw under every mark).",
+     "All text is white, so three emphasis levels collapse into one."
+    ],
+    "ease_of_use": 2,
+    "reusability": "chip() (an outlined pill) is generic and should be a library feature. dashes() costs 47 marks per card. The zero-size corner mark uses color 0 (transparent), while nodeColor 0 means 'default'.",
+    "comments": "67 lines, the longest look. Much of it works around missing stroke and dash."
+   },
+   {
+    "id": "bio-pathway-sbgn",
+    "fidelity_verdict": "partial",
+    "claims_checked": "Role ports, head kinds, octagon, text color and offsets along a border: all hold. The corner trick works. Orthogonal arcs: hold, and they belong to a layout.",
+    "correctness_issues": [
+     "Downgraded from close. The catalysis arc has no head, so it reads as consumption, which is a different SBGN meaning. The only head, on production, is hidden under P@T308.",
+     "Two state variables on the same side are pinned to the same corner with the same gap, and overlap.",
+     "A side of 'left' or 'right' throws ('inside-left-right'). Missing or empty subunits crash, and so does a null subunit label."
+    ],
+    "ease_of_use": 3,
+    "reusability": "outlined() and corner() are generic helpers and should be library features. The same pair appears in 4 other looks.",
+    "comments": "The glyphs are close. In a notation standard, arc semantics decide whether the drawing is correct."
+   }
+  ],
+  "library_findings": [
+   {
+    "kind": "bug",
+    "title": "Marks pinned to group() or to an unplaced stack() are silently dropped",
+    "evidence": "scratchpad/bugs.mjs: pin(disc, group(port), 'top-left') leaves 0 marks. pin(text, group(a, b)) leaves only 'a | b'. pin(text, stack(...)) with the stack not itself placed leaves only 'first | second'. In compose.js, group()'s tie relation lists only its members, so connected() never reaches the group or the pins on it. It cost renders in flowchart-shapes and social-avatar-ring, and it breaks the README's 'a mark may be in any number of relations'.",
+    "severity": "high",
+    "proposal": "Put the group mark in its own tie relation (marks: [mark, ...members]). Also have nodeMarks report marks made during look() that never reached the port, naming them."
+   },
+   {
+    "kind": "bug",
+    "title": "The port's own color is ignored when drawing but used to pick text ink",
+    "evidence": "compose.js:289 keeps port.color. Only modules/marks.js:370 (toneOf) reads it; nodeMarks gives the view size and shape only. kg, infra, org, dep, bayes, crm, db, mindmap and bio all repeat look logic in options.nodeColor. A black box port with a text on it is drawn in nodeColor, but its text gets ink chosen for black.",
+    "severity": "high",
+    "proposal": "nodeMarks returns color(node), taken from the port's color, and the view uses it when nodeColor is not given. One source of truth."
+   },
+   {
+    "kind": "bug",
+    "title": "Draw order of shapes depends on the order relations were made, and is neither creation order nor documented",
+    "evidence": "bugs.mjs repro 4: pin(badge, port) then around(port, fill) draws [badge, fill], so the badge is hidden. Reversing the two lines gives [fill, badge]. Repro 5: A pinned to port, B pinned to A, then C pinned to port draws A | C | B. The README says relations can be made in any order. Every look with layered fills depends on this.",
+    "severity": "high",
+    "proposal": "Number marks as they are made and draw leaves in that order, across shapes, pictures and texts alike. Document it."
+   },
+   {
+    "kind": "bug",
+    "title": "Ink comes from the smallest bounding box under the text's middle, not the shape the text is drawn on",
+    "evidence": "lightOn() ignores alpha, so a transparent frame gives white ink (bayes) and a 20% white chip gives dark ink (db). Rendered with mindmap-underline--critic.js: withBadge's '7' is dark on the red badge of branch nodes and white on the root. ink.mjs shows the 0.3-high underline (area 3.00, node color) chosen over the red disc (area 5.76) that is drawn on top.",
+    "severity": "high",
+    "proposal": "The ink comes from the topmost shape in draw order whose outline (the shape's SDF, not its box) contains the text, skipping alpha-0 shapes. Simpler still: a text put around() or pinned 'center' in a shape takes that shape's ink."
+   },
+   {
+    "kind": "bug",
+    "title": "Links run through a node's own outside labels, and arrowheads hide under marks",
+    "evidence": "Not reported by any developer. kg: Pierre->Nobel crosses 'Q37463'. infra: the red link crosses 'api-gw-02' and '78% CPU'. social: links pass through the handle and chip stacks. kg critic: two links cross 'Marie Curie'. The 3-texel halo (names/program.js HALO_EDGE) does not mask a line. Heads are hidden under the dep-package badge and bio's P@T308.",
+    "severity": "medium",
+    "proposal": "Texts over the background knock links out with a halo whose width is an option in CSS px, drawn above links, as map labels do. Draw arrowheads above node marks."
+   },
+   {
+    "kind": "error-message",
+    "title": "Wrong option names and CSS color strings are accepted silently",
+    "evidence": "text('x', {color}) is ignored, and so are pin(..., {offset}) and shape({colour}). '#ff0000' >>> 0 === 0, so a CSS string draws transparent black with light ink. 8 of 12 looks wrote their own '#rrggbb' to number helper, although parseColor is exported (index.js:1352).",
+    "severity": "medium",
+    "proposal": "Check option names in shape, text, picture and pin, and throw naming the allowed ones. Accept any CSS color through parseColor wherever a color is taken."
+   },
+   {
+    "kind": "error-message",
+    "title": "An empty list in stack() crashes the node with a message about group()",
+    "evidence": "stack('right', []) throws 'A group needs at least one mark'. Empty lists are ordinary data: dep-package with no license or size, bayes with no states, db with no columns, bio with no subunits. All four looks crash on them.",
+    "severity": "medium",
+    "proposal": "An empty stack is an empty group of size 0 that places nothing. If it must throw, the message should name stack()."
+   },
+   {
+    "kind": "error-message",
+    "title": "Reusing a mark in a second node gives a confusing message",
+    "evidence": "A module-level text pinned in two looks gives: 'its x is set by pin(text \"shared\", disc, bottom) and by pin(text \"shared\", disc, bottom)', two identical names.",
+    "severity": "low",
+    "proposal": "Remember which layOut owns a mark and say 'text \"shared\" already belongs to another node: make marks inside look()'."
+   },
+   {
+    "kind": "bug",
+    "title": "Corner pins on a 'box' use a hard-coded 0.25 corner while drawing uses `corner` and `nodeCorner`",
+    "evidence": "compose.js:437-443: cornerOn() uses const CORNER = 0.25, while markNodes `corner` and the view's `nodeCorner` set the drawn radius. With any other value, a badge pinned 'top-right' of a box sits off the drawn outline.",
+    "severity": "low",
+    "proposal": "Make the corner radius a property of each shape mark, which compose and the shader both read."
+   },
+   {
+    "kind": "confusing",
+    "title": "pin() means different things on sides and on corners, and its gap rules are undocumented",
+    "evidence": "Sides put the mark outside with a gap. Corners centre it on the outline and add the gap on both axes (infra worked out gap = 24 - 35.5/sqrt(2)). transit's labelSide 'top-right' would land on the station. A text box is centred on its capitals at 1.2 line height, so gapUnder() was copied word for word into org and social. text('') as an invisible point and weight 'italic 400' work only by accident.",
+    "severity": "medium",
+    "proposal": "Document the corner and gap rules. Then fix the class with pin({anchor, offset}) (see the gaps) and baseline-aware stacking."
+   },
+   {
+    "kind": "confusing",
+    "title": "Port carries four jobs (link clip, node color, hit area, highlight), so looks turn it into a mask",
+    "evidence": "kg and social use background-colored ports to hide link ends. flowchart and transit use clear ports (0xffffff00, since 0 means default). mindmap uses a 0.3-unit speck. dep makes its glow the port. withBadge then pins badges to the mask (mindmap critic render). Links without heads run middle to middle under the port (README, Arrows).",
+    "severity": "medium",
+    "proposal": "Link ends come from anchors (see the gaps), and links are always cut at the border whether or not they have a head, so the port can be the node's body again."
+   },
+   {
+    "kind": "docs",
+    "title": "The lab harness hides existing options, which inflates some 'missing' claims",
+    "evidence": "lab/main.js passes no linkWidth, no markNodes options (corner, dark, light) and no view styles (focusedRing). org, dep and kg reported corner and width gaps partly caused by this. A corner share of 0.1 would give org its 8px corners.",
+    "severity": "low",
+    "proposal": "Let a look module export viewOptions and markOptions that the lab passes through as given, so the next round tests the API and not the harness."
+   }
+  ],
+  "api_gaps_ranked": [
+   {
+    "gap": "Color per text (and opacity)",
+    "looks_affected": [
+     "kg-entity-dot",
+     "infra-monitor-ring",
+     "flowchart-shapes",
+     "transit-station",
+     "org-person-card",
+     "social-avatar-ring",
+     "bayes-belief-bars",
+     "crm-deal-card",
+     "db-table-schema",
+     "mindmap-underline",
+     "dep-package",
+     "bio-pathway-sbgn"
+    ],
+    "general_mechanism": "Every mark takes `color` (CSS or 0xRRGGBBAA, alpha for opacity). A text's color replaces its ink; ink 'auto' stays the default when color is not given. One per-glyph color attribute in the glyph program.",
+    "effort": "small"
+   },
+   {
+    "gap": "Strokes: outline, hollow shape, dash",
+    "looks_affected": [
+     "kg-entity-dot",
+     "infra-monitor-ring",
+     "flowchart-shapes",
+     "transit-station",
+     "org-person-card",
+     "social-avatar-ring",
+     "bayes-belief-bars",
+     "crm-deal-card",
+     "db-table-schema",
+     "mindmap-underline",
+     "dep-package",
+     "bio-pathway-sbgn"
+    ],
+    "general_mechanism": "shape(kind, {color, stroke, strokeWidth, dash}), with color null for hollow. The shader already has each outline's distance, so a stroke is a band of that distance. A dash needs a position along the perimeter. This removes the six hand-written outlined(), chip() and ringed() helpers.",
+    "effort": "medium"
+   },
+   {
+    "gap": "One explicit draw order across shapes, pictures and texts",
+    "looks_affected": [
+     "kg-entity-dot",
+     "infra-monitor-ring",
+     "flowchart-shapes",
+     "org-person-card",
+     "social-avatar-ring",
+     "db-table-schema",
+     "dep-package",
+     "bio-pathway-sbgn",
+     "bayes-belief-bars"
+    ],
+    "general_mechanism": "Marks are drawn in the order they were made, whatever their type (a z from creation order). Nothing new to learn, and it replaces the hidden discovery order.",
+    "effort": "medium"
+   },
+   {
+    "gap": "Absolute corner radius per mark",
+    "looks_affected": [
+     "flowchart-shapes",
+     "org-person-card",
+     "bayes-belief-bars",
+     "crm-deal-card",
+     "db-table-schema",
+     "dep-package",
+     "bio-pathway-sbgn",
+     "mindmap-underline"
+    ],
+    "general_mechanism": "shape('box', {corner}) in scene units: a number, or four for each corner. The shape data already carries a corner radius per instance (marks.js:228), and compose's cornerOn reads the same value.",
+    "effort": "small"
+   },
+   {
+    "gap": "Link anchors: attach points other than the port's middle",
+    "looks_affected": [
+     "flowchart-shapes",
+     "db-table-schema",
+     "mindmap-underline",
+     "bio-pathway-sbgn",
+     "org-person-card",
+     "crm-deal-card",
+     "dep-package",
+     "transit-station"
+    ],
+    "general_mechanism": "Any mark of a look can be an anchor: anchor(mark, name). linkEnds: link => [fromName, toName] picks one at each end (default: the port). A link ends at the anchor mark's outline. A 'side' anchor whose side the view picks to face the other end covers db and dep. This also frees the port to be the node's body.",
+    "effort": "large"
+   },
+   {
+    "gap": "Precise placement: which point of the mark, x and y offsets, any point of the target",
+    "looks_affected": [
+     "infra-monitor-ring",
+     "transit-station",
+     "crm-deal-card",
+     "dep-package",
+     "bio-pathway-sbgn",
+     "org-person-card",
+     "flowchart-shapes",
+     "bayes-belief-bars"
+    ],
+    "general_mechanism": "pin(mark, target, spot, {anchor, offset: [dx, dy]}). `anchor` is the mark's own spot that goes on the target's spot (default: outside for sides, centre for corners, as now). A spot may also be [fx, fy], fractions of the target's box. This replaces text(''), zero-size rects and hand-computed r/sqrt(2) gaps.",
+    "effort": "small"
+   },
+   {
+    "gap": "Marks on links: labels and end markers",
+    "looks_affected": [
+     "kg-entity-dot",
+     "infra-monitor-ring",
+     "flowchart-shapes",
+     "crm-deal-card",
+     "dep-package",
+     "db-table-schema",
+     "bio-pathway-sbgn"
+    ],
+    "general_mechanism": "A link has a look too: linkLook(link) returns marks made with the same compose API, placed at `along` (0 to 1 along the drawn link), optionally turned with the link. A label is a pill at 0.5. A crow's foot, open circle or bar is a mark at 1, turned with the link. Label nodes in the graph are not a substitute: the critic render shows they kink links and degrade the layout.",
+    "effort": "large"
+   },
+   {
+    "gap": "Link styles per link",
+    "looks_affected": [
+     "kg-entity-dot",
+     "infra-monitor-ring",
+     "social-avatar-ring",
+     "transit-station",
+     "mindmap-underline",
+     "dep-package",
+     "bayes-belief-bars"
+    ],
+    "general_mechanism": "Every link option takes a value or link => value, as linkColor already does: linkWidth (a [from, to] pair tapers), linkDash, linkArrowColor. Width becomes a per-link attribute in the edge buffer.",
+    "effort": "medium"
+   },
+   {
+    "gap": "Text that fits a width, and vertical rhythm by baselines",
+    "looks_affected": [
+     "org-person-card",
+     "social-avatar-ring",
+     "crm-deal-card",
+     "mindmap-underline",
+     "flowchart-shapes",
+     "db-table-schema",
+     "bio-pathway-sbgn",
+     "dep-package"
+    ],
+    "general_mechanism": "text(value, {maxWidth, fit: 'shrink' | 'ellipsis'}); the names module already shrinks names. stack(direction, marks, {gap: number | number[], align: 'baseline'}) with baseline metrics on text marks. This removes gapUnder(), column() and the stacks of stacks.",
+    "effort": "medium"
+   },
+   {
+    "gap": "Keeping links off a node's own labels, and arrowheads visible",
+    "looks_affected": [
+     "kg-entity-dot",
+     "infra-monitor-ring",
+     "social-avatar-ring",
+     "dep-package",
+     "bio-pathway-sbgn",
+     "mindmap-underline"
+    ],
+    "general_mechanism": "Texts over the background get a halo of `halo` CSS px that knocks out links. Links are always cut at their ends' borders, with or without a head, plus `linkGap` px. Heads draw above node marks.",
+    "effort": "medium"
+   },
+   {
+    "gap": "Rotated marks",
+    "looks_affected": [
+     "transit-station",
+     "bayes-belief-bars",
+     "bio-pathway-sbgn"
+    ],
+    "general_mechanism": "{rotate: degrees} on any mark. Its box for layout and room becomes the box around the turned mark. The same turn serves link-end markers.",
+    "effort": "medium"
+   },
+   {
+    "gap": "Partial rings (arcs and gauges)",
+    "looks_affected": [
+     "infra-monitor-ring",
+     "social-avatar-ring"
+    ],
+    "general_mechanism": "A stroked shape takes sweep: [fromDeg, toDeg] and cap: 'round', on the same stroke band. Gradients stay in pictures.",
+    "effort": "medium"
+   },
+   {
+    "gap": "Pictures clipped to an outline",
+    "looks_affected": [
+     "org-person-card",
+     "social-avatar-ring"
+    ],
+    "general_mechanism": "picture(src, {clip: kind}) masks the picture with that shape's distance function, in the shader that draws it.",
+    "effort": "small"
+   },
+   {
+    "gap": "Sizing a shape from content on one axis only",
+    "looks_affected": [
+     "mindmap-underline",
+     "bayes-belief-bars",
+     "crm-deal-card"
+    ],
+    "general_mechanism": "around(shape, content, pad, {axes: 'x' | 'y'}): the other axis keeps the shape's own size, and the content is placed on the sized axis only. Row frames become rows sized from their content.",
+    "effort": "small"
+   },
+   {
+    "gap": "Outlines beyond the fixed shape list",
+    "looks_affected": [
+     "flowchart-shapes",
+     "bio-pathway-sbgn"
+    ],
+    "general_mechanism": "shape('polygon', {points}) in the box's unit coordinates, with a polygon distance function for drawing, link cutting and picking. Add it only if rotation and pictures over clear ports still leave link ends wrong.",
+    "effort": "large"
+   },
+   {
+    "gap": "Soft edges (shadow, glow)",
+    "looks_affected": [
+     "org-person-card",
+     "crm-deal-card",
+     "infra-monitor-ring"
+    ],
+    "general_mechanism": "shape({soft: px}) spreads the edge over that distance in the SDF. A shadow is a soft shape pinned under the card with an offset.",
+    "effort": "small"
+   }
+  ],
+  "overall": "The relations held up: 12 designs from a designer who didn't know the API, every node's data shown, 20 to 67 lines (about 52 on average), 23 renders in all. Placing marks by pin, around and stack was the part developers praised. What failed falls into three groups.\n\n1. The styling words are too thin. Every look lacks text color and stroke. 8 lack an absolute corner radius. The same helpers (outlined, chip, ringed, column, gapUnder) were reinvented six times. Text color, corner radius and pin anchor/offset are small changes with the widest reach. Stroke is medium.\n\n2. Failures are silent or hidden, and they cost most of the renders:\n   * pin to a group or to an unplaced stack drops marks (reproduced in node).\n   * The port's color is ignored when drawing but used for ink.\n   * Shape draw order depends on the order the lines are written. Shapes, pictures and texts draw by type.\n   * Unknown options and CSS color strings pass with no error.\n   * Ink is picked from the smallest bounding box. I reproduced it in a render: the library's own withBadge gets dark ink on a red badge.\n   * Also unreported by every developer: links cross a node's own labels (kg, infra, social), and heads hide under badges (dep, bio).\n\n   Fix these before any new feature: they are cheap, and they decide whether an agent can trust a render.\n\n3. Links are second class. 8 designs need anchors other than the port's middle, and 7 need marks on links. Making the port do every job pushed looks into masks, clear ports and specks, which then breaks port-based decorators.\n\nCritic tests:\n* kg-entity-dot--critic.js shows that link labels can be made today as label nodes, but links then kink and the layout degrades. Link looks are a real gap.\n* mindmap-underline--critic.js shows that withBadge composes badly whenever the port is not the body.\n\nOn fidelity I agree with 7 of the 12 ratings. I downgrade db-table-schema, mindmap-underline and bio-pathway-sbgn to partial: their glyphs draw attach points the links ignore, and in SBGN catalysis reads as consumption. I upgrade crm-deal-card to close, for consistency with kg-entity-dot and dep-package, which lost link labels too.\n\nSome 'missing' corner and width claims come from the lab harness, which passes no linkWidth, markNodes options or styles. Let looks pass options through before the next round.\n\nOut of scope for a force-layout graph library:\n* Transit route geometry: octilinear bends, parallel lines offset through a shared station, markers turned to the drawn line direction.\n* Orthogonal routers and tree buses (org, flowchart, bio). That is layout work; at most, accept app-given link paths later.\n* Gradients across arcs and letter-spacing. Pictures handle these.\n* Drop shadows, unless soft edges come for free from the SDF.\n\nOrder for the next design round:\n1. The 4 silent bugs, plus option checks and CSS colors.\n2. Text color, per-mark corner, and pin anchor/offset (all small).\n3. Stroke.\n4. One draw order by creation.\n5. Link options as functions.\n6. Anchors and link looks (large, designed together)."
+ }
+}

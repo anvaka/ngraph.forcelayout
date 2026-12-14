@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="400" viewBox="0 0 680 400">
+  <defs>
+    <linearGradient id="story" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#f58529"/>
+      <stop offset="0.5" stop-color="#dd2a7b"/>
+      <stop offset="1" stop-color="#8134af"/>
+    </linearGradient>
+    <linearGradient id="story-u" gradientUnits="userSpaceOnUse" x1="-40" y1="40" x2="40" y2="-40">
+      <stop offset="0" stop-color="#f58529"/>
+      <stop offset="0.5" stop-color="#dd2a7b"/>
+      <stop offset="1" stop-color="#8134af"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 8 6" refX="8" refY="3" markerWidth="8" markerHeight="6" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L8,3 L0,6 z" fill="#a9b4bc"/>
+    </marker>
+    <!-- portrait drawn in a 100 x 100 box centred on 0,0 -->
+    <clipPath id="face"><circle r="50"/></clipPath>
+    <g id="verified">
+      <path d="M0.00,-7.00 L1.55,-5.80 L3.50,-6.06 L4.24,-4.24 L6.06,-3.50 L5.80,-1.55 L7.00,0.00 L5.80,1.55 L6.06,3.50 L4.24,4.24 L3.50,6.06 L1.55,5.80 L0.00,7.00 L-1.55,5.80 L-3.50,6.06 L-4.24,4.24 L-6.06,3.50 L-5.80,1.55 L-7.00,0.00 L-5.80,-1.55 L-6.06,-3.50 L-4.24,-4.24 L-3.50,-6.06 L-1.55,-5.80 Z" fill="#1d9bf0" stroke="#1d9bf0" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M-3,0.2 L-0.8,2.4 L3.2,-2" fill="none" stroke="#ffffff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+  </defs>
+  <rect width="680" height="400" fill="#ffffff"/>
+
+  <!-- links: plain line = mutual follow, arrow = one-way follow (points at the account being followed) -->
+  <g fill="none" stroke="#cfd9de">
+    <line x1="195" y1="108.6" x2="429" y2="101.3" stroke-width="2.5"/>
+    <line x1="333.0" y1="275.6" x2="183.4" y2="140.2" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="593.6" y1="232.5" x2="498" y2="130" stroke-width="1.5" marker-end="url(#arr)"/>
+    <line x1="393.3" y1="293.3" x2="586.5" y2="254.7" stroke-width="2"/>
+  </g>
+
+  <!-- node: Amara Okafor (verified, 3 stories, 2 unseen) -->
+  <g transform="translate(150,110)" font-family="system-ui, sans-serif">
+    <path d="M3.4,-38.85 A39,39 0 0 1 35.35,16.48" fill="none" stroke="url(#story-u)" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M31.95,22.37 A39,39 0 0 1 -31.95,22.37" fill="none" stroke="url(#story-u)" stroke-width="3.5" stroke-linecap="round"/>
+    <path d="M-35.35,16.48 A39,39 0 0 1 -3.4,-38.85" fill="none" stroke="#c7c9d1" stroke-width="3.5" stroke-linecap="round"/>
+    <g transform="scale(0.68)" clip-path="url(#face)">
+      <circle r="50" fill="#ffd9a0"/>
+      <circle cx="0" cy="-18" r="27" fill="#2b1d14"/>
+      <path d="M-40,50 C-38,22 -20,14 0,14 C20,14 38,22 40,50 Z" fill="#2a9d8f"/>
+      <rect x="-7" y="2" width="14" height="16" fill="#7a4a1f"/>
+      <ellipse cx="0" cy="-10" rx="16" ry="19" fill="#8d5524"/>
+    </g>
+    <text x="-53" y="58" font-size="13" font-weight="700" fill="#0f1419">Amara Okafor</text>
+    <use href="#verified" x="46" y="53.5"/>
+    <text y="73" text-anchor="middle" font-size="11" fill="#536471">@amaracodes</text>
+    <rect x="-44" y="79" width="88" height="16" rx="8" fill="#eff3f4"/>
+    <text y="91" text-anchor="middle" font-size="10" font-weight="600" fill="#536471">128K followers</text>
+  </g>
+
+  <!-- node: Mei Tanaka (verified, live now) -->
+  <g transform="translate(470,100)" font-family="system-ui, sans-serif">
+    <circle r="35" fill="none" stroke="url(#story)" stroke-width="3.5"/>
+    <g transform="scale(0.6)" clip-path="url(#face)">
+      <circle r="50" fill="#f7d1dc"/>
+      <path d="M-23,-10 C-23,-42 23,-42 23,-10 V12 H-23 Z" fill="#1b1b1b"/>
+      <path d="M-40,50 C-38,22 -20,14 0,14 C20,14 38,22 40,50 Z" fill="#1d3557"/>
+      <rect x="-7" y="2" width="14" height="16" fill="#e2b994"/>
+      <ellipse cx="0" cy="-10" rx="16" ry="19" fill="#f3d1b0"/>
+      <path d="M-17,-15 C-15,-33 15,-33 17,-15 C9,-23 -9,-23 -17,-15 Z" fill="#1b1b1b"/>
+    </g>
+    <rect x="-17" y="28" width="34" height="15" rx="3.5" fill="#e1306c" stroke="#ffffff" stroke-width="2"/>
+    <text y="39" text-anchor="middle" font-size="9" font-weight="800" letter-spacing="0.6" fill="#ffffff">LIVE</text>
+    <text x="-45" y="62" font-size="13" font-weight="700" fill="#0f1419">Mei Tanaka</text>
+    <use href="#verified" x="38" y="57.5"/>
+    <text y="77" text-anchor="middle" font-size="11" fill="#536471">@meitanaka</text>
+    <rect x="-46" y="83" width="92" height="16" rx="8" fill="#eff3f4"/>
+    <text y="95" text-anchor="middle" font-size="10" font-weight="600" fill="#536471">56.9K followers</text>
+  </g>
+
+  <!-- node: Leo Brandt (one story, already seen) -->
+  <g transform="translate(360,300)" font-family="system-ui, sans-serif">
+    <circle r="29" fill="none" stroke="#c7c9d1" stroke-width="2.5"/>
+    <g transform="scale(0.48)" clip-path="url(#face)">
+      <circle r="50" fill="#cde3f7"/>
+      <path d="M-40,50 C-38,22 -20,14 0,14 C20,14 38,22 40,50 Z" fill="#3a4a5e"/>
+      <rect x="-7" y="2" width="14" height="16" fill="#dba98a"/>
+      <ellipse cx="0" cy="-10" rx="16" ry="19" fill="#f1c6a4"/>
+      <path d="M-17,-14 C-18,-34 18,-34 17,-14 C12,-24 -10,-26 -17,-14 Z" fill="#7a4a2a"/>
+    </g>
+    <text y="47" text-anchor="middle" font-size="13" font-weight="700" fill="#0f1419">Leo Brandt</text>
+    <text y="62" text-anchor="middle" font-size="11" fill="#536471">@leobuilds</text>
+    <rect x="-46" y="68" width="92" height="16" rx="8" fill="#eff3f4"/>
+    <text y="80" text-anchor="middle" font-size="10" font-weight="600" fill="#536471">4,213 followers</text>
+  </g>
+
+  <!-- node: Jonas Weber (no stories: thin border only) -->
+  <g transform="translate(610,250)" font-family="system-ui, sans-serif">
+    <g transform="scale(0.4)" clip-path="url(#face)">
+      <circle r="50" fill="#e1e7d5"/>
+      <path d="M-40,50 C-38,22 -20,14 0,14 C20,14 38,22 40,50 Z" fill="#6b8f71"/>
+      <rect x="-7" y="2" width="14" height="16" fill="#d29e7a"/>
+      <ellipse cx="0" cy="-10" rx="16" ry="19" fill="#e8b48f"/>
+      <path d="M-17,-16 C-16,-32 16,-32 17,-16 C10,-24 -10,-24 -17,-16 Z" fill="#9a9a9a"/>
+      <g fill="none" stroke="#2d2d2d" stroke-width="2.4"><circle cx="-7" cy="-10" r="5"/><circle cx="7" cy="-10" r="5"/><path d="M-2,-10 H2"/></g>
+    </g>
+    <circle r="20" fill="none" stroke="#e3e5ea"/>
+    <text y="37" text-anchor="middle" font-size="13" font-weight="700" fill="#0f1419">Jonas Weber</text>
+    <text y="52" text-anchor="middle" font-size="11" fill="#536471">@jweber</text>
+    <rect x="-40" y="58" width="80" height="16" rx="8" fill="#eff3f4"/>
+    <text y="70" text-anchor="middle" font-size="10" font-weight="600" fill="#536471">812 followers</text>
+  </g>
+</svg>

@@ -1,0 +1,81 @@
+{
+  "id": "db-table-schema",
+  "title": "Database table: header bar, one row per column, ports on the rows",
+  "domain": "database schemas / ER diagrams",
+  "background": "#16181d",
+  "nodes": [
+    { "id": "public.users", "data": { "schema": "public", "table": "users", "rowCount": "12.4k", "selected": false,
+      "columns": [
+        { "name": "id", "type": "uuid", "pk": true, "fk": false, "nullable": false },
+        { "name": "email", "type": "citext", "pk": false, "fk": false, "nullable": false },
+        { "name": "display_name", "type": "text", "pk": false, "fk": false, "nullable": true },
+        { "name": "created_at", "type": "timestamptz", "pk": false, "fk": false, "nullable": false }
+      ] } },
+    { "id": "public.orders", "data": { "schema": "public", "table": "orders", "rowCount": "98.1k", "selected": true, "highlightedColumn": "user_id",
+      "columns": [
+        { "name": "id", "type": "bigint", "pk": true, "fk": false, "nullable": false },
+        { "name": "user_id", "type": "uuid", "pk": false, "fk": true, "nullable": false },
+        { "name": "status", "type": "order_status", "pk": false, "fk": false, "nullable": false },
+        { "name": "total_cents", "type": "integer", "pk": false, "fk": false, "nullable": false },
+        { "name": "placed_at", "type": "timestamptz", "pk": false, "fk": false, "nullable": true }
+      ] } },
+    { "id": "billing.invoices", "data": { "schema": "billing", "table": "invoices", "rowCount": "1.9k", "selected": false,
+      "columns": [
+        { "name": "id", "type": "bigint", "pk": true, "fk": false, "nullable": false },
+        { "name": "order_id", "type": "bigint", "pk": false, "fk": true, "nullable": false },
+        { "name": "amount_cents", "type": "integer", "pk": false, "fk": false, "nullable": false },
+        { "name": "issued_at", "type": "timestamptz", "pk": false, "fk": false, "nullable": false }
+      ] } }
+  ],
+  "links": [["public.users", "public.orders"], ["public.orders", "billing.invoices"]],
+  "link_data": {
+    "public.users->public.orders": { "fromColumn": "id", "toColumn": "user_id", "fromCardinality": "exactly one", "toCardinality": "one or many" },
+    "public.orders->billing.invoices": { "fromColumn": "id", "toColumn": "order_id", "fromCardinality": "exactly one", "toCardinality": "zero or many" }
+  },
+  "elements": [
+    {
+      "name": "table body",
+      "shows": "constant",
+      "where": "the node's shape; the node position is its centre",
+      "size": "220px wide; height = 34 (header) + 22 * number of columns (users 122, orders 144, invoices 122). The height depends on the data",
+      "style": "fill #1f2229, stroke #333846 1px, corner radius 6. Selected: stroke #7aa2ff 1.5px"
+    },
+    {
+      "name": "header bar",
+      "shows": "schema (colour and dim prefix) + table (bold)",
+      "where": "top 34px of the body, top corners rounded with the body",
+      "size": "220 x 34",
+      "style": "fill by schema: public #3b5bdb, billing #b8730f. Text 13px monospace #ffffff at x 12, baseline 22: 'schema.' at 65% opacity, then the table name weight 700"
+    },
+    {
+      "name": "row-count chip",
+      "shows": "rowCount",
+      "where": "right end of the header, 10px from the right edge, vertically centred in the header",
+      "size": "42 x 16 pill",
+      "style": "fill #ffffff at 20% opacity, text 10px system-ui weight 600 #ffffff centred"
+    },
+    {
+      "name": "column rows",
+      "shows": "columns[] in order, one row each",
+      "where": "stacked under the header, row i spans y = 34 + 22*i to 56 + 22*i",
+      "size": "22px per row; 1px dividers #2a2e38 between rows (not under the header)",
+      "style": "two columns: name at x 32, 12px monospace #e6e8ee (weight 700 for primary keys); type right-aligned to x 208, 11px monospace #8a93a6; a nullable column gets a '?' after the type in #c0841a. Highlighted row (the column of the hovered or selected relation): row fill #263252"
+    },
+    {
+      "name": "key pictogram",
+      "shows": "pk (gold) or fk (blue)",
+      "where": "in the row, centred at x 18, on the row's vertical centre",
+      "size": "16 x 8 px: a ring of radius 3.3 plus a shaft with two teeth",
+      "style": "outlined, stroke 1.7px round caps; primary key #f5c542, foreign key #7aa2ff; no pictogram for plain columns"
+    },
+    {
+      "name": "column port",
+      "shows": "the column takes part in a link",
+      "where": "on the table's left or right edge, at the vertical centre of that column's row; the side faces the other table",
+      "size": "circle radius 4, stroke 2px",
+      "style": "fill = background #16181d, stroke #7aa2ff. Only rows with a link get a port"
+    }
+  ],
+  "links_attach": "A link joins a column of one table to a column of another, not table to table: it starts at the port of the referenced column (usually the primary key) and ends at the port of the referencing (foreign key) column, on whichever side of each table faces the other. It leaves and arrives horizontally (straight 8-16px stub, then a cubic S-curve between), stroke #7aa2ff 1.5px. Ends use crow's-foot cardinality instead of arrows: 'exactly one' = two short bars 12px tall, 4px and 8px from the port; 'one or many' = a crow's foot (three toes spreading 10px wide into the port) plus a bar just before it; 'zero or many' = crow's foot plus a small open circle (radius 3.5) before it.",
+  "notes": "The node size depends on the number of columns, so tables have different heights. Links attach to individual rows, so the attach point moves along the side when columns change order; a layout that routes links must know the row positions. The schema decides the header colour; the selected table gets a light-blue outline, and the column of the focused relation is tinted."
+}

@@ -1,0 +1,72 @@
+{
+  "id": "social-avatar-ring",
+  "title": "Social profile: round photo, segmented story ring, LIVE tag, verified mark after the name",
+  "domain": "social networks (who follows whom)",
+  "background": "#ffffff",
+  "nodes": [
+    { "id": "amara", "data": { "name": "Amara Okafor", "handle": "@amaracodes", "followers": 128000, "followersText": "128K followers", "verified": true, "photo": "portrait image (drawn as an illustration in the mockup)", "stories": [ { "seen": false }, { "seen": false }, { "seen": true } ], "live": false } },
+    { "id": "mei", "data": { "name": "Mei Tanaka", "handle": "@meitanaka", "followers": 56900, "followersText": "56.9K followers", "verified": true, "photo": "portrait image", "stories": [], "live": true } },
+    { "id": "leo", "data": { "name": "Leo Brandt", "handle": "@leobuilds", "followers": 4213, "followersText": "4,213 followers", "verified": false, "photo": "portrait image", "stories": [ { "seen": true } ], "live": false } },
+    { "id": "jonas", "data": { "name": "Jonas Weber", "handle": "@jweber", "followers": 812, "followersText": "812 followers", "verified": false, "photo": "portrait image", "stories": [], "live": false } }
+  ],
+  "links": [["amara", "mei"], ["leo", "amara"], ["jonas", "mei"], ["leo", "jonas"]],
+  "link_data": {
+    "amara->mei": { "mutual": true, "interactions": 140 },
+    "leo->amara": { "mutual": false, "interactions": 12 },
+    "jonas->mei": { "mutual": false, "interactions": 9 },
+    "leo->jonas": { "mutual": true, "interactions": 61 }
+  },
+  "elements": [
+    {
+      "name": "photo",
+      "shows": "photo",
+      "where": "centred on the node position",
+      "size": "circle; radius grows with followers: about 1.5 + 6.4 * log10(followers) px, clamped to 18..36 (mockup: 812 -> 20, 4,213 -> 24, 56.9K -> 30, 128K -> 34)",
+      "style": "image clipped to a circle. A profile with no story and not live gets a 1px #e3e5ea outline"
+    },
+    {
+      "name": "story ring",
+      "shows": "stories[] (one segment per story) and seen (colour of each segment); or live (one full ring)",
+      "where": "concentric with the photo, 5px outside it (ring radius = photo radius + 5)",
+      "size": "stroke 3.5px (2.5px when every story is seen). With N > 1 stories the circle is split into N equal arcs separated by 10 degree gaps, the first one starting just right of 12 o'clock, going clockwise",
+      "style": "unseen segment: gradient #f58529 -> #dd2a7b -> #8134af running from lower-left to upper-right across the whole ring (one gradient for all segments, not per arc); seen segment: #c7c9d1; round caps on segments. Live: one full ring in the same gradient. No stories and not live: no ring"
+    },
+    {
+      "name": "LIVE tag",
+      "shows": "live == true",
+      "where": "centred horizontally on the bottom of the ring, its vertical centre 35px below the node centre, overlapping both the photo and the ring",
+      "size": "34 x 15 px, corner radius 3.5, 2px white outline",
+      "style": "fill #e1306c; text 'LIVE' 9px system-ui weight 800, letter-spacing 0.6, #ffffff"
+    },
+    {
+      "name": "name",
+      "shows": "name",
+      "where": "centred under the node, baseline 17px below the outer edge of the ring (or of the LIVE tag / photo when there is no ring). When verified, the name AND the verified mark are centred together as one row",
+      "size": "13px",
+      "style": "system-ui weight 700 #0f1419"
+    },
+    {
+      "name": "verified mark",
+      "shows": "verified == true",
+      "where": "inline, 4px after the name's last letter, vertically centred on the name's x-height (centre 4.5px above the baseline)",
+      "size": "14px rosette (24-point star, radius 7 / 6)",
+      "style": "fill #1d9bf0, white check stroke 1.6px"
+    },
+    {
+      "name": "handle",
+      "shows": "handle",
+      "where": "centred, baseline 15px under the name",
+      "size": "11px",
+      "style": "system-ui #536471"
+    },
+    {
+      "name": "followers chip",
+      "shows": "followersText",
+      "where": "centred, top 6px under the handle's baseline",
+      "size": "16px tall pill, width = text width + 16px",
+      "style": "fill #eff3f4, text 10px system-ui weight 600 #536471"
+    }
+  ],
+  "links_attach": "Straight lines towards the node centre, stopping 4px outside the story ring (or the photo, when there is no ring). Mutual follow: no arrowheads. One-way follow: an arrowhead 8x6px #a9b4bc at the account being followed. Width shows interactions (1.5 to 2.5px), colour #cfd9de.",
+  "notes": "Node size varies with followers, and the label stack under the photo (name row, handle, chip) is about 55px tall and up to 110px wide, so the node's real footprint is taller than the photo and centred above its text. The verified mark makes the name row's width depend on text measurement (it must sit right after the name). The ring can be split into a data-dependent number of arcs with different colours per arc."
+}
