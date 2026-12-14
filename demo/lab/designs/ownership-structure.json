@@ -1,0 +1,245 @@
+{
+  "id": "ownership-structure",
+  "title": "Ownership structure chart: entity type by shape, jurisdiction flags, UBO and PEP marks, stakes on the links",
+  "domain": "Corporate ownership and KYC / anti-money-laundering due diligence (beneficial ownership registers, compliance reviews)",
+  "background": "#fbf8f1",
+  "nodes": [
+    {
+      "id": "elena",
+      "data": {
+        "kind": "individual",
+        "name": "Elena Varga",
+        "country": "HU",
+        "detail": "born 1971",
+        "ubo": true,
+        "effective": 0.62,
+        "pep": true
+      }
+    },
+    {
+      "id": "trust",
+      "data": {
+        "kind": "trust",
+        "name": "Hartwell Family Trust",
+        "country": "JE",
+        "detail": "Jersey · discretionary"
+      }
+    },
+    {
+      "id": "holdco",
+      "data": {
+        "kind": "company",
+        "name": "Varga Holdings S.à r.l.",
+        "country": "LU",
+        "regNo": "RCS B214553",
+        "detail": "Luxembourg"
+      }
+    },
+    {
+      "id": "alder",
+      "data": {
+        "kind": "partnership",
+        "name": "Alder Capital C.V.",
+        "country": "NL",
+        "detail": "Amsterdam · LP"
+      }
+    },
+    {
+      "id": "target",
+      "data": {
+        "kind": "company",
+        "name": "Nordlicht Logistik GmbH",
+        "country": "DE",
+        "regNo": "HRB 118422",
+        "detail": "Hamburg",
+        "subject": true,
+        "risk": "medium"
+      }
+    }
+  ],
+  "links": [
+    [
+      "elena",
+      "trust",
+      {
+        "kind": "control",
+        "role": "settlor & protector"
+      }
+    ],
+    [
+      "elena",
+      "alder",
+      {
+        "kind": "control",
+        "role": "director of GP"
+      }
+    ],
+    [
+      "trust",
+      "holdco",
+      {
+        "kind": "shares",
+        "shares": 1
+      }
+    ],
+    [
+      "holdco",
+      "target",
+      {
+        "kind": "shares",
+        "shares": 0.62,
+        "votes": 0.75
+      }
+    ],
+    [
+      "alder",
+      "target",
+      {
+        "kind": "shares",
+        "shares": 0.38,
+        "votes": 0.25
+      }
+    ],
+    [
+      "target",
+      "holdco",
+      {
+        "kind": "shares",
+        "shares": 0.04,
+        "circular": true
+      }
+    ]
+  ],
+  "elements": [
+    {
+      "name": "outline shape",
+      "shows": "data.kind: individual -> circle, company -> rectangle, trust -> ellipse, partnership -> triangle (apex up)",
+      "where": "centred on the node position",
+      "size": "circle radius 34; company 220 x 74 (subject 260 x 100); ellipse 208 x 76; triangle 236 wide x 120 tall",
+      "style": "fill #ffffff, stroke #1d2433 2 px (3 px for the subject); rectangle corner radius 3; triangle joins rounded"
+    },
+    {
+      "name": "person pictogram",
+      "shows": "kind == 'individual'",
+      "where": "inside the circle, head centre 9 px above the middle, shoulders clipped by the circle",
+      "size": "head radius 10; shoulders 42 px wide",
+      "style": "fill #5b6577"
+    },
+    {
+      "name": "UBO medallion",
+      "shows": "data.ubo == true",
+      "where": "on the outline of the shape at its upper right (45 degrees on a circle; top-right corner on other shapes)",
+      "size": "radius 12 px, star radius 7",
+      "style": "fill #c8962b, 2.5 px ring in the background colour, white five-point star"
+    },
+    {
+      "name": "individual label",
+      "shows": "data.name; flag + data.country + ' · ' + data.detail; chips",
+      "where": "beside the circle on its LEFT, right-aligned 16 px from the outline (the right side and bottom stay free for links); three lines at -14, +6 and +16..34 px from the centre",
+      "size": "name 16 px; detail 11.5 px; chips 18 px high",
+      "style": "name system-ui bold #1d2433; detail #6b7280; flag 21 x 14 px"
+    },
+    {
+      "name": "UBO chip",
+      "shows": "'UBO ' + round(data.effective * 100) + '%'",
+      "where": "third label line, rightmost",
+      "size": "18 px high pill, 10.5 px text",
+      "style": "fill #c8962b, white bold text, letter-spacing 0.04em"
+    },
+    {
+      "name": "PEP chip",
+      "shows": "data.pep == true (politically exposed person)",
+      "where": "third label line, left of the UBO chip with a 6 px gap",
+      "size": "18 px high pill",
+      "style": "fill #7b3fa0, white bold 10.5 px"
+    },
+    {
+      "name": "entity name",
+      "shows": "data.name",
+      "where": "company: left aligned 50 px in from the left edge, just above the vertical middle; trust: centred, just above the middle; partnership: centred, 28 px above the base",
+      "size": "14 px (15 px for the subject)",
+      "style": "system-ui bold #1d2433"
+    },
+    {
+      "name": "jurisdiction flag",
+      "shows": "data.country as a flag drawn from rects (HU, LU, NL, DE stripes; JE white with a red saltire), with the ISO code",
+      "where": "company: left column, 12 px from the left edge, vertically centred, ISO code under it; trust: left of the detail line; partnership: centred 50 px below the apex",
+      "size": "26 x 17 px on companies, 24 x 16 on partnerships, 18 x 12 inline",
+      "style": "thin #000000 25% outline; code in monospace bold 10.5 px #6b7280"
+    },
+    {
+      "name": "registration line",
+      "shows": "data.regNo (monospace) then '· ' + data.detail",
+      "where": "company: under the name, 18 px lower",
+      "size": "11 / 11.5 px",
+      "style": "#6b7280"
+    },
+    {
+      "name": "detail line",
+      "shows": "trust and partnership: flag / ISO code + ' · ' + data.detail",
+      "where": "under the name, 17 to 19 px lower",
+      "size": "11.5 px",
+      "style": "#6b7280"
+    },
+    {
+      "name": "subject header bar",
+      "shows": "data.subject == true",
+      "where": "top 24 px of the company rectangle",
+      "size": "full width x 24 px",
+      "style": "fill #1d2433; 'KYC SUBJECT' 10.5 px bold white, letter-spacing 0.1em, 10 px from the left"
+    },
+    {
+      "name": "risk chip",
+      "shows": "'RISK · ' + data.risk (upper case)",
+      "where": "inside the header bar, right-aligned 8 px from the right edge",
+      "size": "18 px high pill",
+      "style": "fill #f0b43c (low #6fbf73, high #e0533d), #1d2433 bold 10.5 px"
+    }
+  ],
+  "link_elements": [
+    {
+      "name": "share line",
+      "shows": "kind == 'shares'",
+      "where": "orthogonal route from the owner down to the owned entity, 6 px rounded bends",
+      "size": "width = 1 + 3 * data.shares px (100% -> 4 px, 4% -> 1.1 px)",
+      "style": "#1d2433; a link that closes a loop (data.circular) is #c27a0e"
+    },
+    {
+      "name": "share arrow head",
+      "shows": "kind == 'shares'",
+      "where": "at the owned entity, tip on its outline",
+      "size": "length 9 + 1.2 * width, half-width 4 + 0.7 * width",
+      "style": "filled in the line colour"
+    },
+    {
+      "name": "stake pill",
+      "shows": "round(data.shares * 100) + '%'; when data.votes differs a second segment '<votes>% votes'; when data.circular a second segment 'circular'",
+      "where": "centred on the longest straight segment of the route",
+      "size": "22 px high; first segment 8 px per character + 16, second 6.4 px per character + 14",
+      "style": "first segment filled in the line colour with white monospace bold 13 px; second segment white with a 1.4 px outline and 11 px semibold text in the line colour"
+    },
+    {
+      "name": "control line",
+      "shows": "kind == 'control' (a role without shares: settlor, protector, director, nominee)",
+      "where": "orthogonal route like share lines",
+      "size": "1.6 px",
+      "style": "#6a4fc0, dashed 6 4"
+    },
+    {
+      "name": "control head",
+      "shows": "kind == 'control'",
+      "where": "at the controlled entity",
+      "size": "10 px long, 11 px wide",
+      "style": "open chevron, stroke #6a4fc0 1.8 px, round joins"
+    },
+    {
+      "name": "role label",
+      "shows": "data.role",
+      "where": "beside a vertical segment (12 px to its right) or centred 9 px above a horizontal one",
+      "size": "12 px",
+      "style": "system-ui italic weight 500, #6a4fc0, 4 px halo in the background colour"
+    }
+  ],
+  "links_attach": "Ownership flows top to bottom. Outgoing links leave from the bottom of a shape (bottom centre of a rectangle or ellipse, the middle of a triangle base); incoming links enter the top (top edge of a rectangle, top of an ellipse, the apex of a triangle). When several links come into one top edge they get evenly spaced ports (the subject has two, at 80 and 185 px from its left edge). A link going back up (cross-holding) leaves from the side of the lower entity and enters a second bottom port of the upper one, 60 px left of centre, so it never shares a port with the downward stake. Control links from a person may leave the side of the circle that has no label.",
+  "notes": "Shape answers \"what kind of legal person is this\" at a glance; line width answers \"how much does it own\". Emphasis: the entity under review gets the dark header and a 3 px outline; the ultimate beneficial owners get the gold medallion and chip. A loop in ownership is a compliance red flag, so the link that closes it is amber with a \"circular\" segment. Effective ownership on the UBO chip is the product of stakes along the chain (100% x 62%). The legend sits in the empty top-right corner of the mockup only to explain the line styles; it is not part of the node style."
+}

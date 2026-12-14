@@ -18,7 +18,8 @@ without knowing it. It is not part of the demo's build: the dev server serves it
   looks of the rounds before the latest. [Round 1](rounds/1/README.md) is the first;
   [round 2](rounds/2/README.md) reran its designs after the fixes and added four;
   [round 3](rounds/3/README.md) reran all sixteen after strokes, sweeps, layers and baselines,
-  and added four more.
+  and added four more; [round 4](rounds/4/README.md) reran all twenty after the work on links,
+  and added four designs made with links in mind.
 - `round.workflow.js` runs a round with Claude Code's Workflow tool.
 
 ## Running it
