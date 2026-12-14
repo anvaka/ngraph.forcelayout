@@ -16,7 +16,9 @@ without knowing it. It is not part of the demo's build: the dev server serves it
   `tools/svg2png.mjs` draws a design's PNG.
 - `rounds/<n>/` records each round: what was tried, the results, the bugs and the gaps, and the
   looks of the rounds before the latest. [Round 1](rounds/1/README.md) is the first;
-  [round 2](rounds/2/README.md) reran its designs after the fixes and added four.
+  [round 2](rounds/2/README.md) reran its designs after the fixes and added four;
+  [round 3](rounds/3/README.md) reran all sixteen after strokes, sweeps, layers and baselines,
+  and added four more.
 - `round.workflow.js` runs a round with Claude Code's Workflow tool.
 
 ## Running it
