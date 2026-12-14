@@ -47,7 +47,7 @@ const DEFAULTS = {
   // By default the theme's: 0x90f8fcff and 0xffffff10 on dark
   nodeColor: undefined,
   linkColor: undefined,
-  linkWidth: 2,
+  linkWidth: 1,
   linkArrow: undefined,
   linkArrowSize: undefined,
   // Size of a node in scene units: a number is the diameter of a disc, [width, height] a box
@@ -121,7 +121,7 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  *   'rect', 'ellipse', 'diamond', 'hexagon' or 'triangle' (shapes.js). Without one a number is
  *   a disc and a pair is a box with round corners (`nodeCorner`: their radius as a share of the
  *   shorter side, 0.25, or `node => share`).
- * - `linkWidth`: width of links in pixels.
+ * - `linkWidth`: width of links in CSS pixels (1).
  * - `linkArrow`: which end of a link has an arrow head: true or 'to' (where the link points, its
  *   `toId`), 'from', 'both', or nothing; or `link => one of those`. A link with a head is drawn
  *   from border to border of its nodes, whatever their shapes, and its head ends at the border
@@ -931,9 +931,9 @@ export default function createView(scene, options = {}) {
 
   // Plain lines, or lines that end at their nodes' borders with heads, when a link has one
   function drawEdges(list, pass, mvp, drawContext) {
-    // (a link's width is in the canvas's pixels, a head's length in CSS pixels)
+    // (a link's width and a head's length are in CSS pixels; the programs draw in the canvas's)
     let ratio = drawContext.pixelRatio || 1;
-    list.head = headSize(settings.linkArrowSize, edges.width / ratio) * ratio;
+    list.head = headSize(settings.linkArrowSize, edges.width) * ratio;
     if (!edges.heads) return edgeProgram.draw(list, positions, mvp, drawContext, style, pass);
     if (!arrowProgram) arrowProgram = createArrowProgram(gl, instancing);
     arrowProgram.draw(list, positions, outlines.texture, mvp, drawContext, style, pass);
@@ -1360,7 +1360,7 @@ export {default as nameNodes} from './modules/names.js';
 export {default as iconNodes} from './modules/icons.js';
 export {nameBox} from './names/text.js';
 export {default as markNodes} from './modules/marks.js';
-export {shape, text, picture, group, around, stack, pin, layOut, nodeMarks} from './marks/compose.js';
+export {shape, text, textSize, picture, group, around, stack, pin, layOut, nodeMarks} from './marks/compose.js';
 export {default as pulseNodes} from './modules/pulse.js';
 export {default as styleNodes, PALETTE, OTHER, colorsOf, sizeByLinks, linkCrowding, readable, parseColor} from './modules/style.js';
 export {default as fitLayout, layoutBounds} from './modules/fit.js';

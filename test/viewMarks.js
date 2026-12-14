@@ -236,7 +236,7 @@ test('marks: colors are numbers or CSS, a text takes a color instead of an ink, 
     var label = m.text('hi', {color: '#336699'});
     t.equal(label.color, 0x336699ff, 'a text in a color of its own');
     t.throws(function () { m.text('hi', {color: '#000', ink: 'dark'}); }, /a color or an ink, not both/);
-    t.throws(function () { m.text('hi', {colour: '#000'}); }, /text\(\) has no option colour. Its options: size, font, weight, color, ink, name/);
+    t.throws(function () { m.text('hi', {colour: '#000'}); }, /text\(\) has no option colour. Its options: size, font, weight, color, ink, halo, layer, minPixels, name/);
     t.throws(function () { m.pin(m.text('a'), m.shape('disc', {size: 1}), 'top', {offest: [1, 0]}); }, /pin\(\) has no option offest/);
     t.throws(function () { m.picture('x', {tint: 'red'}); }, /For a color of your own, give color/);
     t.equal(m.picture('x', {color: '#fff'}).color, 0xffffffff, 'a picture in one color');
@@ -308,6 +308,79 @@ test('marks: nodeMarks() names a mark that does not reach the port, or that belo
     });
     t.throws(function () { reused.of({id: 'n2'}); }, /shared was made outside this node's look\(\)/);
     t.throws(function () { m.nodeMarks(function () { throw new Error('boom'); }).of({id: 'n3'}); }, /Node n3: boom/);
+    t.end();
+  });
+});
+
+test('marks: layers come before the order marks were made in, and around() keeps its outline under its content in a layer', function (t) {
+  return compose.then(function (m) {
+    var card = m.shape('box', {size: [10, 4], name: 'card'});
+    var badge = m.around(m.shape('pill', {name: 'badge'}), m.text('3', {name: 'count'}), 0.3);
+    m.pin(badge, card, 'top-right');
+    // made last, drawn first: a shadow added to a look that was made already
+    var shadow = m.shape('box', {size: [10, 4], color: '#0004', layer: -1, name: 'shadow'});
+    m.pin(shadow, card, 'center', {offset: [0.3, -0.3]});
+    var glow = m.shape('disc', {size: 1, layer: 1, name: 'glow'});
+    m.pin(glow, card, 'bottom');
+    var laid = m.layOut(card);
+    t.same(laid.marks.map(function (mark) { return mark.name; }), ['shadow', 'badge', 'count', 'glow'], 'by layer, then as made');
+    t.equal(laid.under, 1, 'the shadow is under the port');
+    t.throws(function () { m.shape('disc', {layer: 'top'}); }, /layer is a finite number/);
+    t.end();
+  });
+});
+
+test('marks: texts of any size stand on one baseline, and a mark can be pinned to a baseline', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('box', {size: [10, 4]});
+    var big = m.text('Big', {size: 3, name: 'big'});
+    var small = m.text('small', {size: 1, name: 'small'});
+    var icon = m.picture('i.svg', {size: 1, name: 'icon'});
+    m.pin(m.stack('right', [big, small, icon], {gap: 0.5, align: 'baseline'}), port, 'top');
+    var rule = m.shape('rect', {size: [3, 0.1], name: 'rule'});
+    m.pin(rule, big, 'baseline', {anchor: 'top', offset: [0, -0.2]});
+    var laid = m.layOut(port);
+    var b = markOf(laid, 'big'), s = markOf(laid, 'small'), i = markOf(laid, 'icon'), r = markOf(laid, 'rule');
+    near(t, s.baseline, b.baseline, 'the small text stands where the big one does');
+    near(t, i.y - i.height / 2, b.baseline, 'a picture stands on it with its bottom');
+    near(t, r.y + r.height / 2, b.baseline - 0.2, 'the rule hangs from it');
+    t.ok(b.baseline < b.y, 'a baseline is under the middle of its text');
+    t.same(m.textSize('Big', {size: 3}), [b.width, b.height], 'textSize() measures what text() makes');
+    t.throws(function () { m.stack('down', [m.text('a')], {align: 'baseline'}); }, /only a row/);
+    t.end();
+  });
+});
+
+test('marks: a shape takes a stroke, a dash and a sweep; a text a halo and a size to fade at', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('disc', {size: 4, color: 0, stroke: {width: 0.4, dash: [1, 0.5]}, name: 'ring'});
+    var gauge = m.shape('disc', {size: 6, color: '#0000', stroke: {width: 0.5, color: '#e42313'}, sweep: [0, 270], name: 'gauge'});
+    m.pin(gauge, port, 'center');
+    m.pin(m.text('42%', {halo: false, minPixels: 10, name: 'value'}), port, 'bottom');
+    var laid = m.layOut(port);
+    t.same(laid.port.stroke, {width: 0.4, color: null, dash: [1, 0.5]}, "the port's stroke, in the node's color");
+    var g = markOf(laid, 'gauge');
+    t.same(g.stroke, {width: 0.5, color: 0xe42313ff, dash: null});
+    t.same(g.sweep, [0, 270]);
+    t.equal(g.color, 0);
+    var v = markOf(laid, 'value');
+    t.equal(v.halo, false);
+    t.same(v.minPixels, [10, 14], 'a number fades in up to 1.4 times it');
+    t.throws(function () { m.shape('disc', {stroke: {color: 'red'}}); }, /needs a width/);
+    t.throws(function () { m.shape('disc', {stroke: {width: 1, dash: [0, 1]}}); }, /on above 0/);
+    t.throws(function () { m.shape('disc', {stroke: {width: 1, colour: 'red'}}); }, /stroke has no option colour/);
+    t.throws(function () { m.shape('disc', {sweep: [90]}); }, /sweep is \[from, to\]/);
+    t.throws(function () { m.layOut(m.shape('disc', {size: 1, sweep: [0, 90]})); }, /the port, which the view draws whole/);
+    t.throws(function () { m.text('x', {halo: 'none'}); }, /halo is true or false/);
+    t.end();
+  });
+});
+
+test('marks: a shape that nothing sizes is named', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('disc', {size: 2});
+    m.pin(m.shape('box', {name: 'header'}), port, 'top');
+    t.throws(function () { m.layOut(port); }, /header has no size: give it one, or put it around\(\) something/);
     t.end();
   });
 });

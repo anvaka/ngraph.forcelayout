@@ -22,15 +22,21 @@
 // port is drawn under it (and over the links). A text or a picture with no color of its own
 // takes the ink that reads on what is drawn under its middle: the node's color (its ink then
 // changes with the node's when the node is highlighted), another shape (see-through ones mix
-// with what is under them), or the background (the theme's text color, with a halo of the
-// background's color). Texts whose letters would be lower than `minPixels` on the screen, and
-// pictures smaller than `pictureMinPixels`, are not drawn.
+// with what is under them), a picture of one color, or the background (the theme's text color,
+// with a halo of the background's color). Over a picture of its own colors a text has no halo,
+// and its ink reads on what is under the picture. Texts whose letters would be lower than
+// `minPixels` on the screen, and pictures smaller than `pictureMinPixels`, are not drawn, unless
+// the mark says otherwise (its own minPixels).
 //
 // A tap or a pointer on any mark of a node is on the node (pick() asks this module), and the
 // labels module puts no label beside a node that has a text mark.
 //
 // Options:
 // - `marks`: what nodeMarks() returns (needed).
+// - `background`: the page's background (0xRRGGBBAA or a CSS color), which the inks of texts
+//   over it are chosen for, and the color of their halo. Without it: the theme's halo color.
+//   The style module gives it its own background.
+// - `halo`: the halo's color instead (false: none).
 // - `dark` (0x0e1624ff) and `light` (0xffffffff): the inks over colors.
 // - `minPixels` (5), `fullPixels` (7): as the names module has them, for texts.
 // - `pictureMinPixels` (6), `pictureFullPixels` (10): as the icons module has them.
@@ -44,11 +50,14 @@ import {measureFor, graphemes, RASTER} from '../names/text.js';
 import {createIconAtlas} from '../icons/atlas.js';
 import {cellFor, powerOfTwo} from '../icons/layout.js';
 import {createPictureProgram, createShapeProgram, PICTURE_STRIDE, SHAPE_STRIDE} from '../marks/programs.js';
+import {readColor} from '../marks/compose.js';
 import {kindOf, shapeDistance} from '../shapes.js';
 import {themeValues} from '../theme.js';
 
 const DEFAULTS = {
   marks: null,
+  background: null,
+  halo: null,
   dark: 0x0e1624ff,
   light: 0xffffffff,
   minPixels: 5,
@@ -149,9 +158,15 @@ export default {
     let api = {
       update(newOptions) {
         Object.assign(settings, newOptions);
-        if (newOptions.marks) useMarks();
+        if (newOptions.marks) {
+          useMarks();
+          api.refresh();
+          return;
+        }
+        // (inks, halos and how small a mark may be: the marks stay where they are)
         readLook();
-        api.refresh();
+        version = -1;
+        ctx.requestFrame();
       },
       refresh() {
         settings.marks.refresh();
@@ -203,13 +218,18 @@ export default {
 
     function readLook() {
       let theme = themeValues(ctx.view.getTheme());
-      background = ((theme.labelHalo >>> 8) * 256 + 255) >>> 0;
+      let page = settings.background === null || settings.background === undefined ? null : readColor(settings.background, "markNodes' background");
+      // (opaque: what a see-through mark is mixed with)
+      background = (((page === null ? theme.labelHalo : page) >>> 8) * 256 + 255) >>> 0;
+      let halo = settings.halo === false ? 0 :
+        settings.halo !== null && settings.halo !== undefined ? readColor(settings.halo, "markNodes' halo") :
+        page === null ? theme.labelHalo : ((page & 0xffffff00) | 0xe6) >>> 0;
       let ink = {
         least: [settings.minPixels, settings.fullPixels],
         darkInk: rgba(settings.dark),
         lightInk: rgba(settings.light),
         overInk: rgba(theme.text),
-        overHalo: rgba(theme.labelHalo)
+        overHalo: rgba(halo)
       };
       fonts.forEach(font => Object.assign(font.look, ink));
       Object.assign(pictureLook, ink, {least: [settings.pictureMinPixels, settings.pictureFullPixels]});
@@ -235,9 +255,11 @@ export default {
         let [x0, y0, x1, y1] = marks.room;
         reachX = Math.max(reachX, -x0, x1);
         reachY = Math.max(reachY, -y0, y1);
-        let order = drawnOrder(marks);
+        // (a port's stroke is drawn over the port, the first of the marks over it)
+        let drawnMarks = marks.port.stroke ? marks.marks.slice(0, marks.under).concat(portStroke(marks.port), marks.marks.slice(marks.under)) : marks.marks;
+        let order = drawnOrder(marks, drawnMarks);
         let layer = [0, 0], last = [-1, -1];
-        marks.marks.forEach((mark, i) => {
+        drawnMarks.forEach((mark, i) => {
           let g = i < marks.under ? 0 : 1;
           let rank = RANK[mark.type];
           if (rank < last[g]) layer[g] += 1;
@@ -251,7 +273,9 @@ export default {
             if (!mark.string) return;
             let key = mark.weight + ' ' + mark.font;
             if (!bucket.texts.has(key)) bucket.texts.set(key, []);
-            bucket.texts.get(key).push({row, mark, tone: toneOf(order, i < marks.under ? i : i + 1, mark.ink, nodes.colors[row])});
+            let tone = toneOf(order, i < marks.under ? i : i + 1, mark.ink, nodes.colors[row]);
+            if (tone === TONE.OVER && !mark.halo) tone = TONE.BARE;
+            bucket.texts.get(key).push({row, mark, tone});
             named.add(node.id);
           } else if (mark.source) {
             let tone = mark.tint === null && mark.color === null ? -1 : toneOf(order, i < marks.under ? i : i + 1, mark.tint, nodes.colors[row]);
@@ -263,7 +287,7 @@ export default {
       let layers = groups[0].concat(groups[1]);
       slots = layers.map(() => ({shapes: [0, 0], pictures: [0, 0], glyphs: new Map()}));
 
-      // Shapes: in their own color, or their node's
+      // Shapes: in their own color, or their node's; their strokes, dashes and sweeps
       let shapeCount = layers.reduce((sum, layer) => sum + layer.shapes.length, 0);
       let data = new Float32Array(shapeCount * SHAPE_STRIDE);
       let i = 0;
@@ -271,6 +295,7 @@ export default {
         slots[s].shapes = [i, layer.shapes.length];
         for (let {row, mark} of layer.shapes) {
           let o = i++ * SHAPE_STRIDE;
+          let stroke = mark.stroke;
           data[o] = row;
           data[o + 1] = mark.x;
           data[o + 2] = mark.y;
@@ -278,7 +303,16 @@ export default {
           data[o + 4] = mark.width;
           data[o + 5] = mark.height;
           data[o + 6] = mark.radius;
-          data.set(rgba(mark.color === null ? nodes.colors[row] : mark.color), o + 7);
+          data[o + 7] = stroke ? stroke.width : 0;
+          data.set(rgba(mark.color === null ? nodes.colors[row] : mark.color), o + 8);
+          if (stroke) paintOf(stroke.color === null ? nodes.colors[row] : stroke.color, data, o + 12);
+          writeFade(mark.minPixels, data, o + 14);
+          if (stroke && stroke.dash) {
+            data[o + 16] = stroke.dash[0];
+            data[o + 17] = stroke.dash[1];
+          }
+          data[o + 18] = mark.sweep ? mark.sweep[0] : 0;
+          data[o + 19] = mark.sweep ? mark.sweep[1] : 360;
         }
       });
       shapes.update(data, shapeCount);
@@ -372,6 +406,7 @@ export default {
             data[o + 10] = tone;
             if (mark.color !== null) paintOf(mark.color, data, o + 11);
             else data[o + 11] = data[o + 12] = 0;
+            writeFade(mark.minPixels, data, o + 13);
             count += 1;
           }
           pen += measure.advance(part) * em;
@@ -412,6 +447,7 @@ export default {
         pictureData[o + 10] = tone;
         if (mark.color !== null) paintOf(mark.color, pictureData, o + 11);
         else pictureData[o + 11] = pictureData[o + 12] = 0;
+        writeFade(mark.minPixels, pictureData, o + 13);
         count += 1;
       }
       pictures.update(pictureData, count);
@@ -435,15 +471,25 @@ export default {
 
     // The ink of the mark at `at` of `order` (a node's marks as drawn, the port among them): what
     // is drawn under its middle decides. The shapes there, from the top down to the first one
-    // that is not see-through; see-through ones mix with what is under them
+    // that is not see-through; see-through ones mix with what is under them. A picture of one
+    // color is a shape of that color; over a picture of its own colors a mark is not over the
+    // background (no halo), and what is under the picture decides
     function toneOf(order, at, ink, nodeColor) {
       if (ink === 'dark') return TONE.FIXED_DARK;
       if (ink === 'light') return TONE.FIXED_LIGHT;
       let mark = order[at];
       let over = [];
-      let base = null, onPort = false;
+      let base = null, onPort = false, covered = false;
       for (let j = at - 1; j >= 0; --j) {
         let other = order[j];
+        if (other.type === 'picture' && other.source && inBox(other, mark.x, mark.y)) {
+          if (other.color === null || (other.color & 255) < 250) {
+            covered = true;
+            continue;
+          }
+          base = other.color >>> 0;
+          break;
+        }
         if (other.type !== 'shape' || !holds(other, mark.x, mark.y)) continue;
         let color = (other.color === null ? nodeColor : other.color) >>> 0;
         let alpha = color & 255;
@@ -458,7 +504,7 @@ export default {
       if (base === null) {
         // On the background, unless see-through shapes cover most of it
         let left = over.reduce((sum, color) => sum * (1 - (color & 255) / 255), 1);
-        if (left > 0.5) return TONE.OVER;
+        if (left > 0.5 && !covered) return TONE.OVER;
         base = background;
       }
       // The node's own fill: the ink follows it when the node is highlighted
@@ -506,10 +552,26 @@ function checkMarks(marks) {
   return marks;
 }
 
-// A node's marks as they are drawn, with its port among them (a shape at the middle)
-function drawnOrder(marks) {
+// A node's marks as they are drawn (`list`: its marks, a port's stroke among them), with its
+// port among them (a shape at the middle)
+function drawnOrder(marks, list) {
   let port = {type: 'shape', port: true, kind: marks.port.kind, x: 0, y: 0, width: marks.port.size[0], height: marks.port.size[1], radius: marks.port.radius, color: null};
-  return marks.marks.slice(0, marks.under).concat(port, marks.marks.slice(marks.under));
+  return list.slice(0, marks.under).concat(port, list.slice(marks.under));
+}
+
+// The stroke of a port, as a clear shape drawn over it
+function portStroke(port) {
+  return {type: 'shape', name: 'stroke of the port', kind: port.kind, x: 0, y: 0, width: port.size[0], height: port.size[1], radius: port.radius, color: 0, stroke: port.stroke, sweep: null, minPixels: null};
+}
+
+// A mark's [from, full] CSS pixels, or 0 0 for the program's own (a full of 0 means that)
+function writeFade(fade, data, at) {
+  data[at] = fade ? fade[0] : 0;
+  data[at + 1] = fade ? Math.max(fade[1], 1e-3) : 0;
+}
+
+function inBox(mark, x, y) {
+  return Math.abs(x - mark.x) <= mark.width / 2 && Math.abs(y - mark.y) <= mark.height / 2;
 }
 
 // Whether the outline of `shape` (a laid out shape mark) holds the point x, y

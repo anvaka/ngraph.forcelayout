@@ -8,7 +8,7 @@
 //   options (optional): {theme: 'dark' | 'light', background: '#rrggbb', nodeColor: node => 0xRRGGBBAA
 //     (for ports without a color of their own), linkColor: 0xRRGGBBAA, linkArrow: true | false,
 //     springLength, margin, view: {...} (more options of createView(), as given),
-//     marks: {...} (options of markNodes)}
+//     marks: {...} (options of markNodes; its background is the page's unless they say)}
 import {createScene} from 'w-gl';
 import createGraph from 'ngraph.graph';
 import createLayout from '../../';
@@ -66,7 +66,7 @@ async function run() {
   if (options.linkColor) viewOptions.linkColor = options.linkColor;
   Object.assign(viewOptions, options.view);
   const view = createView(scene, viewOptions);
-  const drawn = view.use(markNodes, {...options.marks, marks});
+  const drawn = view.use(markNodes, {background, ...options.marks, marks});
   const fit = view.use(fitLayout);
   Object.assign(window, {view, layout, sizes, marks, graph, fit});
   fit.fit();
@@ -79,7 +79,13 @@ async function run() {
   }
   const focus = params.get('node');
   if (focus && graph.getNode(focus)) {
-    fit.zoomTo(graph.getNode(focus), {instant: true});
+    // The node at the middle, with all its marks in 80% of the canvas: its port as wide as it
+    // is at that zoom
+    const node = graph.getNode(focus);
+    const [x0, y0, x1, y1] = marks.room(node);
+    const rect = canvas.getBoundingClientRect();
+    const perUnit = 0.8 * Math.min(rect.width / (2 * Math.max(-x0, x1)), rect.height / (2 * Math.max(-y0, y1)));
+    fit.zoomTo(node, {nodePixels: marks.size(node)[0] * perUnit, exact: true, duration: 0});
     await new Promise(resolve => setTimeout(resolve, 1200));
   }
   await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));

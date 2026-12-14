@@ -97,7 +97,7 @@ const DEFAULTS = {
 };
 
 // The style module's defaults that the picture reads (see modules/style.js)
-const STYLE = {background: '#0e1624', unit: 1, alpha: [0.05 / 255, 0.5], minSize: 3.5, room: 0.7, linkWidth: 2};
+const STYLE = {background: '#0e1624', unit: 1, alpha: [0.05 / 255, 0.5], minSize: 3.5, room: 0.7, linkWidth: 1};
 // How many candidates (per label wanted) placement looks at, as the labels module
 const LOOK_AT = 12;
 

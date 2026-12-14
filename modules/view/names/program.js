@@ -9,9 +9,9 @@ import {POSITION_OF, NODE_PLANE, uprightOf} from '../programs.js';
 
 // Floats per glyph: row, x and y of the quad's lower left corner from the node's middle, the
 // height of the name's letters; the quad's width and height; the image in the atlas (left, top,
-// right, bottom); the ink, a TONE; and a color of its own instead of the ink, or 0 0 for none
-// (paintOf())
-export const STRIDE = 13;
+// right, bottom); the ink, a TONE; a color of its own instead of the ink, or 0 0 for none
+// (paintOf()); and the CSS pixels its letters fade in between, or 0 0 for the program's `least`
+export const STRIDE = 15;
 
 /**
  * A color as the glyphs and pictures take it, two floats that hold it exactly: red × 256 +
@@ -35,9 +35,9 @@ export const PAINT = `
  * The inks of a glyph. DARK and LIGHT read on the node's color, and follow it when the node is
  * highlighted (its fill changes); FIXED_DARK and FIXED_LIGHT read on something else that is in
  * the node (a badge); OVER is the ink of text over the background, with a halo of the
- * background's color around the letters.
+ * background's color around the letters; BARE the same ink without the halo.
  */
-export const TONE = {DARK: 0, LIGHT: 1, FIXED_DARK: 2, FIXED_LIGHT: 3, OVER: 4};
+export const TONE = {DARK: 0, LIGHT: 1, FIXED_DARK: 2, FIXED_LIGHT: 3, OVER: 4, BARE: 5};
 
 // (The shaders are made when a program is: text at the top of a module would stay in every
 // bundle that imports the view, used or not)
@@ -48,6 +48,7 @@ const vertexShader = () => `
   uniform float pass;
   // Device pixels: letters lower than x are not drawn, and they are at full strength from y
   uniform vec2 least;
+  uniform float pixelRatio;
   // -1 when the camera shows the scene mirrored (seen from behind): the names are turned over
   uniform float upright;
   uniform float dimAlpha;
@@ -68,6 +69,7 @@ const vertexShader = () => `
   attribute vec4 uv;
   attribute float tone;
   attribute vec2 paint;
+  attribute vec2 fade;   // CSS pixels: this glyph's own least, or 0 0
 
   varying vec2 vUv;
   varying vec4 vInk;
@@ -84,7 +86,8 @@ const vertexShader = () => `
     // pixels per unit of the scene here, as the node program measures it
     float scale = 0.5 * resolution.y * length(vec3(modelViewProjection[0][1], modelViewProjection[1][1], modelViewProjection[2][1])) / max(center.w, 1e-6);
     float letters = place.w * scale;
-    if (hasFlag(flags, 128.0) != pass || center.w <= 0.0 || letters < least.x) {
+    vec2 lowest = fade.y > 0.0 ? fade * pixelRatio : least;
+    if (hasFlag(flags, 128.0) != pass || center.w <= 0.0 || letters < lowest.x) {
       gl_Position = NOWHERE;
       return;
     }
@@ -101,11 +104,11 @@ const vertexShader = () => `
     if (tone < 1.5 && selected > 0.5 && selectedColor.a > 0.0) light = lightOn(selectedColor.rgb);
     if (tone < 1.5 && pointed > 0.5 && pointedColor.a > 0.0) light = lightOn(pointedColor.rgb);
     vec4 ink = paint.x > 0.5 ? paintColor(paint) : tone > 3.5 ? overInk : mix(darkInk, lightInk, light);
-    float alpha = clamp((letters - least.x) / max(least.y - least.x, 1e-3), 0.0, 1.0);
+    float alpha = clamp((letters - lowest.x) / max(lowest.y - lowest.x, 1e-3), 0.0, 1.0);
     // While something is selected the rest fades, as the nodes do
     if (pointed + selected + hasFlag(flags, 16.0) < 0.5) alpha *= dimAlpha;
     vInk = vec4(ink.rgb, ink.a * alpha);
-    vHalo = tone > 3.5 ? vec4(overHalo.rgb, overHalo.a * alpha) : vec4(0.0);
+    vHalo = tone > 3.5 && tone < 4.5 ? vec4(overHalo.rgb, overHalo.a * alpha) : vec4(0.0);
   }`;
 
 const fragmentShader = () => `
@@ -138,8 +141,8 @@ const QUAD = new Float32Array([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0]);
 const NO_HALO = new Float32Array(4);
 
 export function createNameProgram(gl, instancing) {
-  let info = createProgram(gl, vertexShader(), fragmentShader(), ['corner', 'place', 'size', 'uv', 'tone', 'paint'], [
-    'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'least', 'upright', 'facing', 'dimAlpha',
+  let info = createProgram(gl, vertexShader(), fragmentShader(), ['corner', 'place', 'size', 'uv', 'tone', 'paint', 'fade'], [
+    'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'least', 'pixelRatio', 'upright', 'facing', 'dimAlpha',
     'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'overInk', 'overHalo', 'atlas'
   ]);
   let quad = createBuffer(gl, QUAD);
@@ -174,6 +177,7 @@ export function createNameProgram(gl, instancing) {
       gl.uniform2f(u.resolution, drawContext.width, drawContext.height);
       gl.uniform1f(u.pass, pass);
       gl.uniform2f(u.least, look.least[0] * ratio, look.least[1] * ratio);
+      gl.uniform1f(u.pixelRatio, ratio);
       // The scene's x and y on the screen: turned the other way round when it is seen mirrored
       gl.uniform1f(u.upright, uprightOf(mvp, positions.hasDepth));
       gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);
@@ -196,9 +200,10 @@ export function createNameProgram(gl, instancing) {
       perInstance(a.uv, 4, stride, start + 6 * 4);
       perInstance(a.tone, 1, stride, start + 10 * 4);
       perInstance(a.paint, 2, stride, start + 11 * 4);
+      perInstance(a.fade, 2, stride, start + 13 * 4);
       gl.disable(gl.DEPTH_TEST);
       instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, count);
-      [a.corner, a.place, a.size, a.uv, a.tone, a.paint].forEach(location => {
+      [a.corner, a.place, a.size, a.uv, a.tone, a.paint, a.fade].forEach(location => {
         instancing.vertexAttribDivisorANGLE(location, 0);
         gl.disableVertexAttribArray(location);
       });

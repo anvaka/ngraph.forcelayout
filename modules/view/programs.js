@@ -588,7 +588,8 @@ function setLinkUniforms(gl, u, edges, drawContext, style, pass) {
   gl.uniform4fv(u.litColor, style.litColor);
   gl.uniform1f(u.dimAlpha, style.dimAlpha);
   gl.uniform3fv(u.fog, style.fog);
-  gl.uniform1f(u.width, edges.width);
+  // (CSS pixels, drawn in the canvas's)
+  gl.uniform1f(u.width, edges.width * (drawContext.pixelRatio || 1));
   gl.uniform2f(u.resolution, drawContext.width, drawContext.height);
 }
 
