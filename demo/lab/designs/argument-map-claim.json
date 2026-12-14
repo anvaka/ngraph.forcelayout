@@ -1,0 +1,139 @@
+{
+  "id": "argument-map-claim",
+  "title": "Argument map claim card: stance strip, serif claim text, vote histogram, pro/con counts",
+  "domain": "Structured debate and deliberation (argument mapping: a thesis with pros and cons, each of which can be argued in turn)",
+  "background": "#f3efe6",
+  "nodes": [
+    {
+      "id": "1",
+      "data": {
+        "kind": "thesis",
+        "ref": "§1",
+        "stance": null,
+        "text": "Cities should make public transit free at the point of use.",
+        "votes": [3, 4, 8, 14, 12],
+        "comments": 23,
+        "pros": 14,
+        "cons": 11,
+        "sources": 0
+      }
+    },
+    {
+      "id": "1.1",
+      "data": {
+        "kind": "claim",
+        "ref": "§1.1",
+        "stance": "pro",
+        "text": "Without fares, buses board through every door, so stops get shorter and the whole route runs faster.",
+        "votes": [1, 2, 6, 15, 10],
+        "comments": 12,
+        "pros": 3,
+        "cons": 2,
+        "sources": 0
+      }
+    },
+    {
+      "id": "1.2",
+      "data": {
+        "kind": "claim",
+        "ref": "§1.2",
+        "stance": "con",
+        "text": "Fare money is steady income; without it, service hinges on a budget fight every year.",
+        "votes": [4, 9, 11, 5, 2],
+        "comments": 18,
+        "pros": 2,
+        "cons": 4,
+        "sources": 0
+      }
+    },
+    {
+      "id": "1.2.1",
+      "data": {
+        "kind": "claim",
+        "ref": "§1.2.1",
+        "stance": "con",
+        "text": "On most large networks, fares already cover well under half of operating costs.",
+        "votes": [0, 2, 5, 9, 11],
+        "comments": 5,
+        "pros": 1,
+        "cons": 0,
+        "sources": 2
+      }
+    }
+  ],
+  "links": [["1.1", "1"], ["1.2", "1"], ["1.2.1", "1.2"]],
+  "elements": [
+    {
+      "name": "card",
+      "shows": "constant",
+      "where": "centred on the node position",
+      "size": "claim 230 px wide, thesis 300 px wide; height grows with the number of text lines (claim: 104 px + 18 px per line; thesis: 76 px + 20 px per line)",
+      "style": "fill #fffdf8, corner radius 6 px, claim stroke #d6cfbf 1 px, thesis stroke #2b2a28 1.5 px; soft drop shadow 0 1.5 px blur 1.6 px #3a3020 at 16%"
+    },
+    {
+      "name": "stance strip",
+      "shows": "data.stance: pro #2f7d4f, con #b5402f (relative to the parent claim, not to the thesis)",
+      "where": "full-height band along the left edge, clipped by the card's rounded corners",
+      "size": "5 px wide",
+      "style": "flat fill in the stance colour; the thesis has none"
+    },
+    {
+      "name": "thesis header band",
+      "shows": "constant 'THESIS' on the left, data.ref on the right",
+      "where": "top of the thesis card, full width, top corners rounded",
+      "size": "24 px tall; text 16 px in from each side",
+      "style": "fill #2b2a28; 'THESIS' system-ui 10 px bold, letter spacing 1.6 px, #fffdf8; ref monospace 10 px #bdb6a8"
+    },
+    {
+      "name": "stance chip",
+      "shows": "data.stance upper case ('PRO' / 'CON')",
+      "where": "claim cards only: top-left, 16 px from the left edge and 10 px from the top",
+      "size": "34 x 15 px, corner radius 3 px",
+      "style": "fill #e2efe6 for pro, #f6e1dc for con; text system-ui 9.5 px bold, letter spacing 0.8 px, in the stance colour"
+    },
+    {
+      "name": "sources hint",
+      "shows": "data.sources, only when > 0 ('2 sources')",
+      "where": "right after the stance chip, 8 px gap",
+      "size": "document pictogram 9 x 11 px, then system-ui 10 px text",
+      "style": "#9a9384 outline pictogram (1.1 px), text #9a9384"
+    },
+    {
+      "name": "reference",
+      "shows": "data.ref (the claim's position in the tree, e.g. §1.2.1)",
+      "where": "top-right, right-aligned 12 px from the right edge, on the chip's baseline",
+      "size": "monospace 10 px",
+      "style": "#9a9384"
+    },
+    {
+      "name": "claim text",
+      "shows": "data.text, wrapped at about 29 characters (claim) or 34 (thesis); at most 5 lines, then an ellipsis",
+      "where": "left-aligned 16 px from the left edge; first baseline 48 px below the top (thesis: 50 px)",
+      "size": "serif 13.5 px, line height 18 px (thesis: serif 15 px bold, line height 20 px)",
+      "style": "#23211d (thesis #1f1d1a)"
+    },
+    {
+      "name": "divider",
+      "shows": "constant",
+      "where": "14 px below the last text baseline, from 16 px in on the left to 12 px in on the right",
+      "size": "1 px",
+      "style": "#ebe5d8 (thesis #e4ddcf)"
+    },
+    {
+      "name": "vote histogram",
+      "shows": "data.votes: how many people rated the claim's impact 0, 1, 2, 3, 4",
+      "where": "footer, left, bars sit on a baseline 22 px below the divider",
+      "size": "5 bars, each 5 px wide with 2 px gaps (33 px total); tallest bar 14 px, the others scaled to it",
+      "style": "bars in the stance colour (thesis #5b5850); then 'N votes' (sum of data.votes) system-ui 10.5 px #8a8476, 7 px to the right"
+    },
+    {
+      "name": "discussion counts",
+      "shows": "data.comments, data.pros, data.cons",
+      "where": "footer, right side, on the footer baseline (20 px below the divider): speech-bubble pictogram + comments, then an up triangle + pros, then a down triangle + cons, 12 to 14 px apart",
+      "size": "pictogram 12 x 11 px, triangles 8 x 7 px, numbers system-ui 10.5 px",
+      "style": "pictogram stroke #8a8476 1.2 px, comment count #8a8476; up triangle and pros #2f7d4f; down triangle and cons #b5402f"
+    }
+  ],
+  "links_attach": "Links point from a child claim to the claim it argues about, with a filled arrowhead (10 x 8 px) at the parent. The link starts at the top-centre of the child card and ends where the straight line from there to the parent's centre crosses the parent card's border (usually its bottom edge, so several children fan into one parent). Colour and arrowhead follow the child's stance: #2f7d4f for pro, #b5402f for con, 2 px wide. A stance glyph sits at the midpoint of each link: circle 18 px across, fill #fffdf8, 1.5 px stroke in the stance colour, with '+' or '−' drawn as 2 px strokes.",
+  "notes": "Stance is relative: §1.2.1 is a con of a con, so it is red even though it helps the thesis; a reader follows colours up one level at a time. The thesis is the emphasised node: wider card, dark header band, bold larger text, dark outline, neutral grey histogram. Claim cards differ in stance colour, text length (card height), whether a sources hint is present, and their vote shape (a claim whose histogram leans left is weak, one that leans right is strong). The histogram shape is the quickest cue to which branches matter, so keep its bars even at small sizes; at about 120 px wide drop the comment and pro/con counts first, then wrap the text to fewer characters per line and clip to 3 lines."
+}

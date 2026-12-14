@@ -15,7 +15,8 @@ without knowing it. It is not part of the demo's build: the dev server serves it
 - `tools/render.mjs <look>` screenshots a look and prints its laid-out marks or its error.
   `tools/svg2png.mjs` draws a design's PNG.
 - `rounds/<n>/` records each round: what was tried, the results, the bugs and the gaps, and the
-  looks of the rounds before the latest. [Round 1](rounds/1/README.md) is the first.
+  looks of the rounds before the latest. [Round 1](rounds/1/README.md) is the first;
+  [round 2](rounds/2/README.md) reran its designs after the fixes and added four.
 - `round.workflow.js` runs a round with Claude Code's Workflow tool.
 
 ## Running it

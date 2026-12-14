@@ -1,0 +1,142 @@
+{
+  "id": "skill-tree-talent",
+  "title": "Talent tree node: hex medallion, rank pips, state frames, lock and learn badges",
+  "domain": "Games: RPG skill or talent tree (prerequisite graph)",
+  "background": "#0c0a12 (radial gradient from #211b35 at the centre to #0c0a12 at the edges)",
+  "nodes": [
+    {
+      "id": "kindle",
+      "data": {
+        "name": "Kindle",
+        "school": "fire",
+        "icon": "flame",
+        "rank": 5,
+        "maxRank": 5,
+        "state": "maxed",
+        "keystone": false,
+        "requirement": null
+      }
+    },
+    {
+      "id": "living-bomb",
+      "data": {
+        "name": "Living Bomb",
+        "school": "fire",
+        "icon": "bomb",
+        "rank": 2,
+        "maxRank": 5,
+        "state": "learning",
+        "keystone": false,
+        "requirement": null
+      }
+    },
+    {
+      "id": "ember-ward",
+      "data": {
+        "name": "Ember Ward",
+        "school": "fire",
+        "icon": "shield-flame",
+        "rank": 0,
+        "maxRank": 3,
+        "state": "available",
+        "keystone": false,
+        "requirement": null
+      }
+    },
+    {
+      "id": "combustion",
+      "data": {
+        "name": "Combustion",
+        "school": "fire",
+        "icon": "starburst",
+        "rank": 0,
+        "maxRank": 1,
+        "state": "locked",
+        "keystone": true,
+        "requirement": "requires Living Bomb 5/5"
+      }
+    }
+  ],
+  "links": [["kindle", "living-bomb"], ["kindle", "ember-ward"], ["living-bomb", "combustion"], ["ember-ward", "combustion"]],
+  "palette": {
+    "school.fire": { "frame": "#ff7a3d", "innerFrame": "#6e3420", "glyph": "gradient #ff5a1f (bottom) to #ffc46b (top)", "pip": "#ffb070", "text": "#ffd0a8", "rankText": "#ff9a5c" },
+    "school.frost (not shown)": { "frame": "#4fc3f7", "innerFrame": "#1d4a63", "glyph": "gradient #2a8bd6 to #c6f0ff", "pip": "#8fdcff", "text": "#cdeeff", "rankText": "#7fd3ff" },
+    "maxed (any school)": { "frame": "#f2c14e", "innerFrame": "#8a6a1f", "glow": "#ffb347", "glyph": "gradient #ff8a2a to #fff0c2", "pip": "#ffd66b", "text": "#ffe3a3", "rankText": "#f2c14e" },
+    "available": { "frame": "#a99cc9", "innerFrame": "#4a4166", "glyph": "#d9cff0", "pipOutline": "#8b7fae", "text": "#e4dcf5", "rankText": "#ffd166", "ring": "#ffd166" },
+    "locked": { "frame": "#3d3656", "innerFrame": "#2a2540", "fill": "gradient #1b1828 to #110f19", "glyph": "#4b4563", "text": "#7d7697", "requirement": "#8a8299" }
+  },
+  "elements": [
+    {
+      "name": "hex medallion",
+      "shows": "constant shape; colours from data.state and data.school (see palette)",
+      "where": "centred on the node position; pointy-top hexagon",
+      "size": "circumradius 42 px (73 px wide, 84 px tall); keystone 54 px (94 x 108)",
+      "style": "fill radial gradient #2d2345 (upper centre) to #15111f; outer stroke 3 px in the frame colour; second hexagon inset 6 px, stroke 1 px in innerFrame colour"
+    },
+    {
+      "name": "keystone double frame and spikes",
+      "shows": "data.keystone === true",
+      "where": "a third hexagon at circumradius 47 between the outer frame and the 42 px inner line; a short spike outward from every vertex except the bottom one (the bottom vertex is reserved for the lock badge)",
+      "size": "spikes from 57 px to 65 px from the centre, 3 px wide, round caps",
+      "style": "same colour as the frame; for locked keystones #3d3656"
+    },
+    {
+      "name": "pictogram",
+      "shows": "data.icon (one of a fixed set of vector icons: flame, bomb, shield-flame, starburst, ...)",
+      "where": "centred horizontally, 5 px above the medallion centre",
+      "size": "fits a 32 x 32 px box (40 x 40 in a keystone)",
+      "style": "filled shapes, vertical gradient in the school colours when rank > 0, gold gradient when maxed, flat #d9cff0 (unlit outline style) when available, flat #4b4563 when locked"
+    },
+    {
+      "name": "rank pips",
+      "shows": "data.rank filled out of data.maxRank",
+      "where": "a centred row inside the medallion, 25 px below the centre (just above the bottom vertex)",
+      "size": "diamonds 6 x 6 px, 8 px apart centre to centre; at most 5 (above 5, show the rank text only)",
+      "style": "filled pips in the pip colour; empty pips are 1 px outlines (#6e5a78 for a learning node, #8b7fae for an available one); a 1-rank node shows no pips"
+    },
+    {
+      "name": "state glow",
+      "shows": "data.state === 'maxed'",
+      "where": "behind the medallion, following the outline",
+      "size": "8 px stroke blurred with a 6 px Gaussian",
+      "style": "#ffb347 at 55% opacity; can be approximated with 3 concentric strokes at 30%, 18%, 8% opacity"
+    },
+    {
+      "name": "learnable ring",
+      "shows": "data.state === 'available' (prerequisites met and a point is free)",
+      "where": "hexagon outside the medallion",
+      "size": "circumradius 49 px",
+      "style": "stroke #ffd166 1.5 px, dash 4 4, 85% opacity; in a live product it rotates slowly"
+    },
+    {
+      "name": "learn badge",
+      "shows": "data.state === 'available'",
+      "where": "centred on the upper-right vertex of the medallion",
+      "size": "circle 19 px across",
+      "style": "fill #ffd166, 2 px stroke in the background colour #0c0a12 (cut-out look), plus sign #2a1f0a 2.4 px round caps"
+    },
+    {
+      "name": "lock badge",
+      "shows": "data.state === 'locked'",
+      "where": "centred on the bottom vertex of the medallion",
+      "size": "circle 22 px across; padlock glyph 9 x 11 px",
+      "style": "fill #1a1726, stroke #5a5470 1.5 px, padlock #9a92b4"
+    },
+    {
+      "name": "name plate",
+      "shows": "data.name, upper case",
+      "where": "centred below the medallion, top edge 9 px below the bottom vertex (18 px for a keystone, to clear the lock badge)",
+      "size": "18 px tall, width = text width + 20 px; text serif 11 px, letter spacing 1.4 px",
+      "style": "plate fill #0b0912 at 92%, 1 px stroke in the frame colour at 50%, rounded 3 px; text in the state's text colour"
+    },
+    {
+      "name": "rank or requirement line",
+      "shows": "'rank/maxRank' plus ' · MAX' when maxed or ' · learn' when available; for locked nodes data.requirement instead",
+      "where": "centred, baseline 14 px below the name plate",
+      "size": "monospace 10 px; the requirement is serif italic 10.5 px",
+      "style": "rankText colour of the state; 3 px halo in #0c0a12 drawn under the glyphs (paint-order stroke) so it stays legible over links"
+    }
+  ],
+  "links_attach": "Links are drawn under the nodes as straight lines from centre to centre, so the opaque medallion hides the part inside it and the line appears to meet the hexagon outline wherever it points (any side). Name plates are also opaque, so a link that passes under a plate is hidden there. Direction is shown by one chevron at the link's midpoint pointing from the prerequisite to the unlocked talent, not by an arrowhead. Three link styles follow the child's state: active (child has rank > 0): 12 px blurred under-glow #ff7a3d at 35%, 5 px #ff8a3d core and 1.6 px #ffe2b8 highlight, chevron #fff1d6 2.4 px; open (child is available): 3 px #7d71a0, chevron #c9bfe6; locked: 2 px #3d3656 dashed 5 5, no chevron.",
+  "notes": "The state machine drives everything: locked -> available -> learning -> maxed, and the frame, glyph colour, badges and the link into the node all change with it, so a player can read the whole tree's progress from colour alone. The school (fire, frost, arcane...) picks the hue family; maxed overrides it with gold so that finished branches read as one. Emphasis is the keystone: a larger medallion with a double frame and spikes, used for the few capstone talents. At 60 px the plate text drops out first, then the pips; the medallion, pictogram and badges must still say what state the node is in. Decorative circles in the background of the mockup are not part of the node."
+}

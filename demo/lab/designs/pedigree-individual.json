@@ -1,0 +1,130 @@
+{
+  "id": "pedigree-individual",
+  "title": "Pedigree individual: sex symbol, condition fills, carrier dot, deceased slash, proband arrow",
+  "domain": "Clinical genetics: family history pedigree (standard notation)",
+  "background": "#fbfaf6",
+  "nodes": [
+    {
+      "id": "I-1",
+      "data": {
+        "kind": "person",
+        "label": "I-1",
+        "sex": "male",
+        "deceased": true,
+        "ageText": "d. 2009 · 71 y",
+        "conditions": [
+          { "key": "prostate", "onset": "prostate ca. 64" },
+          { "key": "pancreatic", "onset": "pancreatic ca. 70" }
+        ],
+        "carrier": false,
+        "proband": false,
+        "test": null
+      }
+    },
+    {
+      "id": "I-2",
+      "data": {
+        "kind": "person",
+        "label": "I-2",
+        "sex": "female",
+        "deceased": false,
+        "ageText": "82 y",
+        "conditions": [],
+        "carrier": true,
+        "proband": false,
+        "test": "E+ BRCA2"
+      }
+    },
+    {
+      "id": "U-1",
+      "data": { "kind": "union", "note": "junction where the partner line meets the descent line; drawn as nothing" }
+    },
+    {
+      "id": "II-1",
+      "data": {
+        "kind": "person",
+        "label": "II-1",
+        "sex": "female",
+        "deceased": false,
+        "ageText": "52 y",
+        "conditions": [ { "key": "breast", "onset": "breast ca. 44" } ],
+        "carrier": false,
+        "proband": true,
+        "test": "E+ BRCA2"
+      }
+    },
+    {
+      "id": "II-2",
+      "data": {
+        "kind": "person",
+        "label": "II-2",
+        "sex": "male",
+        "deceased": false,
+        "ageText": "49 y",
+        "conditions": [],
+        "carrier": false,
+        "proband": false,
+        "test": "E− BRCA2"
+      }
+    }
+  ],
+  "links": [["I-1", "U-1"], ["I-2", "U-1"], ["U-1", "II-1"], ["U-1", "II-2"]],
+  "legend": {
+    "prostate": { "label": "prostate cancer", "color": "#2f5d8a" },
+    "pancreatic": { "label": "pancreatic cancer", "color": "#c98a1b" },
+    "breast": { "label": "breast cancer", "color": "#b8475f" }
+  },
+  "elements": [
+    {
+      "name": "symbol",
+      "shows": "data.sex: male = square, female = circle, unknown = diamond (square rotated 45°)",
+      "where": "centred on the node position",
+      "size": "44 px across (square side, circle diameter, diamond's distance between opposite corners is also 44)",
+      "style": "fill #ffffff, stroke #1d1d1b 2 px, no rounding, no shadow"
+    },
+    {
+      "name": "condition fill",
+      "shows": "data.conditions[].key, colour from legend[key].color",
+      "where": "inside the symbol, clipped to its shape, drawn before the outline",
+      "size": "1 condition fills the whole symbol; 2 conditions split it into left and right halves (first condition on the left); 3 or 4 split it into quadrants clockwise from top-left",
+      "style": "flat fills, colours #2f5d8a, #c98a1b, #b8475f in the example; no gradient"
+    },
+    {
+      "name": "carrier dot",
+      "shows": "data.carrier === true",
+      "where": "centre of the symbol",
+      "size": "13 px diameter (30% of the symbol)",
+      "style": "fill #1d1d1b; on a dark condition fill use #ffffff instead"
+    },
+    {
+      "name": "deceased slash",
+      "shows": "data.deceased === true",
+      "where": "diagonal from lower-left to upper-right through the centre, drawn over fill and outline",
+      "size": "overshoots the symbol by 10 px at each end (from (-32, 32) to (32, -32) relative to the centre)",
+      "style": "stroke #1d1d1b 2 px, butt caps"
+    },
+    {
+      "name": "proband arrow",
+      "shows": "data.proband === true",
+      "where": "points at the lower-left of the symbol from outside, along the 225° direction; the tip stops 3 px from the outline",
+      "size": "shaft 33 px long, triangular head 11 px long and 10 px wide; letter 'P' 6 px beyond the tail",
+      "style": "stroke and head #1d1d1b, shaft 1.8 px; 'P' serif 13 px bold #1d1d1b"
+    },
+    {
+      "name": "id label",
+      "shows": "data.label (generation in Roman numerals, then the person's number in that generation)",
+      "where": "centred under the symbol, first baseline 24 px below the symbol's bottom edge",
+      "size": "serif 12 px",
+      "style": "bold, #1d1d1b"
+    },
+    {
+      "name": "detail lines",
+      "shows": "data.ageText, then one line per data.conditions[].onset, then data.test",
+      "where": "centred under the id label, one line every 14 px",
+      "size": "serif 11 px for age and onset; monospace 10.5 px for the test line",
+      "style": "#3b3833 regular; empty fields produce no line (the block never leaves gaps)"
+    }
+  ],
+  "links_attach": "Links are orthogonal, never diagonal, and have no arrows. A partner link leaves the left or right midpoint of the symbol horizontally (whichever side faces the partner) and ends at the union junction, which sits on the straight line between the partners. A child link leaves the union straight down, runs horizontally along a sibship line placed between the generations (below the parents' longest detail block), and drops vertically into the top-centre of each child's symbol. Stroke #1d1d1b 1.6 px, square caps. The union node itself is never drawn; it is only the point where those three runs meet. A consanguineous partnership is shown by doubling the partner line (two strokes 3 px apart).",
+  "notes": "This is a notation-first style: shape, fill and marks carry all meaning, so it stays readable in print and in black and white (use hatching instead of colour when printing in greyscale: one hatch angle per condition). Everything is attached to one 44 px symbol, so the node's footprint is the symbol plus a text block below it whose height depends on how many detail lines exist; the layout should reserve width of about 120 px per person. Emphasis is only ever the proband arrow; never enlarge or colour a person to highlight them, because fill means 'affected'. The generation numerals at the far left (serif 18 px #9a9488) and the key on the right belong to the diagram, not to a node, but the key must list exactly the conditions that occur in the drawing. Variation between nodes: sex, number of conditions (0 to 4), carrier, deceased, proband, presence of a test result. Not shown in the mockup but part of the same notation: pregnancy (symbol with 'P' inside), adopted (square brackets around the symbol), twins (child links from one point), unknown sex (diamond)."
+}
