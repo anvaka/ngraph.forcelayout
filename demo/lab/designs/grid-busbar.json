@@ -1,0 +1,132 @@
+{
+  "id": "grid-busbar",
+  "title": "Power grid single-line diagram: busbar with breaker ports, generator and transformer symbols",
+  "domain": "Power systems / substation SCADA (single-line diagram of a 132/33 kV substation)",
+  "background": "#0b1116 with a dot grid every 20px (dots r 0.8, #1a2530)",
+  "nodes": [
+    { "id": "wf_hollins", "data": { "kind": "generator", "name": "WF-HOLLINS", "source": "Wind", "output_mw": 84, "capacity_mw": 120, "nominal_kv": 132 } },
+    { "id": "nfd_132_a", "data": {
+        "kind": "busbar", "name": "NFD-132-A", "nominal_kv": 132, "voltage_kv": 133.8, "pu": 1.01, "energized": true, "alarms": 0,
+        "ports": [
+          { "to": "wf_hollins", "side": "top", "breaker": "closed" },
+          { "to": "L-214 ASHBY", "side": "top", "breaker": "open", "outside_excerpt": true },
+          { "to": "L-219 KELSO", "side": "bottom", "breaker": "closed", "outside_excerpt": true, "flow_mw": 23 },
+          { "to": "t2", "side": "bottom", "breaker": "closed" }
+        ] } },
+    { "id": "t2", "data": { "kind": "transformer", "name": "T2", "hv_kv": 132, "lv_kv": 33, "rating_mva": 60, "loading_pct": 78 } },
+    { "id": "nfd_33_b", "data": {
+        "kind": "busbar", "name": "NFD-33-B", "nominal_kv": 33, "voltage_kv": 33.4, "pu": 1.01, "energized": true, "alarms": 1,
+        "ports": [
+          { "to": "t2", "side": "top", "breaker": "closed" },
+          { "to": "F1 MILL RD", "side": "bottom", "breaker": "closed", "outside_excerpt": true, "flow_mw": 34 },
+          { "to": "F2 QUARRY", "side": "bottom", "breaker": "tripped", "outside_excerpt": true, "flow_mw": 0 },
+          { "to": "F3 STATION RD", "side": "bottom", "breaker": "closed", "outside_excerpt": true, "flow_mw": 27 }
+        ] } }
+  ],
+  "links": [
+    ["wf_hollins", "nfd_132_a"],
+    ["nfd_132_a", "t2"],
+    ["t2", "nfd_33_b"]
+  ],
+  "link_data": [
+    { "from": "wf_hollins", "to": "nfd_132_a", "flow_mw": 84, "kv": 132 },
+    { "from": "nfd_132_a", "to": "t2", "flow_mw": 61, "kv": 132 },
+    { "from": "t2", "to": "nfd_33_b", "flow_mw": 61, "kv": 33 }
+  ],
+  "voltage_colors": { "400": "#ff5a5f", "275": "#c084fc", "132": "#3fa7ff", "33": "#36d399", "11": "#f5c542", "dead": "#4a5561" },
+  "elements": [
+    {
+      "name": "bus_bar",
+      "shows": "data.nominal_kv as colour; the number of ports as length",
+      "where": "a horizontal bar centred on the node's y. Its left end is the node's anchor; the label block hangs to the left of it",
+      "size": "6px thick. Length = (last port x - first port x) + 55px before the first port + 60px after the last; at least 120px. The mockup bars are 415px and 340px",
+      "style": "fill = voltage colour (132 kV #3fa7ff, 33 kV #36d399); corner radius 1px; dead bus (energized false) #4a5561"
+    },
+    {
+      "name": "bus_halo",
+      "shows": "state: normal or alarm",
+      "where": "behind bus_bar, 4px larger on every side",
+      "size": "bar length + 8px by 14px; corner radius 3px",
+      "style": "normal: voltage colour at 12% fill, no stroke. Alarm (data.alarms > 0): #ffb020 at 10% fill with a 1px dashed stroke (4 3) of #ffb020 at 75%. Selected: 1px solid #e6edf3 stroke"
+    },
+    {
+      "name": "bus_name",
+      "shows": "data.name",
+      "where": "right-aligned 15px left of the bar's left end; baseline 3px below the bar's centre line",
+      "size": "monospace 12px",
+      "style": "monospace, 12px, bold, #e6edf3"
+    },
+    {
+      "name": "bus_reading",
+      "shows": "data.voltage_kv + ' kV · ' + data.pu + ' pu'",
+      "where": "right-aligned under bus_name, baseline 14px lower",
+      "size": "monospace 10px",
+      "style": "monospace, 10px, voltage colour"
+    },
+    {
+      "name": "alarm_badge",
+      "shows": "data.alarms > 0 (when 2 or more: an amber pill with a triangle and the count)",
+      "where": "8px left of the start of bus_name, vertically centred on its cap height",
+      "size": "triangle 17px wide, 14.5px tall",
+      "style": "fill #ffb020; the exclamation mark is cut out in the background colour #0b1116"
+    },
+    {
+      "name": "port",
+      "shows": "one per link (and one per entry of data.ports that goes outside the excerpt)",
+      "where": "on the top or bottom face of the bar (port.side). A 2px stub 12px long leaves the bar, then a breaker square. The link continues from the square's far side. Ports are spaced at least 40px apart and ordered by the x of their neighbour so that the links do not cross",
+      "size": "stub 2x12px; breaker 10x10px",
+      "style": "stub in the bus voltage colour"
+    },
+    {
+      "name": "breaker",
+      "shows": "port.breaker: closed, open or tripped",
+      "where": "the square at the end of each port stub",
+      "size": "10x10px",
+      "style": "closed: solid square in the voltage colour. Open: hollow square, 1.6px stroke in the voltage colour, background fill. Tripped: hollow square, 1.8px stroke #ffb020"
+    },
+    {
+      "name": "breaker_tag",
+      "shows": "'OPEN' when open, 'TRIP' when tripped; nothing when closed",
+      "where": "5px right of the breaker square, baseline 1.5px above the square's bottom edge",
+      "size": "monospace 8.5px",
+      "style": "monospace, 8.5px, bold; OPEN #8b98a5, TRIP #ffb020"
+    },
+    {
+      "name": "generator_disc",
+      "shows": "kind == 'generator'",
+      "where": "centred on the node position",
+      "size": "radius 18px",
+      "style": "fill #0b1116, stroke 2px in the voltage colour; inside, one period of a sine wave 24px wide and 20px tall, 2px stroke, round caps"
+    },
+    {
+      "name": "generator_text",
+      "shows": "data.name; then data.source + ' · ' + output_mw + ' / ' + capacity_mw + ' MW'",
+      "where": "left-aligned 10px right of the disc; name baseline 4px above the centre, second line 14px lower",
+      "size": "name monospace 12px bold; second line monospace 9.5px",
+      "style": "name #e6edf3; second line #8b98a5"
+    },
+    {
+      "name": "output_bar",
+      "shows": "output_mw / capacity_mw (generator) or loading_pct / 100 (transformer)",
+      "where": "under the second text line, 6px below its baseline, left-aligned with it",
+      "size": "80x4px, radius 2px",
+      "style": "track #1e2a35. Fill: generator = voltage colour. Transformer: under 75% the HV colour, 75 to 100% #ffb020, over 100% #ff5a5f. For a transformer the percentage follows the bar (monospace 9.5px bold, same colour as the fill)"
+    },
+    {
+      "name": "transformer_windings",
+      "shows": "kind == 'transformer'; hv_kv and lv_kv as the two colours",
+      "where": "two circles stacked vertically, centres 18px apart, centred on the node position; HV winding on the side of the HV link",
+      "size": "radius 14px each; total 28x46px",
+      "style": "no fill; 2px strokes, the upper one in the HV colour (#3fa7ff), the lower in the LV colour (#36d399)"
+    },
+    {
+      "name": "transformer_text",
+      "shows": "data.name; then hv_kv + '/' + lv_kv + ' kV · ' + rating_mva + ' MVA'",
+      "where": "left-aligned 12px right of the windings; name baseline level with the upper circle's centre + 4px",
+      "size": "same as generator_text",
+      "style": "same as generator_text"
+    }
+  ],
+  "links_attach": "Links are orthogonal and in the mockup purely vertical. On a busbar each link gets its own port on the top or bottom face (stub + breaker square) and leaves from the square's far side. On a generator a link meets the circle at its bottom (or top); on a transformer the HV link meets the top of the upper circle and the LV link the bottom of the lower circle. No arrowheads. Lines are 2px in the voltage colour of their side. Lines behind an open or tripped breaker are dead: #4a5561. The direction of power flow is a 9px chevron drawn on the line halfway along (a lighter tint of the line colour, 1.8px), with the MW reading (monospace 9.5px #8b98a5) 9px to its right. Links to equipment outside the view fade to transparent over 50px and end with the far end's name (monospace 10px bold #8b98a5) under the fade.",
+  "notes": "The busbar is the main node here: a very wide, thin node whose length comes from its number of connections, with ports on both long faces. For layout its box is the label block plus the bar, for example 540x40px for NFD-132-A, and its links should leave vertically. Generators and transformers are compact (about 36x36px and 28x46px plus their text on the right, about 160x50px in all). Only the voltage level sets the colour; state sets everything else: open, tripped or closed breaker, the alarm outline and badge, a grey bar for a dead bus, and amber or red on the loading bar. The substation caption at the top left is context, not part of a node."
+}

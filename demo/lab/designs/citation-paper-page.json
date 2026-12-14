@@ -1,0 +1,94 @@
+{
+  "id": "citation-paper-page",
+  "title": "Citation map: a page with a folded corner, sized by citations and shaded by year, with the citation count inside and an author-year label below",
+  "domain": "Scholarly citation graphs / literature maps (as in Connected Papers, Litmaps, ResearchRabbit). x is the publication year",
+  "background": "#ffffff",
+  "nodes": [
+    { "id": "bahdanau2014", "data": { "first_author": "Bahdanau", "year": 2014, "title": "Neural Machine Translation by Jointly Learning to Align and Translate", "venue": "ICLR", "preprint": false, "citations": 31750, "citations_per_year": [50, 400, 1200, 2300, 3400, 4000, 4100, 3800, 3300, 2900, 2600, 2300, 1400], "seed": false, "saved": true } },
+    { "id": "vaswani2017", "data": { "first_author": "Vaswani", "year": 2017, "title": "Attention Is All You Need", "venue": "NeurIPS", "preprint": false, "citations": 171930, "citations_per_year": [30, 1500, 4800, 9600, 15000, 22000, 32000, 38000, 34000, 15000], "seed": true, "saved": true } },
+    { "id": "devlin2019", "data": { "first_author": "Devlin", "year": 2019, "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding", "venue": "NAACL", "preprint": false, "citations": 128200, "citations_per_year": [200, 6000, 13000, 18000, 22000, 24000, 21000, 16000, 8000], "seed": false, "saved": false } },
+    { "id": "kaplan2020", "data": { "first_author": "Kaplan", "year": 2020, "title": "Scaling Laws for Neural Language Models", "venue": "arXiv", "preprint": true, "citations": 5900, "citations_per_year": [200, 400, 700, 1200, 1400, 1300, 700], "seed": false, "saved": false } }
+  ],
+  "links": [["vaswani2017", "bahdanau2014"], ["devlin2019", "vaswani2017"], ["kaplan2020", "vaswani2017"]],
+  "elements": [
+    {
+      "name": "page",
+      "shows": "data.citations as size; data.year as fill colour; data.preprint as outline style",
+      "where": "centred on the node position",
+      "size": "width w = clamp(16 + 0.12 x sqrt(citations), 20, 72) px; height 1.3w. The mockup has 65.8x85.5 (172k), 59x76.7 (128k), 37.4x48.6 (31.8k) and 25.2x32.8 (5.9k)",
+      "style": "A rectangle whose top-right corner is cut off at 0.24w. Published: fill by year (2014 #c7d9f2, 2016 #9dbce8, 2017 #5f8fd3, 2018 #5383cb, 2019 #4676c0, 2020 #3a68b0, 2022 #2a5297, 2024 and later #1d3d75), 1px stroke #1e3a6e at 45%. Preprint: fill #ffffff, 1.5px dashed stroke (3 2) in the year colour"
+    },
+    {
+      "name": "fold",
+      "shows": "constant",
+      "where": "the cut corner: a right triangle with legs 0.24w, its right angle pointing into the page",
+      "size": "0.24w",
+      "style": "published: fill #ffffff at 55% (a lighter flap), same stroke as the page. Preprint: no fill, 1.2px solid stroke in the year colour"
+    },
+    {
+      "name": "count_inside",
+      "shows": "data.citations, abbreviated (172k, 128k, 31.8k, 5.9k)",
+      "where": "centred in the page, baseline at centre + 0.35 x font size. Only when w >= 40px",
+      "size": "system-ui, font size 0.25w (16.4px on the largest page)",
+      "style": "bold; #ffffff on pages from 2017 on, #1f2937 on lighter pages"
+    },
+    {
+      "name": "text_lines",
+      "shows": "constant decoration, only when w >= 40px",
+      "where": "two horizontal lines inside the page at 0.2h and 0.12h above the bottom edge, inset 0.2w from the left; the lower one stops 0.38w from the right",
+      "size": "1.5px thick",
+      "style": "round caps; #ffffff at 45% on dark pages, #1e3a6e at 45% on light pages"
+    },
+    {
+      "name": "count_above",
+      "shows": "data.citations, abbreviated, when w < 40px (the number does not fit inside)",
+      "where": "centred above the page, baseline 5px above its top edge",
+      "size": "system-ui 10px",
+      "style": "bold, #4b5563, with a 3px white halo"
+    },
+    {
+      "name": "saved_ribbon",
+      "shows": "data.saved == true (the paper is in the user's library)",
+      "where": "hangs from the page's top edge, its left side max(4px, 0.14w) in from the page's left edge, starting 1.5px above the edge",
+      "size": "7px wide, max(10px, 0.2h) long, with a 3px V notch at the bottom",
+      "style": "fill #10b981, 1px white stroke"
+    },
+    {
+      "name": "seed_frame",
+      "shows": "data.seed == true (a paper the user started the map from)",
+      "where": "a rectangle 5px outside the page on every side, with a tab centred on its top edge",
+      "size": "frame (w+10) x (h+10), radius 4px; tab 34x14px, radius 2px",
+      "style": "frame: no fill, 2.5px stroke #e8590c. Tab: fill #e8590c with 'SEED' in system-ui 8.5px bold, letter spacing 0.8px, #ffffff"
+    },
+    {
+      "name": "byline",
+      "shows": "data.first_author + ' et al.' in bold, then ' ' + data.year in regular weight",
+      "where": "centred under the page (or under seed_frame), baseline 15px below its bottom edge",
+      "size": "system-ui 12.5px",
+      "style": "author bold #111827; year #6b7280; a 3px white halo so that links behind stay readable"
+    },
+    {
+      "name": "title",
+      "shows": "data.title, wrapped to at most 2 lines of about 30 characters; the second line ends with '…' when cut",
+      "where": "centred, each line 14px below the previous one",
+      "size": "serif 11.5px",
+      "style": "serif, italic, #374151, 3px white halo"
+    },
+    {
+      "name": "venue_chip",
+      "shows": "data.venue",
+      "where": "the left item of a row centred under the title; its top 6px below the last title baseline",
+      "size": "height 14px; width = text width + 10px; radius 3px",
+      "style": "published: fill #eef2f7, no stroke. Preprint: fill #ffffff, 1px dashed stroke (2.5 1.5) #94a3b8. Text system-ui 9.5px bold #475569"
+    },
+    {
+      "name": "citation_sparkline",
+      "shows": "data.citations_per_year, one bar per year since publication; the last bar is the year so far",
+      "where": "6px right of venue_chip, bottoms aligned 1px above the chip's bottom",
+      "size": "bars 3px wide, 1px gaps, the tallest 12px",
+      "style": "fill #94a3b8; the last (unfinished) year #cbd5e1"
+    }
+  ],
+  "links_attach": "A link points from the citing paper (newer, usually to the right) to the cited one. It is a straight line between the two centres, clipped where it leaves the outline (the page, or seed_frame when there is one) plus a 3px gap at each end. Line 1.3px #a3acb9; filled arrowhead 8px #8792a2 at the cited end only. Links are drawn under all labels; the white text halos keep labels readable when a link passes behind them.",
+  "notes": "The x position stands for the year (the mockup uses 85px per year, with an axis at the bottom); y is free. Size, colour and dashed/solid outline all come from data, so the papers read at a glance: big = highly cited, dark = recent, dashed = not peer reviewed. The label sits below the page rather than beside it, because the links come in from the right and would cut through a label placed there. The node's box for layout is the page plus the label block: about 150x110px for 'Vaswani et al.', 160x125px for two-line titles. When zoomed out, keep only the page and the byline."
+}

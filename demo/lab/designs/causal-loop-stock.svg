@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="260" viewBox="0 0 720 260">
+  <defs>
+    <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,1 L10,5 L0,9 L2.6,5 Z" fill="#4a4640"/>
+    </marker>
+    <marker id="ahs" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,1 L10,5 L0,9 Z" fill="#7a746b"/>
+    </marker>
+  </defs>
+  <rect width="720" height="260" fill="#f7f3ea"/>
+  <g transform="translate(0,-50)">
+
+  <!-- ===== links (curved, polarity sign by the arrowhead) ===== -->
+  <g fill="none" stroke="#4a4640" stroke-width="1.4" marker-end="url(#ah)">
+    <path d="M360,120 L360,213"/>
+    <path d="M196,213 Q252,150 304,224"/>
+    <path d="M304,242 Q252,305 196,248"/>
+    <path d="M524,213 Q468,150 416,224"/>
+    <path d="M416,242 Q468,305 524,248"/>
+  </g>
+  <g font-family="system-ui, sans-serif" font-size="16" font-weight="700" text-anchor="middle">
+    <text x="371" y="206" fill="#2563a8">+</text>
+    <text x="307" y="211" fill="#2563a8">+</text>
+    <text x="198" y="273" fill="#c0392b">−</text>
+    <text x="413" y="211" fill="#2563a8">+</text>
+    <text x="522" y="273" fill="#2563a8">+</text>
+  </g>
+
+  <!-- loop markers (graph annotations, not node elements) -->
+  <g fill="none" stroke="#7a746b" stroke-width="1.3" marker-end="url(#ahs)">
+    <path d="M244.5,241.5 A11,11 0 1 1 255.5,241.5"/>
+    <path d="M475.5,241.5 A11,11 0 1 0 464.5,241.5"/>
+  </g>
+  <g font-family="serif" text-anchor="middle" fill="#5a5650">
+    <text x="250" y="236.5" font-size="12" font-weight="700">B</text>
+    <text x="470" y="236.5" font-size="12" font-weight="700">R</text>
+    <text x="250" y="260" font-size="11" font-style="italic">Depletion</text>
+    <text x="470" y="260" font-size="11" font-style="italic">Contagion</text>
+  </g>
+
+  <!-- ===== node: policy lever (bare word + slider underline) ===== -->
+  <g>
+    <text x="360" y="96" font-family="serif" font-size="16" font-weight="700" fill="#2d6a4f" text-anchor="middle">Contacts per day</text>
+    <line x1="298" y1="106" x2="422" y2="106" stroke="#2d6a4f" stroke-opacity="0.28" stroke-width="2" stroke-linecap="round"/>
+    <line x1="298" y1="106" x2="347.6" y2="106" stroke="#2d6a4f" stroke-width="2" stroke-linecap="round"/>
+    <circle cx="347.6" cy="106" r="4.6" fill="#2d6a4f" stroke="#f7f3ea" stroke-width="1.5"/>
+    <text x="430" y="110" font-family="monospace" font-size="10.5" fill="#2d6a4f">8 /day</text>
+  </g>
+
+  <!-- ===== node: auxiliary variable (bare word) ===== -->
+  <text x="360" y="236" font-family="serif" font-size="16" fill="#2b2a28" text-anchor="middle">Infection rate</text>
+
+  <!-- ===== node: stock "Susceptible" (75 % full) ===== -->
+  <g>
+    <rect x="40" y="200" width="150" height="60" rx="2" fill="#fcfaf5"/>
+    <rect x="40.8" y="215" width="148.4" height="44.2" fill="#d6e2eb"/>
+    <rect x="40" y="200" width="150" height="60" rx="2" fill="none" stroke="#2b2a28" stroke-width="1.6"/>
+    <text x="115" y="234" font-family="serif" font-size="16" font-weight="700" fill="#2b2a28" text-anchor="middle">Susceptible</text>
+    <text x="109" y="251" font-family="monospace" font-size="10.5" fill="#4f5d68" text-anchor="middle">37,600 people</text>
+    <path d="M154,245.5 L162,245.5 L158,251.5 Z" fill="#4f5d68"/>
+  </g>
+
+  <!-- ===== node: stock "Infected" (25 % full) ===== -->
+  <g>
+    <rect x="530" y="200" width="150" height="60" rx="2" fill="#fcfaf5"/>
+    <rect x="530.8" y="245" width="148.4" height="14.2" fill="#d6e2eb"/>
+    <rect x="530" y="200" width="150" height="60" rx="2" fill="none" stroke="#2b2a28" stroke-width="1.6"/>
+    <text x="605" y="234" font-family="serif" font-size="16" font-weight="700" fill="#2b2a28" text-anchor="middle">Infected</text>
+    <text x="599" y="251" font-family="monospace" font-size="10.5" fill="#4f5d68" text-anchor="middle">12,400 people</text>
+    <path d="M644,251.5 L652,251.5 L648,245.5 Z" fill="#4f5d68"/>
+  </g>
+  </g>
+</svg>
