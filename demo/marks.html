@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+    <title>Nodes made of marks</title>
+    <meta name="description" content="Graph nodes composed of a shape, texts and pictures, placed by three relations. The layout keeps every part of a node clear of the others.">
+    <meta name="theme-color" content="#0e1624">
+    <style>
+* {
+  box-sizing: border-box;
+}
+html, body {
+  overscroll-behavior: none;
+}
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: #e6ebf2;
+  margin: 0;
+  background: #0e1624;
+  overflow: hidden;
+}
+canvas#cnv {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+button:focus-visible, a:focus-visible, summary:focus-visible {
+  outline: 2px solid #7fe7ef;
+  outline-offset: 1px;
+}
+.panel {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  width: 480px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #33415a transparent;
+  padding: 14px 16px;
+  background: #151e2d;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  touch-action: pan-x pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+.panel > * {
+  flex: none;
+}
+.panel h1 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.panel p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: #b9c3d2;
+}
+.panel code {
+  font-size: 13px;
+  color: #e6ebf2;
+}
+.looks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.looks button, .actions button {
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.2;
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+.looks button[aria-pressed='true'] {
+  background: #202b3d;
+  border-color: rgba(127, 231, 239, 0.55);
+}
+.actions button {
+  background: #202b3d;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+.looks button:active, .actions button:active {
+  background: #2a374d;
+}
+@media (hover: hover) {
+  .looks button:hover, .actions button:hover {
+    background: #2a374d;
+  }
+}
+pre {
+  margin: 0;
+  padding: 10px 12px;
+  font: 12px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: #dbe3ee;
+  background: #0e1624;
+  border-radius: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #33415a transparent;
+  tab-size: 2;
+}
+details summary {
+  cursor: pointer;
+  font-size: 14px;
+  color: #b9c3d2;
+  padding: 4px 0;
+}
+details pre {
+  margin-top: 8px;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.credit {
+  font-size: 13px;
+}
+.credit a {
+  color: #9fd8ff;
+}
+.no-webgl canvas#cnv, .no-webgl .panel {
+  display: none;
+}
+.no-webgl-note {
+  display: none;
+  padding: 24px;
+}
+.no-webgl .no-webgl-note {
+  display: block;
+}
+
+@media (pointer: coarse), (max-width: 640px), (max-height: 520px) {
+  .looks button, .actions button {
+    min-height: 44px;
+  }
+}
+
+/* A phone: the panel lies along the bottom, the looks are one row to swipe, and the code is
+   under them */
+@media (max-width: 640px) {
+  .panel {
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+    width: auto;
+    max-width: none;
+    max-height: 48dvh;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    gap: 10px;
+    border-radius: 14px 14px 0 0;
+    border-width: 1px 0 0;
+  }
+  .panel h1, .panel .intro {
+    display: none;
+  }
+  .looks {
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin: 0 -12px;
+    padding: 0 12px;
+  }
+  .looks button {
+    flex: none;
+    white-space: nowrap;
+    background: #202b3d;
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+  pre {
+    font-size: 11px;
+  }
+}
+    </style>
+  </head>
+  <body>
+    <noscript>
+      <strong>This page draws a graph with JavaScript: please turn JavaScript on to see it.</strong>
+    </noscript>
+    <p class='no-webgl-note'>This page draws with WebGL, and this browser has it turned off.</p>
+    <main><canvas id='cnv'></canvas></main>
+    <aside class='panel'>
+      <h1>Nodes made of marks</h1>
+      <p class='intro'>Each node here is a few marks: a shape, a text, a picture. A look places them with three relations, <code>around</code>, <code>stack</code> and <code>pin</code>, and returns the shape that links end at. The layout keeps all marks of a node clear of the other nodes.</p>
+      <div class='looks' id='looks' role='group' aria-label='Looks'></div>
+      <pre id='code' aria-label='The code of this look'></pre>
+      <details>
+        <summary>How a look is used</summary>
+        <pre id='wiring'></pre>
+      </details>
+      <div class='actions'>
+        <button type='button' id='whole'>Whole graph</button>
+      </div>
+      <p class='credit'>Pieces: Colin M.L. Burnett (<a href='pieces/cburnett/LICENSE.txt' target='_blank' rel='noopener'>BSD</a>). Drawing: <a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/modules/view' target='_blank' rel='noopener'>ngraph.forcelayout view</a>.</p>
+    </aside>
+    <script type='module' src='./src/marks/main.js'></script>
+  </body>
+</html>

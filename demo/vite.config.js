@@ -38,12 +38,14 @@ export default defineConfig({
   },
   // The dev server may serve files from the whole repository, not only demo/
   server: { port: 8080, host: true, fs: { allow: [libraryRoot] } },
-  // Two pages: the demo, and the chess openings map (chess.html), which stands on its own
+  // Three pages: the demo, the chess openings map (chess.html), which stands on its own, and the
+  // nodes made of marks (marks.html)
   build: {
     rolldownOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
-        chess: fileURLToPath(new URL('./chess.html', import.meta.url))
+        chess: fileURLToPath(new URL('./chess.html', import.meta.url)),
+        marks: fileURLToPath(new URL('./marks.html', import.meta.url))
       }
     }
   }

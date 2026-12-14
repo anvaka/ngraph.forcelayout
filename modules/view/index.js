@@ -298,10 +298,14 @@ export default function createView(scene, options = {}) {
       if (layout) build();
       return nodeData.boxed > 0 || nodeData.cornered > 0;
     },
-    /** The largest half width and half height of any node, in scene units: {x, y} */
+    /**
+     * How far any node reaches past its middle along x and along y, in scene units: {x, y}.
+     * Half the widest and the highest node, or more where a module draws parts of nodes beside
+     * them (the marks module: a name under a disc)
+     */
     nodeExtent() {
       if (layout) build();
-      return {x: nodeData.extent.x, y: nodeData.extent.y};
+      return reachOfNodes();
     },
     getCamera: () => camera && camera.controls,
     /** The camera's input options now (see camera.js); null when the view takes no input */
@@ -636,6 +640,16 @@ export default function createView(scene, options = {}) {
       if (row >= 0 && nodeData.nodes[row]) {
         return {node: nodeData.nodes[row], row, distance: 0, inside: true, covers: 1, clear: false, gap: 0,
           x: labelled.x, y: labelled.y, radius: labelled.radius, label: true};
+      }
+    }
+    // A mark of a node (marks module: its name, its badge) is part of the node, as its outline is
+    let marks = hit && hit.inside ? null : services.get('markTargets');
+    let marked = marks ? marks.at(x, y) : null;
+    if (marked) {
+      let row = rowOf(marked.node.id);
+      if (row >= 0 && nodeData.nodes[row]) {
+        return {node: nodeData.nodes[row], row, distance: 0, inside: true, covers: 1, clear: true, gap: 0,
+          x: marked.x, y: marked.y, radius: marked.radius, mark: true};
       }
     }
     if (!hit) return null;
@@ -1087,6 +1101,14 @@ export default function createView(scene, options = {}) {
   // What the camera keeps in reach (see limits.js): the box around the nodes out to their sides,
   // the smallest node, and the part of the canvas that shows, as last measured (measuring takes
   // milliseconds, and a gesture can't wait for it). Null before anything is drawn
+  // The node extent, and what modules that draw parts of nodes add to it (service 'nodeReach':
+  // () => {x, y})
+  function reachOfNodes() {
+    let more = services.get('nodeReach');
+    let parts = more ? more() : null;
+    return {x: Math.max(nodeData.extent.x, parts ? parts.x : 0), y: Math.max(nodeData.extent.y, parts ? parts.y : 0)};
+  }
+
   function toKeep() {
     if (!layout || !nodes.count || !packed) return null;
     if (bounds.at !== packed) updateBounds();
@@ -1094,7 +1116,8 @@ export default function createView(scene, options = {}) {
     let b = bounds.box;
     // Nodes reach past their middles: in 2D boxes lie along the axes, in 3D they face the viewer
     let side = positions.hasDepth ? nodeData.maxSize / 2 : 0;
-    let x = Math.max(nodeData.extent.x, side), y = Math.max(nodeData.extent.y, side);
+    let parts = reachOfNodes();
+    let x = Math.max(parts.x, side), y = Math.max(parts.y, side);
     let drawContext = scene.getDrawContext();
     let width = drawContext.width / drawContext.pixelRatio, height = drawContext.height / drawContext.pixelRatio;
     let area = visibility && visibility.last();
@@ -1323,6 +1346,8 @@ export {default as labelNodes} from './modules/labels.js';
 export {default as nameNodes} from './modules/names.js';
 export {default as iconNodes} from './modules/icons.js';
 export {nameBox} from './names/text.js';
+export {default as markNodes} from './modules/marks.js';
+export {shape, text, picture, group, around, stack, pin, layOut, nodeMarks} from './marks/compose.js';
 export {default as pulseNodes} from './modules/pulse.js';
 export {default as styleNodes, PALETTE, OTHER, colorsOf, sizeByLinks, linkCrowding, readable, parseColor} from './modules/style.js';
 export {default as fitLayout, layoutBounds} from './modules/fit.js';

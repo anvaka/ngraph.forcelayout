@@ -741,8 +741,100 @@ A source that can't be read is counted in `stats().failed` and listed by `failed
 `stats()` (`{icons, loading, failed, drawn, cell, width, height, close, closeCell}`), `failed()`.
 
 A node that has its name written in it (the names module) has no room of its own for an icon
-yet: give a node one or the other. Pictures of the drawing (`createPicture()`, `toSVG()`) don't
-show icons yet.
+yet: give a node one or the other, or make it of [marks](#marks). Pictures of the drawing
+(`createPicture()`, `toSVG()`) don't show icons yet.
+
+### marks
+
+`view.use(markNodes, {marks, dark, light, minPixels, fullPixels, pictureMinPixels, pictureFullPixels, corner, cell, maxCell, atlasSize})`:
+nodes made of several marks, a shape, texts and pictures, placed against each other. This is a
+prototype, and its API may change.
+
+``` js
+import createView, {markNodes, nodeMarks, shape, text, picture, around, stack, pin} from 'ngraph.forcelayout.view';
+import addSizes from 'ngraph.forcelayout.sizes';
+
+// The icon in a disc, the name under it
+const look = node => {
+  let icon = picture(node.data.icon, {size: 5, tint: 'auto'});
+  let disc = around(shape('disc'), icon, 1.6);
+  pin(text(node.data.label, {size: 2.2}), disc, 'bottom', {gap: 0.7});
+  return disc;
+};
+const marks = nodeMarks(look);
+addSizes(layout, {size: marks.size, room: marks.room});
+const view = createView(scene, {graph, layout, nodeSize: marks.size, nodeShape: marks.shape});
+view.use(markNodes, {marks});
+```
+
+A look is a function of a node. It makes the node's marks, places them with relations, and
+returns its port: the shape the node's links end at. The marks are:
+
+* `shape(kind, {size, color})`: an outline of [shapes](#shapes), filled. `size` is a number or
+  `[width, height]`; without it a relation sizes the shape. `color` (`0xRRGGBBAA`) is the node's
+  color when not given. A disc is round.
+* `text(value, {size, font, weight, ink})`: one line. `size` is the font size in scene units; its
+  box is as wide as the text and 1.2 times as high. `ink`: `'auto'` (the default), `'dark'` or
+  `'light'`.
+* `picture(source, {size, tint})`: what the [icons](#icons) module draws (an SVG, an image's URL,
+  a function that draws), in a box of `size`, keeping its proportions. `tint`: `null` (its own
+  colors), `'auto'`, `'dark'` or `'light'`.
+
+The relations are:
+
+* `around(shape, content, pad)`: sizes the shape to the box around `content` (a mark or a list of
+  them) with `pad` around it (a number, or `[across, up and down]`), and puts the content in the
+  shape's middle. Returns the shape. Placing the shape places its content.
+* `stack(direction, marks, {gap, align})`: puts marks one after another, `'down'`, `'up'`,
+  `'right'` or `'left'`, lined up at their `'center'` (the default), `'start'` (left edges, or top
+  edges in a row) or `'end'`. The first stays where it is. Returns the group of them.
+* `pin(mark, target, where, {gap})`: puts a mark at `'center'` of the target; outside one of its
+  sides (`'top'`, `'bottom'`, `'left'`, `'right'`), `gap` from it; with its middle on a corner
+  (`'top-right'`...), which on a shape is the point of its outline (a badge on a disc sits on the
+  circle); or inside (`'inside-top-left'`...), `gap` from the edges.
+* `group(...marks)`: marks taken as one, placed by the first of them.
+
+The rules come from Bluefish (Pollock et al., UIST 2024), which composes diagrams of relations
+instead of a tree of containers:
+
+* **A mark may be in any number of relations.** So pieces written apart compose: a function that
+  takes any look and pins a badge to its port works on every look.
+* **Each relation sets some coordinates, and only one relation sets each.** `pin()` sets a mark's
+  x and y, `around()` its content's x and y and its shape's size, `stack()` those of all marks but
+  the first. A second relation that sets the same coordinate throws when it is made, and names
+  both: `badge: its x is set by around(...) and by pin(...)`. What no relation sets is 0.
+* **No solver.** Each relation runs once, when what it reads is known, so relations can be made in
+  any order. Marks that are placed against each other in a circle throw, and so does a shape that
+  nothing sizes.
+
+`nodeMarks(look)` lays out each node once, when it is first asked for, and gives the layout and
+the view the same answers: `size(node)` (the port's `[width, height]`), `shape(node)` (its
+outline), `room(node)` (the box around all of the node's marks, from its position: the sizes
+module keeps other nodes out of it), `of(node)` (every mark, placed from the port's middle) and
+`refresh(node)` (lay it out again; all nodes without one).
+
+* **Part of the node.** The view draws the port as it draws any node, with its color, its ring and
+  the links that end at it. The module draws the other marks from the node's middle in scene
+  units, so they move, grow and dim with the node, and nothing is computed per frame on the CPU.
+* **Inks that read.** A text or a picture over the node's own color takes dark or light ink, and
+  follows the node's color when it is highlighted. Over another shape (a badge) it takes the ink
+  that reads on that shape. Over the background it is in the theme's text color, with a halo of
+  the background's color.
+* **A mark picks its node.** A point on a node's name or badge is on the node, for `pick()`,
+  hover, taps and drags. The labels module puts no label beside a node that has a text mark, and
+  the fit module frames the marks too.
+* **Texts and pictures come with the zoom**, as names and icons do: `minPixels` (5) and
+  `fullPixels` (7) for texts, `pictureMinPixels` (6) and `pictureFullPixels` (10) for pictures.
+* **Cost.** For 10,000 nodes with an icon in a disc and a name under it, laying out the marks takes
+  about 50 ms, and writing 136,000 glyphs and 10,000 pictures for the GPU about 30 ms; frames
+  stay at 60 per second and a pick takes 0.3 ms.
+
+API: `update(options)`, `refresh()`, `has(node)` (it has a text), `at(x, y)` (the node whose mark
+is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, ms, atlas}`).
+
+Not done yet: marks are flat (in 3D they lie in the node's plane, but a pick of a mark looks at
+z = 0), a text is one line, a mark has no ring of its own when its node is pointed at, and
+pictures of the drawing (`createPicture()`) don't show marks.
 
 ### labels
 

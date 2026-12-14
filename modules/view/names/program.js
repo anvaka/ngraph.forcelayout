@@ -9,8 +9,16 @@ import {POSITION_OF, NODE_PLANE, uprightOf} from '../programs.js';
 
 // Floats per glyph: row, x and y of the quad's lower left corner from the node's middle, the
 // height of the name's letters; the quad's width and height; the image in the atlas (left, top,
-// right, bottom); 1 for light ink and 0 for dark
+// right, bottom); and the ink, a TONE
 export const STRIDE = 11;
+
+/**
+ * The inks of a glyph. DARK and LIGHT read on the node's color, and follow it when the node is
+ * highlighted (its fill changes); FIXED_DARK and FIXED_LIGHT read on something else that is in
+ * the node (a badge); OVER is the ink of text over the background, with a halo of the
+ * background's color around the letters.
+ */
+export const TONE = {DARK: 0, LIGHT: 1, FIXED_DARK: 2, FIXED_LIGHT: 3, OVER: 4};
 
 const VERTEX = `
   precision highp float;
@@ -27,6 +35,9 @@ const VERTEX = `
   uniform vec4 selectedColor;
   uniform vec4 darkInk;
   uniform vec4 lightInk;
+  // The ink of text over the background (TONE.OVER), and its halo
+  uniform vec4 overInk;
+  uniform vec4 overHalo;
   ${POSITION_OF}
   ${NODE_PLANE}
   attribute vec2 corner; // per vertex, 0..1
@@ -37,6 +48,7 @@ const VERTEX = `
 
   varying vec2 vUv;
   varying vec4 vInk;
+  varying vec4 vHalo;
 
   float lightOn(vec3 fill) {
     return step(dot(fill, vec3(0.299, 0.587, 0.114)), 0.55);
@@ -59,16 +71,18 @@ const VERTEX = `
     // The atlas's rows go down, the name's go up
     vUv = vec2(mix(uv.x, uv.z, corner.x), mix(uv.w, uv.y, corner.y));
 
-    float light = tone;
+    float light = mod(tone, 2.0);
     float pointed = isPointed(flags);
     float selected = hasFlag(flags, 2.0);
-    if (selected > 0.5 && selectedColor.a > 0.0) light = lightOn(selectedColor.rgb);
-    if (pointed > 0.5 && pointedColor.a > 0.0) light = lightOn(pointedColor.rgb);
-    vec4 ink = mix(darkInk, lightInk, light);
+    // Ink on the node's fill follows the fill of a highlighted node
+    if (tone < 1.5 && selected > 0.5 && selectedColor.a > 0.0) light = lightOn(selectedColor.rgb);
+    if (tone < 1.5 && pointed > 0.5 && pointedColor.a > 0.0) light = lightOn(pointedColor.rgb);
+    vec4 ink = tone > 3.5 ? overInk : mix(darkInk, lightInk, light);
     float alpha = clamp((letters - least.x) / max(least.y - least.x, 1e-3), 0.0, 1.0);
     // While something is selected the rest fades, as the nodes do
     if (pointed + selected + hasFlag(flags, 16.0) < 0.5) alpha *= dimAlpha;
     vInk = vec4(ink.rgb, ink.a * alpha);
+    vHalo = tone > 3.5 ? vec4(overHalo.rgb, overHalo.a * alpha) : vec4(0.0);
   }`;
 
 const FRAGMENT = `
@@ -77,6 +91,10 @@ const FRAGMENT = `
   uniform sampler2D atlas;
   varying vec2 vUv;
   varying vec4 vInk;
+  varying vec4 vHalo;
+  // Where the halo ends: 3 texels of the glyph's image out of the outline (the field falls by 1/16
+  // per texel, and a glyph's quad has 4 texels of room around it)
+  const float HALO_EDGE = 0.5 - 3.0 / 16.0;
   void main() {
     float distance = texture2D(atlas, vUv).a;
   #ifdef GL_OES_standard_derivatives
@@ -86,16 +104,20 @@ const FRAGMENT = `
     float soft = 0.08;
   #endif
     float coverage = smoothstep(0.5 - soft, 0.5 + soft, distance);
-    if (coverage <= 0.0) discard;
-    gl_FragColor = vec4(vInk.rgb, vInk.a * coverage);
+    float halo = vHalo.a > 0.0 ? vHalo.a * smoothstep(HALO_EDGE - soft, HALO_EDGE + soft, distance) : 0.0;
+    float ink = vInk.a * coverage;
+    float alpha = ink + halo * (1.0 - ink);
+    if (alpha <= 0.0) discard;
+    gl_FragColor = vec4((vInk.rgb * ink + vHalo.rgb * halo * (1.0 - ink)) / alpha, alpha);
   }`;
 
 const QUAD = new Float32Array([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0]);
+const NO_HALO = new Float32Array(4);
 
 export function createNameProgram(gl, instancing) {
   let info = createProgram(gl, VERTEX, FRAGMENT, ['corner', 'place', 'size', 'uv', 'tone'], [
     'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'least', 'upright', 'facing', 'dimAlpha',
-    'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'atlas'
+    'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'overInk', 'overHalo', 'atlas'
   ]);
   let quad = createBuffer(gl, QUAD);
   let instances = gl.createBuffer();
@@ -109,8 +131,9 @@ export function createNameProgram(gl, instancing) {
     },
     /**
      * `frame`: what the view passes to layers. `look`: {count, atlas (a texture), least ([from,
-     * full] CSS pixels), darkInk, lightInk (vec4s)}. `pass` 0 draws the names of the nodes that
-     * are not drawn on top, 1 those of the nodes that are.
+     * full] CSS pixels), darkInk, lightInk, and for TONE.OVER overInk and overHalo (vec4s)}.
+     * `pass` 0 draws the names of the nodes that are not drawn on top, 1 those of the nodes that
+     * are.
      */
     draw(frame, look, pass) {
       if (!look.count) return;
@@ -136,6 +159,8 @@ export function createNameProgram(gl, instancing) {
       gl.uniform4fv(u.selectedColor, style.selectedColor);
       gl.uniform4fv(u.darkInk, look.darkInk);
       gl.uniform4fv(u.lightInk, look.lightInk);
+      gl.uniform4fv(u.overInk, look.overInk || look.lightInk);
+      gl.uniform4fv(u.overHalo, look.overHalo || NO_HALO);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, quad);
       gl.enableVertexAttribArray(a.corner);
