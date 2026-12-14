@@ -495,16 +495,18 @@ export function createNodeProgram(gl, instancing) {
  * Draws links: `drawLines()` their lines, `drawHeads()` their heads (arrows.js), each of
  * `edges.count` links from the buffers `edges.ends` (two rows per link), `edges.colors`,
  * `edges.arrows` (a number of ARROWS per link, or null: none) and `edges.looks` (four numbers
- * per link, see links.js, or null: `edges.look` for all of them). `edges.heads` says which ends
+ * per link, see links.js, or null: `edges.look` for all of them) and `edges.places` with
+ * `edges.endShapes` ({texture, width, rows}): where links end when not at their nodes, see
+ * LINK_ENDS. `edges.heads` says which ends
  * any link has a head at (bit 1: where links point, bit 2: where they start), and `edges.gap` is
  * the room between a link and its nodes. `outlines` is a texture with a row per node, as the
  * positions: its width, its height (0: a dot), its shape and its room. `style.litAlpha` and
  * `style.dimAlpha` style links by the flags of their ends.
  */
 export function createLinkProgram(gl, instancing) {
-  let attributes = ['point', 'ends', 'arrow', 'look', 'color'];
+  let attributes = ['point', 'ends', 'arrow', 'look', 'color', 'places'];
   let uniforms = POSITION_UNIFORMS.concat(['resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog',
-    'outlines', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'pixelRatio', 'gap']);
+    'outlines', 'endShapes', 'endShapesSize', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'pixelRatio', 'gap']);
   let lines = createProgram(gl, LINE_VERTEX, LINE_FRAGMENT, attributes, uniforms);
   let heads = createProgram(gl, HEAD_VERTEX, HEAD_FRAGMENT, attributes, uniforms);
   let quad = createBuffer(gl, EDGE_QUAD);
@@ -547,8 +549,14 @@ export function createLinkProgram(gl, instancing) {
     gl.uniform1f(u.gap, edges.gap || 0);
     gl.activeTexture(gl.TEXTURE1);
     gl.bindTexture(gl.TEXTURE_2D, outlines);
+    // (without shapes to end at no link reads it, and a texture is still bound)
+    let shapes = edges.places && edges.endShapes;
+    gl.activeTexture(gl.TEXTURE2);
+    gl.bindTexture(gl.TEXTURE_2D, shapes ? shapes.texture : outlines);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform1i(u.outlines, 1);
+    gl.uniform1i(u.endShapes, 2);
+    gl.uniform2f(u.endShapesSize, shapes ? shapes.width : 1, shapes ? shapes.rows : 1);
     gl.uniform1f(u.upright, uprightOf(modelViewProjection, positions.hasDepth));
     gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);
     gl.uniform2fv(u.pointedSize, style.pointedSize);
@@ -564,6 +572,11 @@ export function createLinkProgram(gl, instancing) {
       gl.disableVertexAttribArray(a.arrow);
       gl.vertexAttrib1f(a.arrow, 0);
     }
+    if (shapes) bindAttribute(gl, instancing, a.places, edges.places, 4, gl.FLOAT, false, 1);
+    else {
+      gl.disableVertexAttribArray(a.places);
+      gl.vertexAttrib4f(a.places, 0, 0, 0, 0);
+    }
     if (edges.looks) bindAttribute(gl, instancing, a.look, edges.looks, 4, gl.FLOAT, false, 1);
     else {
       gl.disableVertexAttribArray(a.look);
@@ -576,6 +589,7 @@ export function createLinkProgram(gl, instancing) {
     [a.point, a.ends, a.color].forEach(location => unbindAttribute(gl, instancing, location));
     if (edges.arrows) unbindAttribute(gl, instancing, a.arrow);
     if (edges.looks) unbindAttribute(gl, instancing, a.look);
+    if (edges.places && edges.endShapes) unbindAttribute(gl, instancing, a.places);
   }
 }
 

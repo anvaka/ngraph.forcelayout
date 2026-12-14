@@ -55,6 +55,8 @@ test('the view checks its options when they are given', function (t) {
     t.throws(function () { m.checkOptions({nodeColor: '#fff'}, m.VIEW_OPTIONS, 'createView()'); }, /nodeColor is 0xRRGGBBAA/);
     t.throws(function () { m.checkOptions({blend: 'screen'}, m.VIEW_OPTIONS, 'createView()'); }, /blend is 'normal' or 'add'/);
     t.throws(function () { m.checkOptions({graph: graph}, m.DRAWING_OPTIONS, 'setDrawing()'); }, /setDrawing\(\) has no option graph/);
+    t.doesNotThrow(function () { m.checkOptions({linkEnd: null}, m.DRAWING_OPTIONS, 'setDrawing()'); }, 'linkEnd: null ends links at their nodes again');
+    t.throws(function () { m.checkOptions({linkEnd: 'left'}, m.DRAWING_OPTIONS, 'setDrawing()'); }, /linkEnd is \(link, side\) => the name of an end/, 'linkEnd is a function of the link');
     t.end();
   });
 });

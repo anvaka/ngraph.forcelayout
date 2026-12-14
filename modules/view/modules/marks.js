@@ -190,6 +190,8 @@ export default {
     ctx.provide('markTargets', {at: (x, y) => markAt(x, y)});
     // ...and the view's nodeExtent() (what the fit module frames): how far marks reach
     ctx.provide('nodeReach', () => reach);
+    // ...and its linkEnd: where a link ends among a node's marks, by the end's name
+    ctx.provide('nodeEnd', (node, name) => settings.marks.end(node, name));
     ctx.requestFrame();
     return api;
 

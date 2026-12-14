@@ -22,6 +22,8 @@ export const ARROWS = {none: 0, to: 1, from: 2, both: 3};
 
 /** A head's width as a share of its length */
 export const HEAD_WIDTH = 0.75;
+// How many shapes of a node one end of a link may choose from (linkEnd names them)
+export const MOST_ENDS = 16;
 
 /** The number (ARROWS) of what `linkArrow` gave for a link. `what` names it in an error */
 export function arrowCode(value, what = 'linkArrow') {
@@ -95,9 +97,12 @@ function reach(node, ux, uy) {
 
 /**
  * The same for the link shaders. A shader that includes it has `modelViewProjection`,
- * `resolution`, positionOf(), sidesOf() and pixelsPerUnit() (programs.js), and the attributes
- * `ends` (the rows of the link's two nodes), `arrow` (a number of ARROWS) and `look` (see
- * links.js).
+ * `resolution`, positionOf(), sidesOf(), inNodePlane() and pixelsPerUnit() (programs.js), and
+ * the attributes `ends` (the rows of the link's two nodes), `arrow` (a number of ARROWS), `look`
+ * (see links.js) and `places`: where the link ends at each node when not at the node itself,
+ * the first of the shapes it may end at and how many there are, at its from node, then at its
+ * to node (0 shapes: the node). Those shapes are in the texture `endShapes`, two texels each:
+ * x, y from the node's middle, width, height; and the outline (as nodes have it).
  *
  * linkEnds() gives where the link's line starts and ends, as clip coordinates and in pixels, the
  * length of the head at each end in pixels (0: none) and the line's width in pixels at each end.
@@ -110,10 +115,13 @@ export const LINK_ENDS = `
   uniform float upright;
   // Room between a link and its node's border (a length as linkLook() writes it)
   uniform float gap;
+  uniform highp sampler2D endShapes;
+  uniform vec2 endShapesSize;
   attribute vec2 ends;
   attribute float arrow;
   // width, head, dash on, dash off (lengths as linkLook() writes them)
   attribute vec4 look;
+  attribute vec4 places;
   ${LINK_LENGTHS}
   ${SHAPE_DISTANCE}
   ${BORDER_ALONG}
@@ -127,6 +135,37 @@ export const LINK_ENDS = `
     vec2 sides = sidesOf(outline.xy, position.w, outline.w, pixelsPerUnit(center.w));
     return borderAlong(kindOf(outline.z), vec2(toward.x, toward.y * upright), vec3(0.5 * sides, cornerOf(outline.z, sides)));
   }
+  vec4 endTexel(float i) {
+    float y = floor(i / endShapesSize.x);
+    float x = i - y * endShapesSize.x;
+    return texture2D(endShapes, vec2((x + 0.5) / endShapesSize.x, (y + 0.5) / endShapesSize.y));
+  }
+  // Of the \`count\` shapes from \`first\` that a link may end at, at the node at \`at\`, the one
+  // whose middle is nearest \`other\`: x, y, width, height (a width below 0: the node itself), and
+  // its outline
+  vec4 endAt(float first, float count, vec3 at, vec3 other, out float outline) {
+    vec4 best = vec4(0.0, 0.0, -1.0, -1.0);
+    float nearest = -1.0;
+    outline = 0.0;
+    for (int i = 0; i < ${MOST_ENDS}; ++i) {
+      if (float(i) >= count) break;
+      float texel = 2.0 * (first + float(i));
+      vec4 shape = endTexel(texel);
+      float away = distance(inNodePlane(at, vec2(shape.x, shape.y * upright)), other);
+      if (nearest < 0.0 || away < nearest) {
+        nearest = away;
+        best = shape;
+        outline = endTexel(texel + 1.0).x;
+      }
+    }
+    return best;
+  }
+  // How far from where the link ends at a node (its middle, or a shape of its own) it meets the
+  // border there, in scene units
+  float endReach(float row, vec4 position, vec4 end, float outline, vec2 toward) {
+    if (end.z < 0.0) return reachOf(row, position, toward);
+    return borderAlong(kindOf(outline), vec2(toward.x, toward.y * upright), vec3(0.5 * end.zw, cornerOf(outline, end.zw)));
+  }
   // A head's length in pixels where a scene unit is \`scale\` pixels, on a line \`width\` pixels
   // wide of which \`shown\` pixels show (0: no head)
   float headOf(float scale, float width, float shown) {
@@ -135,7 +174,12 @@ export const LINK_ENDS = `
     return ${HEAD_WIDTH.toFixed(4)} * size > width + 0.5 ? size : 0.0;
   }
   bool linkEnds(vec4 from, vec4 to, out vec4 clip0, out vec4 clip1, out vec2 screen0, out vec2 screen1, out vec2 heads, out vec2 wide) {
-    vec3 line = to.xyz - from.xyz;
+    float outline0, outline1;
+    vec4 end0 = endAt(places.x, places.y, from.xyz, to.xyz, outline0);
+    vec4 end1 = endAt(places.z, places.w, to.xyz, from.xyz, outline1);
+    vec3 start = end0.z < 0.0 ? from.xyz : inNodePlane(from.xyz, vec2(end0.x, end0.y * upright));
+    vec3 finish = end1.z < 0.0 ? to.xyz : inNodePlane(to.xyz, vec2(end1.x, end1.y * upright));
+    vec3 line = finish - start;
     float length3 = length(line);
     // The link as it runs in the plane the nodes lie in: it leaves a node where it crosses the
     // node's border there. A link that leans into the depth is under the node for longer, and
@@ -144,11 +188,11 @@ export const LINK_ENDS = `
     float inPlane = length(run);
     if (length3 <= 0.0 || inPlane <= 1e-6 * length3) return false;
     vec2 toward = run / inPlane;
-    float cut0 = reachOf(ends.x, from, toward) / inPlane;
-    float cut1 = reachOf(ends.y, to, -toward) / inPlane;
+    float cut0 = endReach(ends.x, from, end0, outline0, toward) / inPlane;
+    float cut1 = endReach(ends.y, to, end1, outline1, -toward) / inPlane;
     if (cut0 + cut1 >= 1.0) return false;
-    clip0 = modelViewProjection * vec4(from.xyz + line * cut0, 1.0);
-    clip1 = modelViewProjection * vec4(to.xyz - line * cut1, 1.0);
+    clip0 = modelViewProjection * vec4(start + line * cut0, 1.0);
+    clip1 = modelViewProjection * vec4(finish - line * cut1, 1.0);
     screen0 = resolution * (0.5 * clip0.xy / clip0.w + 0.5);
     screen1 = resolution * (0.5 * clip1.xy / clip1.w + 0.5);
     float scale0 = pixelsPerUnit(clip0.w), scale1 = pixelsPerUnit(clip1.w);

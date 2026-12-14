@@ -63,10 +63,14 @@ let making = null;
  *   A disc's sweep is an arc or a sector: a gauge, a ring of segments, a pie.
  * - `corner`: the radius of a box's corners in scene units (a 'rect' with one is a box). Without
  *   it a box's corners take a quarter of its shorter side.
+ * - `end`: a name links can end at (the view's linkEnd picks it): the link runs to this shape
+ *   and stops at its outline. Several shapes of a node may share a name, e.g. a row's port on
+ *   its left and on its right: a link ends at the one nearest its other node. The port is where
+ *   links end without one.
  * - `layer`, `minPixels`, `name`: as every mark has them (see text()).
  */
 export function shape(kind = 'disc', options) {
-  let given = optionsOf('shape()', options, ['size', 'color', 'stroke', 'sweep', 'corner', 'layer', 'minPixels', 'name']);
+  let given = optionsOf('shape()', options, ['size', 'color', 'stroke', 'sweep', 'corner', 'end', 'layer', 'minPixels', 'name']);
   if (SHAPES.indexOf(kind) < 0) throw new Error(`Unknown shape ${kind}. Expected one of ${SHAPES.join(', ')}`);
   let mark = createMark('shape', given.name || kind, given);
   mark.kind = kind;
@@ -86,6 +90,10 @@ export function shape(kind = 'disc', options) {
     }
     mark.sweep = sweep.slice();
   }
+  if (given.end !== undefined && given.end !== null && (typeof given.end !== 'string' || !given.end)) {
+    throw new Error(`${mark.name}: end is the name links know this shape by, a string, not ${given.end}`);
+  }
+  mark.end = given.end || null;
   if (given.size !== undefined) setSize(mark, given.size);
   return mark;
 }
@@ -356,7 +364,7 @@ export function pin(mark, target, where = 'center', options) {
  * Returns {look, of(node) (layOut()'s answer), size(node) ([width, height] of the port),
  * shape(node) (the port's outline), color(node) (the port's color, or undefined: the view's),
  * corner(node) (the radius of a box port's corners as a share of its shorter side, as the
- * view's nodeCorner), room(node) (the box around all of the node's marks, from its position),
+ * view's nodeCorner), end(node, name) (the shape a link ends at), room(node) (the box around all of the node's marks, from its position),
  * refresh(node) (lay the node out again; every node without one)}.
  */
 export function nodeMarks(look) {
@@ -399,6 +407,15 @@ export function nodeMarks(look) {
       return port.kind === 'box' && least > 0 ? port.radius / least : CORNER;
     },
     room: node => of(node).room,
+    // The shapes a link may end at, at `node`, for the end `name`: [{x, y, width, height, kind,
+    // radius}] from the port's middle (the link takes the one nearest its other node), or an
+    // error that lists the node's ends
+    end(node, name) {
+      let found = of(node).ends[name];
+      if (found) return found;
+      let names = Object.keys(of(node).ends);
+      throw new Error(`Node ${node.id} has no end ${name}. ${names.length ? `Its ends: ${names.join(', ')}` : 'None of its shapes has an end name (shape(kind, {end: name}))'}`);
+    },
     refresh(node) {
       if (node) made.delete(node.id);
       else made.clear();
@@ -413,7 +430,8 @@ export function nodeMarks(look) {
  * middle (a shape also has kind, color, radius (of its corners), stroke and sweep; a text
  * string, em, font, weight, color, ink, halo and baseline (its y); a picture source, color and
  * tint). The first `under` of them are drawn before the port, and the port's stroke (when it has
- * one) goes before mark `framed`. `room` is [lowest x, lowest y, highest x, highest y] of the box around all of
+ * one) goes before mark `framed`. `ends` has the shapes links may end at, by their end name: a list
+ * of {name, x, y, width, height, kind, radius}. `room` is [lowest x, lowest y, highest x, highest y] of the box around all of
  * them, from the port's middle.
  */
 export function layOut(port) {
@@ -441,6 +459,8 @@ function lay(port) {
   let room = [Infinity, Infinity, -Infinity, -Infinity];
   let marks = [], layers = [];
   let under = 0;
+  // Where links may end: the shapes that have an end name, by name
+  let ends = Object.create(null);
   for (let mark of drawOrder(leaves, relations)) {
     let x = coordinate(mark, 0) - origin[0], y = coordinate(mark, 1) - origin[1];
     let [width, height] = mark.sides;
@@ -448,6 +468,9 @@ function lay(port) {
     room[1] = Math.min(room[1], y - height / 2);
     room[2] = Math.max(room[2], x + width / 2);
     room[3] = Math.max(room[3], y + height / 2);
+    if (mark.end) {
+      (ends[mark.end] || (ends[mark.end] = [])).push({name: mark.name, x, y, width, height, kind: mark.kind, radius: radiusOf(mark)});
+    }
     if (mark === port) {
       under = marks.length;
       continue;
@@ -471,7 +494,7 @@ function lay(port) {
     framed = under + inside.length;
   }
   return {
-    result: {port: {kind: port.kind, size: port.sides.slice(), color: port.color, radius: radiusOf(port), stroke: port.stroke}, marks, under, framed, room},
+    result: {port: {kind: port.kind, size: port.sides.slice(), color: port.color, radius: radiusOf(port), stroke: port.stroke}, marks, under, framed, room, ends},
     marks: all
   };
 }

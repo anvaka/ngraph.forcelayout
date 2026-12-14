@@ -56,6 +56,16 @@ test('nodes and edges are in body order', function (t) {
     t.equal(edges.count, 2);
     t.same(Array.from(edges.ends), [rowOf('a'), rowOf('b'), rowOf('b'), rowOf('c')], 'rows of the ends');
     t.same(Array.from(edges.colors), [0xffffff10, 0xffffff10]);
+    t.equal(edges.places, null, 'without linkEnd no places');
+    var sides = [];
+    var end = function (link, places, at) {
+      sides.push(link.fromId + link.toId);
+      places[at] = 1; places[at + 1] = 2; places[at + 2] = 3; places[at + 3] = 4;
+    };
+    var ending = m.collectEdges(graph, layout, null, 0xffffff10, null, null, end);
+    t.same(sides, ['ab', 'bc'], 'where links end is asked once per link');
+    t.same(Array.from(ending.places), [1, 2, 3, 4, 1, 2, 3, 4], 'four numbers per link');
+    t.equal(ending.arrows, null, 'and no heads come with it');
 
     // Rows follow the bodies when a node goes away. The view drops the removed rows first, as
     // the simulator would at its next step.

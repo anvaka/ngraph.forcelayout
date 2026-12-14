@@ -108,14 +108,17 @@ export function isBox(size) {
  * link colors. `color(link)` gives a link's color; 0 (or none) means `defaultColor`. With
  * `arrow(link)` (a number of ARROWS, see arrows.js) also `arrows`, a float per link, and
  * `heads`: which ends any link has a head at (bit 1: where links point, bit 2: where they start).
- * With `look(link, out, at)` (see links.js) also `looks`, four floats per link.
+ * With `look(link, out, at)` (see links.js) also `looks`, four floats per link. With
+ * `end(link, places, at)` (index.js) also `places`: where each end of a link is, four floats per
+ * link.
  */
-export function collectEdges(graph, layout, color, defaultColor, arrow, look) {
+export function collectEdges(graph, layout, color, defaultColor, arrow, look, end) {
   let count = graph.getLinksCount();
   let ends = new Float32Array(count * 2);
   let colors = new Uint32Array(count);
   let arrows = arrow ? new Float32Array(count) : null;
   let looks = look ? new Float32Array(count * 4) : null;
+  let places = end ? new Float32Array(count * 4) : null;
   let heads = 0;
   let k = 0;
   graph.forEachLink(link => {
@@ -127,8 +130,12 @@ export function collectEdges(graph, layout, color, defaultColor, arrow, look) {
       heads |= arrows[k];
     }
     if (looks) look(link, looks, 4 * k);
+    if (places) end(link, places, 4 * k);
     k += 1;
   });
   // Links can be fewer than getLinksCount() says while a graph change is in flight
-  return {ends: ends.subarray(0, 2 * k), colors: colors.subarray(0, k), arrows: arrows && arrows.subarray(0, k), looks: looks && looks.subarray(0, 4 * k), heads, count: k};
+  return {
+    ends: ends.subarray(0, 2 * k), colors: colors.subarray(0, k), arrows: arrows && arrows.subarray(0, k),
+    looks: looks && looks.subarray(0, 4 * k), places: places && places.subarray(0, 4 * k), heads, count: k
+  };
 }

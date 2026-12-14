@@ -107,6 +107,9 @@ the drawing buffer to the canvas.
   and shrink with the nodes (a lane on a map, passes between two players). See
   [Links](#links).
 * `linkGap` (0): room between links and their nodes, in CSS pixels or `{scene: n}`.
+* `linkEnd`: `(link, side) => name`, where a link ends at the node on its `side` (`'from'` or
+  `'to'`): a shape of the node's [marks](#where-links-end) that has that end name, or null for
+  the node itself.
 * `linkArrow`: which end of a link has an arrow head: `true` or `'to'`, `'from'`, `'both'`,
   `'none'`, or a function of the link that gives one of them. `linkArrowSize`: the length of a
   head, a length or `link => length`. See [Links](#links).
@@ -129,7 +132,7 @@ The view has these methods:
   `getNodeColor()`: the node color as it was given (undefined: the theme's).
 * `setNodeMinSize(pixels)`: a new `nodeMinSize`.
 * `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, linkDash, linkArrow, linkArrowSize,
-  linkGap, nodeRoom, fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back
+  linkGap, linkEnd, nodeRoom, fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back
   to discs and boxes, and `linkArrow: null` takes the heads off the links.
 
 An option the view doesn't take, or a value it can't use, is an error that names it and says
@@ -346,9 +349,10 @@ Anything else is an error that says what `linkArrow` takes.
   links at random places on a 2560 by 1600 canvas (Apple M4 Max), a frame takes 1.1 ms of the GPU
   without heads and 1.5 ms with a head on every link; boxes 1.1 and 1.6 ms.
 
-What links don't do yet: they are straight, aim at the middles of their nodes, carry no marks,
-and there is one head shape. In 3D a link that runs into the depth is cut by the node's size
-across the screen, which is only right for a round node.
+What links don't do yet: they are straight, carry no marks, and there is one head shape. A link
+aims at the middles of its nodes, or at a mark of a node (see
+[Where links end](#where-links-end)). In 3D a link that runs into the depth is cut by the node's
+size across the screen, which is only right for a round node.
 
 ## Input
 
@@ -806,7 +810,7 @@ view.use(markNodes, {marks});   // the view draws the ports as the marks say
 A look is a function of a node. It makes the node's marks, places them with relations, and
 returns its port: the shape the node's links end at. The marks are:
 
-* `shape(kind, {size, color, stroke, sweep, corner})`: an outline of [shapes](#shapes). `size` is
+* `shape(kind, {size, color, stroke, sweep, corner, end})`: an outline of [shapes](#shapes). `size` is
   a number or `[width, height]`; without it a relation sizes the shape. A disc is round. `color`
   fills it; `0` (or `'#0000'`) leaves it clear.
   * `stroke: {width, color, dash}` draws a line along the outline, inside it, `width` scene units
@@ -821,6 +825,8 @@ returns its port: the shape the node's links end at. The marks are:
     edges. A port takes a stroke but no sweep (the view draws it whole).
   * `corner` is the radius of a box's corners in scene units (a `'rect'` with one is a box);
     without it they take a quarter of the shorter side.
+  * `end: name` lets links end at this shape instead of the port: the view's `linkEnd` says
+    which end of a link goes where (see [Where links end](#where-links-end)).
 * `text(value, {size, font, weight, color, ink, halo})`: one line. `size` is the font size in scene
   units. Its box is as wide as the text and 1.2 times as high, with the capitals in the middle: the
   baseline is half a capital's height under it. `textSize(value, {size, font, weight})` measures a
@@ -956,9 +962,37 @@ Recipes:
 * **A triangle that points down.** A diamond's lower half: `shape('diamond', {sweep: [90,
   270]})`, in the lower half of the diamond's box.
 
+#### Where links end
+
+A link ends at the port, unless the view's `linkEnd` names a shape of the node for that end:
+
+``` js
+// A table: every row has a dot on each side, and both dots are the end of the row's column
+const table = node => {
+  let rows = node.data.columns.map(column => {
+    let row = around(shape('rect', {size: [12, 0], color: 0}), text(column, {size: 1.4}), [0.8, 0.4]);
+    pin(shape('disc', {size: 0.9, end: column}), row, 'left', {gap: -0.45});
+    pin(shape('disc', {size: 0.9, end: column}), row, 'right', {gap: -0.45});
+    return row;
+  });
+  return around(shape('box', {stroke: {width: 0.15}}), stack('down', rows), 0);
+};
+const view = createView(scene, {graph, layout,
+  // graph.addLink('orders', 'users', {from: 'user_id', to: 'id'})
+  linkEnd: (link, side) => link.data && link.data[side]   // side is 'from' or 'to'
+});
+view.use(markNodes, {marks: nodeMarks(table)});
+```
+
+* **A name may have several shapes.** The link ends at the one nearest its other node, chosen
+  again in every frame as the layout moves: a row's left dot when the other table is on the left.
+  Up to 16 shapes share a name.
+* **The link stops at that shape's outline,** as it does at a node's, and its head touches it.
+* **`null` is the node itself,** so one end may be a row and the other a whole node.
+* **A name the node doesn't have is an error** that lists the ends it has.
+
 Not done yet: marks are flat (in 3D they lie in the node's plane, but a pick of a mark looks at
-z = 0), a text is one line, a mark can't be turned or clipped by another, links end only at the
-port and carry no marks, a mark has no ring of its own when its node is pointed at, and pictures
+z = 0), a text is one line, a mark can't be turned or clipped by another, links carry no marks, a mark has no ring of its own when its node is pointed at, and pictures
 of the drawing (`createPicture()`) don't show marks. `demo/lab/` tests the API on designs made
 without it: see its rounds.
 

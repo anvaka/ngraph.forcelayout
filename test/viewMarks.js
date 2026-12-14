@@ -421,6 +421,30 @@ test('marks: errors name the relation, a size not known yet, and two relations o
   });
 });
 
+test('marks: shapes that links end at, by their end name, and several of one name', function (t) {
+  return compose.then(function (m) {
+    var marks = m.nodeMarks(function (node) {
+      if (node.data.plain) return m.shape('disc', {size: 2});
+      var row = m.shape('rect', {size: [10, 2], name: 'row'});
+      m.pin(m.shape('disc', {size: 1, end: 'id', name: 'left'}), row, 'left', {gap: -0.5});
+      m.pin(m.shape('disc', {size: 1, end: 'id', name: 'right'}), row, 'right', {gap: -0.5});
+      m.pin(m.shape('box', {size: [2, 1], corner: 0.25, end: 'out', name: 'tab'}), row, 'bottom');
+      return row;
+    });
+    var node = {id: 't', data: {}};
+    var ids = marks.end(node, 'id');
+    t.same(ids.map(function (end) { return [end.name, end.x, end.y, end.width, end.height, end.kind]; }),
+      [['left', -5, 0, 1, 1, 'disc'], ['right', 5, 0, 1, 1, 'disc']], 'both shapes of the name, from the middle of the port');
+    var tab = marks.end(node, 'out')[0];
+    t.same([tab.x, tab.y, tab.radius], [0, -1.5, 0.25], 'under the row (y points up), and a box has its corner radius');
+    t.throws(function () { marks.end(node, 'name'); }, /Node t has no end name. Its ends: id, out/, 'a name it does not have lists those it has');
+    t.throws(function () { marks.end({id: 'p', data: {plain: true}}, 'id'); }, /Node p has no end id. None of its shapes has an end name \(shape\(kind, \{end: name\}\)\)/);
+    t.throws(function () { m.shape('disc', {end: 3}); }, /end is the name links know this shape by, a string, not 3/);
+    t.equal(m.shape('disc', {end: null}).end, null, 'null: not an end');
+    t.end();
+  });
+});
+
 test("marks: a port's stroke goes over the marks inside the port and under a badge on its border", function (t) {
   return compose.then(function (m) {
     var card = m.shape('box', {size: [12, 6], stroke: {width: 0.2}, name: 'card'});
