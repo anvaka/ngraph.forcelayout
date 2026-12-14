@@ -31,8 +31,13 @@
 // A tap or a pointer on any mark of a node is on the node (pick() asks this module), and the
 // labels module puts no label beside a node that has a text mark.
 //
+// Marks on links (`links`: what linkMarks() returns) are placed on the part of a link that shows
+// between its nodes, as the shaders find it (marks/anchor.js), and drawn over the nodes' marks,
+// as the links' heads are. A shape on a link without a color of its own takes the link's.
+//
 // Options:
 // - `marks`: what nodeMarks() returns (needed).
+// - `links`: what linkMarks() returns, for marks on links.
 // - `background`: the page's background (0xRRGGBBAA or a CSS color), which the inks of texts
 //   over it are chosen for, and the color of their halo. Without it: the theme's halo color.
 //   The style module gives it its own background.
@@ -50,12 +55,14 @@ import {measureFor, graphemes, RASTER} from '../names/text.js';
 import {createIconAtlas} from '../icons/atlas.js';
 import {cellFor, powerOfTwo} from '../icons/layout.js';
 import {createPictureProgram, createShapeProgram, PICTURE_STRIDE, SHAPE_STRIDE} from '../marks/programs.js';
+import {ANCHOR_STRIDE, TURNS} from '../marks/anchor.js';
 import {readColor} from '../marks/compose.js';
 import {kindOf, shapeDistance} from '../shapes.js';
 import {themeValues} from '../theme.js';
 
 const DEFAULTS = {
   marks: null,
+  links: null,
   background: null,
   halo: null,
   dark: 0x0e1624ff,
@@ -76,12 +83,15 @@ const REST = 200;
 // The order one layer draws the kinds of marks in. Marks made in another order go to the next
 // layer, so every mark is drawn after the ones made before it
 const RANK = {shape: 0, picture: 1, text: 2};
+// Where a node's mark is (see marks/anchor.js): at its node
+const AT_NODE = new Float32Array([-1, 0, 0, 0, 0, 0, 0, 0, 0]);
 
 export default {
   name: 'marks',
   attach(ctx, options = {}) {
     let settings = {...DEFAULTS, ...options};
     checkMarks(settings.marks);
+    checkLinks(settings.links);
     let gl = ctx.gl;
     let shapes = createShapeProgram(gl, ctx.instancing);
     let pictures = createPictureProgram(gl, ctx.instancing);
@@ -100,6 +110,8 @@ export default {
     let laid = [];
     let pictureItems = [];
     let pictureData = new Float32Array(0);
+    // (an empty list when some marks are on links: their pictures need where they are)
+    let pictureAnchors = null;
     // The layers: the first `underSlots` are drawn under the nodes. Each has the range of its
     // shapes and pictures ([first, count]) and of its glyphs in each font
     let slots = [];
@@ -115,7 +127,8 @@ export default {
 
     ctx.onFrame(() => {
       let nodes = ctx.nodeShapes();
-      if (nodes.version !== version) build(nodes);
+      let links = settings.links ? ctx.linkShapes() : null;
+      if (nodes.version + ':' + (links ? links.version : -1) !== version) build(nodes, links);
       let did = pictureAtlas.work(BUDGET);
       if (did.busy) ctx.animate();
       if (did.changed || stale) fillPictures();
@@ -158,6 +171,10 @@ export default {
     let api = {
       update(newOptions) {
         Object.assign(settings, newOptions);
+        if (newOptions.links !== undefined) {
+          checkLinks(settings.links);
+          version = -1;
+        }
         if (newOptions.marks) {
           useMarks();
           api.refresh();
@@ -170,6 +187,7 @@ export default {
       },
       refresh() {
         settings.marks.refresh();
+        if (settings.links) settings.links.refresh();
         version = -1;
         // The ports may have changed too
         ctx.view.setDrawing({nodeSize: settings.marks.size});
@@ -237,17 +255,20 @@ export default {
       Object.assign(pictureLook, ink, {least: [settings.pictureMinPixels, settings.pictureFullPixels]});
     }
 
-    // Lays out every node, puts its marks in layers, and writes the shapes and the glyphs
-    function build(nodes) {
+    // Lays out every node (and link, with `links`), puts their marks in layers, and writes the
+    // shapes and the glyphs
+    function build(nodes, links) {
       let start = performance.now();
-      version = nodes.version;
+      version = nodes.version + ':' + (links ? links.version : -1);
       drawn = nodes;
       let count = nodes.nodes.length;
       let had = named.size;
       named.clear();
       laid = new Array(count);
-      // Per layer, under the nodes and over them: the shapes, pictures and texts (by font)
-      let groups = [[], []];
+      // Per layer, under the nodes, over them, and on the links: the shapes, pictures and texts
+      // (by font). An item has its row, its mark, the color it stands in for (its node's or
+      // link's) and, on a link, where it is there (`anchor`, see marks/anchor.js)
+      let groups = [[], [], []];
       let reachX = 0, reachY = 0;
       for (let row = 0; row < count; ++row) {
         let node = nodes.nodes[row];
@@ -270,7 +291,7 @@ export default {
           while (list.length <= layer[g]) list.push({shapes: [], pictures: [], texts: new Map()});
           let bucket = list[layer[g]];
           if (mark.type === 'shape') {
-            bucket.shapes.push({row, mark});
+            bucket.shapes.push({row, mark, color: nodes.colors[row]});
           } else if (mark.type === 'text') {
             if (!mark.string) return;
             let key = mark.weight + ' ' + mark.font;
@@ -285,17 +306,20 @@ export default {
           }
         });
       }
+      let onLinks = links ? placeOnLinks(links, groups[2]) : 0;
       underSlots = groups[0].length;
-      let layers = groups[0].concat(groups[1]);
+      let layers = groups[0].concat(groups[1], groups[2]);
       slots = layers.map(() => ({shapes: [0, 0], pictures: [0, 0], glyphs: new Map()}));
 
       // Shapes: in their own color, or their node's; their strokes, dashes and sweeps
       let shapeCount = layers.reduce((sum, layer) => sum + layer.shapes.length, 0);
       let data = new Float32Array(shapeCount * SHAPE_STRIDE);
+      let anchors = onLinks ? new Float32Array(shapeCount * ANCHOR_STRIDE) : null;
       let i = 0;
       layers.forEach((layer, s) => {
         slots[s].shapes = [i, layer.shapes.length];
-        for (let {row, mark} of layer.shapes) {
+        for (let {row, mark, color, anchor} of layer.shapes) {
+          if (anchors) anchors.set(anchor || AT_NODE, i * ANCHOR_STRIDE);
           let o = i++ * SHAPE_STRIDE;
           let stroke = mark.stroke;
           data[o] = row;
@@ -306,8 +330,8 @@ export default {
           data[o + 5] = mark.height;
           data[o + 6] = mark.radius;
           data[o + 7] = stroke ? stroke.width : 0;
-          data.set(rgba(mark.color === null ? nodes.colors[row] : mark.color), o + 8);
-          if (stroke) paintOf(stroke.color === null ? nodes.colors[row] : stroke.color, data, o + 12);
+          data.set(rgba(mark.color === null ? color : mark.color), o + 8);
+          if (stroke) paintOf(stroke.color === null ? color : stroke.color, data, o + 12);
           writeFade(mark.minPixels, data, o + 14);
           if (stroke && stroke.dash) {
             data[o + 16] = stroke.dash[0];
@@ -317,7 +341,7 @@ export default {
           data[o + 19] = mark.sweep ? mark.sweep[1] : 360;
         }
       });
-      shapes.update(data, shapeCount);
+      shapes.update(data, shapeCount, anchors);
 
       // Texts: one batch of glyphs per font, in the order of the layers
       let byFont = new Map();
@@ -333,18 +357,19 @@ export default {
         }
       });
       byFont.forEach(items => {
-        glyphs += writeGlyphs(fontFor(items[0].mark), items);
+        glyphs += writeGlyphs(fontFor(items[0].mark), items, onLinks > 0);
       });
 
       // Pictures: placed when the atlas has them
       pictureItems = [];
+      pictureAnchors = onLinks ? [] : null;
       layers.forEach((layer, s) => layer.pictures.forEach(item => pictureItems.push({...item, slot: s})));
       pictureAtlas.keep(new Set(pictureItems.map(item => item.entry)));
       reach = {x: reachX, y: reachY};
       stale = true;
       measurePictures();
       let texts = layers.reduce((sum, layer) => sum + Array.from(layer.texts.values()).reduce((n, list) => n + list.length, 0), 0);
-      stats = {nodes: count, shapes: shapeCount, texts, glyphs, pictures: pictureItems.length, layers: layers.length, ms: performance.now() - start};
+      stats = {nodes: count, links: onLinks, shapes: shapeCount, texts, glyphs, pictures: pictureItems.length, layers: layers.length, ms: performance.now() - start};
       if (had || named.size) tellLabels();
     }
 
@@ -364,27 +389,74 @@ export default {
       return font;
     }
 
-    // Writes the glyphs of `items` (texts of one font, by layer). Returns how many
-    function writeGlyphs(font, items) {
+    // Places the marks of each link that has some into `layers`, as a node's are placed into
+    // theirs. Returns how many links have marks
+    function placeOnLinks(links, layers) {
+      let marked = 0;
+      let list = links.links;
+      for (let k = 0; k < list.length; ++k) {
+        let placed = settings.links.of(list[k]);
+        if (!placed.length) continue;
+        marked += 1;
+        let from = links.ends[2 * k], to = links.ends[2 * k + 1];
+        let color = links.colors[k];
+        for (let place of placed) {
+          let anchor = new Float32Array(ANCHOR_STRIDE);
+          anchor[0] = to;
+          anchor[1] = place.at;
+          anchor[2] = place.offset[0];
+          anchor[3] = place.offset[1];
+          if (links.places) anchor.set(links.places.subarray(4 * k, 4 * k + 4), 4);
+          anchor[8] = place.turn === 'readable' ? TURNS.readable : place.turn ? TURNS.along : TURNS.level;
+          let layer = 0, last = -1;
+          place.marks.forEach((mark, i) => {
+            let rank = RANK[mark.type];
+            if (rank < last) layer += 1;
+            last = rank;
+            while (layers.length <= layer) layers.push({shapes: [], pictures: [], texts: new Map()});
+            let bucket = layers[layer];
+            if (mark.type === 'shape') {
+              bucket.shapes.push({row: from, mark, color, anchor});
+            } else if (mark.type === 'text') {
+              if (!mark.string) return;
+              let key = mark.weight + ' ' + mark.font;
+              if (!bucket.texts.has(key)) bucket.texts.set(key, []);
+              let tone = toneOf(place.marks, i, mark.ink, color);
+              if (tone === TONE.OVER && !mark.halo) tone = TONE.BARE;
+              bucket.texts.get(key).push({row: from, mark, tone, anchor});
+            } else if (mark.source) {
+              let tone = mark.tint === null && mark.color === null ? -1 : toneOf(place.marks, i, mark.tint, color);
+              bucket.pictures.push({row: from, mark, entry: pictureAtlas.want(mark.source), tone, anchor});
+            }
+          });
+        }
+      }
+      return marked;
+    }
+
+    // Writes the glyphs of `items` (texts of one font, by layer), and where they are when some
+    // marks are on links (`anchored`). Returns how many
+    function writeGlyphs(font, items, anchored) {
       let parts = items.map(item => graphemes(item.mark.string));
       let total = parts.reduce((sum, list) => sum + list.length, 0);
       let data = new Float32Array(total * GLYPH_STRIDE);
-      let count = fill(font, items, parts, data);
-      while (count < 0 && font.atlas.grow()) count = fill(font, items, parts, data);
-      if (count < 0) count = fill(font, items, parts, data, true);
-      font.program.update(data, count);
+      let anchors = anchored ? new Float32Array(total * ANCHOR_STRIDE) : null;
+      let count = fill(font, items, parts, data, anchors);
+      while (count < 0 && font.atlas.grow()) count = fill(font, items, parts, data, anchors);
+      if (count < 0) count = fill(font, items, parts, data, anchors, true);
+      font.program.update(data, count, anchors);
       font.look.count = count;
       font.look.atlas = font.atlas.texture;
       return count;
     }
 
-    function fill(font, items, parts, data, partly) {
+    function fill(font, items, parts, data, anchors, partly) {
       let {atlas, measure} = font;
       let key = items[0].mark.weight + ' ' + items[0].mark.font;
       let count = 0, size = atlas.size;
       let ranges = new Map();
       for (let i = 0; i < items.length; ++i) {
-        let {row, mark, tone, slot} = items[i];
+        let {row, mark, tone, slot, anchor} = items[i];
         if (!ranges.has(slot)) ranges.set(slot, [count, 0]);
         let em = mark.em, texel = em / RASTER;
         let pen = mark.x - mark.width / 2;
@@ -394,6 +466,7 @@ export default {
           let glyph = atlas.glyph(part);
           if (!glyph && !partly) return -1;
           if (glyph && !glyph.blank) {
+            if (anchors) anchors.set(anchor || AT_NODE, count * ANCHOR_STRIDE);
             let o = count * GLYPH_STRIDE;
             data[o] = row;
             data[o + 1] = pen + glyph.left * texel;
@@ -424,9 +497,10 @@ export default {
     function fillPictures() {
       stale = false;
       if (pictureData.length < pictureItems.length * PICTURE_STRIDE) pictureData = new Float32Array(pictureItems.length * PICTURE_STRIDE);
+      let anchors = pictureAnchors ? new Float32Array(pictureItems.length * ANCHOR_STRIDE) : null;
       let count = 0;
       slots.forEach(slot => { slot.pictures = [0, 0]; });
-      for (let {row, mark, entry, tone, slot} of pictureItems) {
+      for (let {row, mark, entry, tone, slot, anchor} of pictureItems) {
         let quad = pictureAtlas.quadOf(entry);
         if (!quad) continue;
         let range = slots[slot].pictures;
@@ -438,6 +512,7 @@ export default {
           if (entry.aspect > width / height) height = width / entry.aspect;
           else width = height * entry.aspect;
         }
+        if (anchors) anchors.set(anchor || AT_NODE, count * ANCHOR_STRIDE);
         let o = count * PICTURE_STRIDE;
         pictureData[o] = row;
         pictureData[o + 1] = mark.x;
@@ -452,7 +527,7 @@ export default {
         writeFade(mark.minPixels, pictureData, o + 13);
         count += 1;
       }
-      pictures.update(pictureData, count);
+      pictures.update(pictureData, count, anchors);
       pictureLook.atlas = pictureAtlas.texture();
     }
 
@@ -552,6 +627,14 @@ function checkMarks(marks) {
     throw new Error('The marks module needs `marks`: what nodeMarks(look) returns');
   }
   return marks;
+}
+
+// (what nodeMarks() returns has a color(): marks of nodes given as marks of links)
+function checkLinks(links) {
+  if (links === null || links === undefined) return;
+  if (typeof links.of !== 'function' || typeof links.refresh !== 'function' || typeof links.color === 'function') {
+    throw new Error("The marks module's `links` is what linkMarks(look) returns");
+  }
 }
 
 // A node's marks as they are drawn (`list`: its marks, a port's stroke among them), with its

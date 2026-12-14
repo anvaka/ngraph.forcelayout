@@ -5,7 +5,8 @@
 // A glyph's texel holds the distance to its outline (atlas.js): the fragment shader draws where
 // that passes one half, smoothed over a pixel.
 import {createProgram, createBuffer} from '../gl.js';
-import {POSITION_OF, NODE_PLANE, uprightOf} from '../programs.js';
+import {POSITION_OF, uprightOf} from '../programs.js';
+import {anchorCode, bindAnchors, releaseAnchors, setAnchors, ANCHOR_ATTRIBUTES, ANCHOR_UNIFORMS, ANCHOR_STRIDE} from '../marks/anchor.js';
 
 // Floats per glyph: row, x and y of the quad's lower left corner from the node's middle, the
 // height of the name's letters; the quad's width and height; the image in the atlas (left, top,
@@ -61,7 +62,7 @@ const vertexShader = () => `
   uniform vec4 overInk;
   uniform vec4 overHalo;
   ${POSITION_OF}
-  ${NODE_PLANE}
+  ${anchorCode()}
   ${PAINT}
   attribute vec2 corner; // per vertex, 0..1
   attribute vec4 place;  // row, x, y, height of the letters (scene units)
@@ -80,20 +81,22 @@ const vertexShader = () => `
   }
 
   void main() {
-    vec4 position = positionOf(place.x);
-    float flags = position.w;
-    vec4 center = modelViewProjection * vec4(position.xyz, 1.0);
-    // pixels per unit of the scene here, as the node program measures it
-    float scale = 0.5 * resolution.y * length(vec3(modelViewProjection[0][1], modelViewProjection[1][1], modelViewProjection[2][1])) / max(center.w, 1e-6);
-    float letters = place.w * scale;
+    // (a name at its node; a mark's text may be on a link: see anchor.js)
+    vec3 at;
+    float flags;
+    vec2 xAxis;
+    if (!anchorOf(place.x, at, flags, xAxis)) {
+      gl_Position = NOWHERE;
+      return;
+    }
+    vec4 center = modelViewProjection * vec4(at, 1.0);
+    float letters = place.w * pixelsPerUnit(center.w);
     vec2 lowest = fade.y > 0.0 ? fade * pixelRatio : least;
     if (hasFlag(flags, 128.0) != pass || center.w <= 0.0 || letters < lowest.x) {
       gl_Position = NOWHERE;
       return;
     }
-    vec2 local = place.yz + corner * size;
-    local.y *= upright;
-    gl_Position = modelViewProjection * vec4(inNodePlane(position.xyz, local), 1.0);
+    gl_Position = modelViewProjection * vec4(markPoint(at, xAxis, place.yz + corner * size), 1.0);
     // The atlas's rows go down, the name's go up
     vUv = vec2(mix(uv.x, uv.z, corner.x), mix(uv.w, uv.y, corner.y));
 
@@ -141,19 +144,25 @@ const QUAD = new Float32Array([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0]);
 const NO_HALO = new Float32Array(4);
 
 export function createNameProgram(gl, instancing) {
-  let info = createProgram(gl, vertexShader(), fragmentShader(), ['corner', 'place', 'size', 'uv', 'tone', 'paint', 'fade'], [
+  let info = createProgram(gl, vertexShader(), fragmentShader(), ['corner', 'place', 'size', 'uv', 'tone', 'paint', 'fade', ...ANCHOR_ATTRIBUTES], [
     'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'least', 'pixelRatio', 'upright', 'facing', 'dimAlpha',
-    'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'overInk', 'overHalo', 'atlas'
+    'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'overInk', 'overHalo', 'atlas', ...ANCHOR_UNIFORMS
   ]);
   let quad = createBuffer(gl, QUAD);
   let instances = gl.createBuffer();
+  // Where each glyph is when some are on links (marks/anchor.js), else null
+  let anchors = null;
   let a = info.attributes, u = info.uniforms;
 
   return {
-    /** New glyphs: `count` of them, STRIDE floats each */
-    update(data, count) {
+    /**
+     * New glyphs: `count` of them, STRIDE floats each. `places`: ANCHOR_STRIDE floats per glyph
+     * when some are on links, else nothing
+     */
+    update(data, count, places) {
       gl.bindBuffer(gl.ARRAY_BUFFER, instances);
       gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, count * STRIDE), gl.STATIC_DRAW);
+      anchors = setAnchors(gl, anchors, places ? places.subarray(0, count * ANCHOR_STRIDE) : null);
     },
     /**
      * `frame`: what the view passes to layers. `look`: {count, atlas (a texture), least ([from,
@@ -188,6 +197,7 @@ export function createNameProgram(gl, instancing) {
       gl.uniform4fv(u.lightInk, look.lightInk);
       gl.uniform4fv(u.overInk, look.overInk || look.lightInk);
       gl.uniform4fv(u.overHalo, look.overHalo || NO_HALO);
+      bindAnchors(gl, instancing, info, frame, anchors, first);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, quad);
       gl.enableVertexAttribArray(a.corner);
@@ -207,11 +217,13 @@ export function createNameProgram(gl, instancing) {
         instancing.vertexAttribDivisorANGLE(location, 0);
         gl.disableVertexAttribArray(location);
       });
+      releaseAnchors(gl, instancing, info, anchors);
       gl.activeTexture(gl.TEXTURE0);
     },
     dispose() {
       gl.deleteBuffer(quad);
       gl.deleteBuffer(instances);
+      if (anchors) gl.deleteBuffer(anchors);
       gl.deleteProgram(info.program);
     }
   };

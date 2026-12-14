@@ -56,6 +56,7 @@ test('nodes and edges are in body order', function (t) {
     t.equal(edges.count, 2);
     t.same(Array.from(edges.ends), [rowOf('a'), rowOf('b'), rowOf('b'), rowOf('c')], 'rows of the ends');
     t.same(Array.from(edges.colors), [0xffffff10, 0xffffff10]);
+    t.same(edges.links.map(function (link) { return link.fromId + link.toId; }), ['ab', 'bc'], 'the links, in that order');
     t.equal(edges.places, null, 'without linkEnd no places');
     var sides = [];
     var end = function (link, places, at) {

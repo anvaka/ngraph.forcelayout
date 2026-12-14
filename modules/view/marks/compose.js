@@ -423,6 +423,78 @@ export function nodeMarks(look) {
   };
 }
 
+const TURN_VALUES = [false, true, 'readable'];
+
+/**
+ * Marks on links: `look(link)` makes them as a node's look does, and gives where they go on the
+ * link: a mark, {mark, at, offset, turn}, or a list of those (none: nothing, null, []).
+ * - `at` (0.5): where on the part of the link that shows between its nodes, 0 where it leaves
+ *   its from node and 1 where it meets its to node.
+ * - `offset` ([0, 0]): scene units along the link (toward its to node) and across it (to the
+ *   left of that), from there.
+ * - `turn` (false): false keeps the mark level, as a node's marks are; true turns it with the
+ *   link, its x along it; 'readable' turns it along the link as it reads, left to right on the
+ *   screen, so a text is never upside down (`offset` then goes along that way, and across it
+ *   up).
+ * The marks are laid out from the middle of the mark given (of the box around a group's marks).
+ * Returns {look, of(link) (a list of {at, offset, turn, marks, room}, as layOut() gives marks
+ * and room), refresh(link)}: the marks module's `links` option.
+ */
+export function linkMarks(look) {
+  if (typeof look !== 'function') throw new Error('linkMarks() needs a function look(link) that gives the marks on the link: a mark, {mark, at, offset, turn}, or a list of them');
+  let made = new Map();
+  let of = link => {
+    let laid = made.get(link);
+    if (laid) return laid;
+    let outer = making;
+    let session = making = {marks: []};
+    let tied = new Set();
+    try {
+      let given = look(link);
+      let list = given === undefined || given === null ? [] : Array.isArray(given) ? given : [given];
+      laid = list.map((item, i) => {
+        let placed = placement(item, list.length > 1 ? `The link look's item ${i + 1}` : 'What the link look gave');
+        let {result, marks} = lay(placed.mark, true);
+        marks.forEach(mark => tied.add(mark));
+        return {at: placed.at, offset: placed.offset, turn: placed.turn, marks: result.marks, room: result.room};
+      });
+      let lost = session.marks.filter(mark => !mark.members && mark.type !== 'space' && !tied.has(mark));
+      if (lost.length) {
+        throw new Error(`${lost.map(mark => mark.name).join(', ')} ${lost.length > 1 ? 'were' : 'was'} made but not given: give the link look's mark, or place ${lost.length > 1 ? 'them' : 'it'} against it`);
+      }
+    } catch (error) {
+      throw new Error(`Link ${link.fromId} → ${link.toId}: ${error.message}`, {cause: error});
+    } finally {
+      making = outer;
+    }
+    made.set(link, laid);
+    return laid;
+  };
+  return {
+    look,
+    of,
+    refresh(link) {
+      if (link) made.delete(link);
+      else made.clear();
+    }
+  };
+}
+
+// {mark, at, offset, turn} of what a link look gave for one place on the link
+function placement(item, what) {
+  if (item && item.type && item.relations) return {mark: item, at: 0.5, offset: [0, 0], turn: false};
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`${what} is ${describe(item)}: a mark, or {mark, at, offset, turn}`);
+  let given = optionsOf(what, item, ['mark', 'at', 'offset', 'turn']);
+  checkMark(given.mark, `${what}'s mark`);
+  let at = given.at === undefined ? 0.5 : given.at;
+  if (typeof at !== 'number' || !(at >= 0 && at <= 1)) throw new Error(`${what}: at is a share of the link, from 0 (its from node) to 1 (its to node), not ${describe(given.at)}`);
+  let offset = given.offset === undefined ? [0, 0] : given.offset;
+  if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite)) throw new Error(`${what}: offset is [along, across], scene units, not ${describe(given.offset)}`);
+  let turn = given.turn === undefined ? false : given.turn;
+  if (TURN_VALUES.indexOf(turn) < 0) throw new Error(`${what}: turn is false, true or 'readable', not ${describe(given.turn)}`);
+  return {mark: given.mark, at, offset: offset.slice(), turn};
+}
+
 /**
  * Lays out the marks of one node from its port: {port, marks, under, room}. `port` is {kind,
  * size, color, radius, stroke}. `marks` has every mark but the port in the order they are drawn,
@@ -438,11 +510,15 @@ export function layOut(port) {
   return lay(port).result;
 }
 
-function lay(port) {
-  checkMark(port, 'What look() returned');
-  if (port.type !== 'shape') throw new Error(`A node's port is the shape its links end at, and ${port.name} is a ${port.type}`);
-  if (port.sweep) throw new Error(`${port.name} is the port, which the view draws whole: sweep is for the other shapes`);
-  if (port.minPixels) throw new Error(`${port.name} is the port, which the view draws at any size: minPixels is for the other marks`);
+// `loose`: the marks are a link's, laid out from the middle of `port` (of the box around them all
+// when it is a group), and `port` is drawn as any of them is
+function lay(port, loose) {
+  checkMark(port, loose ? 'What the link look gave' : 'What look() returned');
+  if (!loose) {
+    if (port.type !== 'shape') throw new Error(`A node's port is the shape its links end at, and ${port.name} is a ${port.type}`);
+    if (port.sweep) throw new Error(`${port.name} is the port, which the view draws whole: sweep is for the other shapes`);
+    if (port.minPixels) throw new Error(`${port.name} is the port, which the view draws at any size: minPixels is for the other marks`);
+  }
   let {marks: all, leaves, relations} = connected(port);
   // (a shape that has no size and that nothing will size: say which, before the relations wait for it)
   let unsized = leaves.find(mark => !mark.sides && !mark.sizedBy);
@@ -455,7 +531,7 @@ function lay(port) {
     }
     pending = left;
   }
-  let origin = [coordinate(port, 0), coordinate(port, 1)];
+  let origin = port.members ? middleOf(leaves.filter(mark => mark.type !== 'space')) : [coordinate(port, 0), coordinate(port, 1)];
   let room = [Infinity, Infinity, -Infinity, -Infinity];
   let marks = [], layers = [];
   let under = 0;
@@ -469,9 +545,10 @@ function lay(port) {
     room[2] = Math.max(room[2], x + width / 2);
     room[3] = Math.max(room[3], y + height / 2);
     if (mark.end) {
+      if (loose) throw new Error(`${mark.name} is on a link: an end name is for the shapes of a node, where links end`);
       (ends[mark.end] || (ends[mark.end] = [])).push({name: mark.name, x, y, width, height, kind: mark.kind, radius: radiusOf(mark)});
     }
-    if (mark === port) {
+    if (mark === port && !loose) {
       under = marks.length;
       continue;
     }
@@ -485,7 +562,7 @@ function lay(port) {
   // An outline frames what is in it: the port's stroke goes over the marks of the port's layer
   // that lie inside the port, and under those that cross its border (a badge) or lie outside
   let framed = under;
-  if (port.stroke) {
+  if (port.stroke && !loose) {
     let end = under;
     while (end < marks.length && layers[end] === port.layer) ++end;
     let inside = marks.slice(under, end).filter(mark => framedBy(mark, port));
@@ -493,10 +570,24 @@ function lay(port) {
     marks.splice(under, end - under, ...inside, ...rest);
     framed = under + inside.length;
   }
+  if (loose) return {result: {marks, room}, marks: all};
   return {
     result: {port: {kind: port.kind, size: port.sides.slice(), color: port.color, radius: radiusOf(port), stroke: port.stroke}, marks, under, framed, room, ends},
     marks: all
   };
+}
+
+// The middle of the box around `marks` (leaves whose relations have run)
+function middleOf(marks) {
+  let box = [Infinity, Infinity, -Infinity, -Infinity];
+  for (let mark of marks) {
+    let x = coordinate(mark, 0), y = coordinate(mark, 1);
+    box[0] = Math.min(box[0], x - mark.sides[0] / 2);
+    box[1] = Math.min(box[1], y - mark.sides[1] / 2);
+    box[2] = Math.max(box[2], x + mark.sides[0] / 2);
+    box[3] = Math.max(box[3], y + mark.sides[1] / 2);
+  }
+  return marks.length ? [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2] : [0, 0];
 }
 
 // Whether a laid-out mark lies inside the port: its box in the port's box (an edge it shares
@@ -574,7 +665,7 @@ function checkMark(mark, what = 'A mark') {
     throw new Error(`${what} is ${describe(mark)}, not a mark: what shape(), text(), picture(), group() or stack() make`);
   }
   if (making && mark.look !== making) {
-    throw new Error(`${mark.name} was made outside this node's look(), and a mark belongs to one node: make every mark inside look()`);
+    throw new Error(`${mark.name} was made outside the look() that lays it out, and a mark belongs to one node or link: make every mark inside its look()`);
   }
   return mark;
 }

@@ -5,6 +5,7 @@
 //   nodes: [{id, data}]          the nodes to draw
 //   links: [[fromId, toId, data]] the links between them (data, optional: the link's data)
 //   look(node)                   makes the node's marks and returns its port
+//   linkLook(link) (optional)    makes a link's marks and says where they go on it (linkMarks())
 //   options (optional): {theme: 'dark' | 'light', background: '#rrggbb', nodeColor: node => 0xRRGGBBAA
 //     (for ports without a color of their own), linkColor: 0xRRGGBBAA, linkArrow: true | false,
 //     springLength, margin, view: {...} (more options of createView(), as given),
@@ -13,7 +14,7 @@ import {createScene} from 'w-gl';
 import createGraph from 'ngraph.graph';
 import createLayout from '../../';
 import addSizes from 'ngraph.forcelayout.sizes';
-import createView, {markNodes, nodeMarks, fitLayout} from 'ngraph.forcelayout.view';
+import createView, {markNodes, nodeMarks, linkMarks, fitLayout} from 'ngraph.forcelayout.view';
 
 const params = new URLSearchParams(location.search);
 const name = params.get('look');
@@ -66,7 +67,9 @@ async function run() {
   if (options.linkColor) viewOptions.linkColor = options.linkColor;
   Object.assign(viewOptions, options.view);
   const view = createView(scene, viewOptions);
-  const drawn = view.use(markNodes, {background, ...options.marks, marks});
+  if (mod.linkLook !== undefined && typeof mod.linkLook !== 'function') throw new Error(`looks/${name}.js exports a linkLook that is not a function of a link`);
+  const links = mod.linkLook ? linkMarks(mod.linkLook) : null;
+  const drawn = view.use(markNodes, {background, ...options.marks, marks, links});
   const fit = view.use(fitLayout);
   Object.assign(window, {view, layout, sizes, marks, graph, fit});
   fit.fit();

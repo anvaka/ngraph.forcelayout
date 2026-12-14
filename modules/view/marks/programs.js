@@ -2,7 +2,8 @@
 // placed from its node's middle in scene units, as the names program places its glyphs. A mark
 // moves, grows and fades with its node, and nothing is computed per frame on the CPU.
 import {createProgram, createBuffer} from '../gl.js';
-import {POSITION_OF, NODE_PLANE, uprightOf} from '../programs.js';
+import {POSITION_OF, uprightOf} from '../programs.js';
+import {anchorCode, bindAnchors, releaseAnchors, setAnchors, ANCHOR_ATTRIBUTES, ANCHOR_UNIFORMS, ANCHOR_STRIDE} from './anchor.js';
 import {SHAPE_DISTANCE} from '../shapes.js';
 import {EDGE_MASK} from '../icons/program.js';
 import {PAINT} from '../names/program.js';
@@ -19,9 +20,10 @@ export const PICTURE_STRIDE = 15;
 // dash, on and off (0: none); its sweep, from and to, in degrees clockwise from the top
 export const SHAPE_STRIDE = 20;
 
-// What both vertex shaders start with: where the node is, how many pixels a unit of the scene
-// is there, and whether the mark is drawn in this pass. (The shaders are made when a program
-// is: text at the top of a module would stay in every bundle that imports the view.)
+// What both vertex shaders start with: where the mark is (at its node or on a link, see
+// anchor.js), how many pixels a unit of the scene is there, and whether the mark is drawn in
+// this pass. (The shaders are made when a program is: text at the top of a module would stay in
+// every bundle that imports the view.)
 const markHead = () => `
   precision highp float;
   uniform mat4 modelViewProjection;
@@ -31,10 +33,7 @@ const markHead = () => `
   uniform float upright;
   uniform float dimAlpha;
   ${POSITION_OF}
-  ${NODE_PLANE}
-  float pixelsPerUnit(float w) {
-    return 0.5 * resolution.y * length(vec3(modelViewProjection[0][1], modelViewProjection[1][1], modelViewProjection[2][1])) / max(w, 1e-6);
-  }
+  ${anchorCode()}
   // Selected, pointed or next to a selected node: not dimmed while something is selected
   float dimmed(float flags) {
     return isPointed(flags) + hasFlag(flags, 2.0) + hasFlag(flags, 16.0) < 0.5 ? dimAlpha : 1.0;
@@ -69,18 +68,21 @@ const pictureVertex = () => `
   }
 
   void main() {
-    vec4 position = positionOf(place.x);
-    float flags = position.w;
-    vec4 center = modelViewProjection * vec4(position.xyz, 1.0);
+    vec3 at;
+    float flags;
+    vec2 xAxis;
+    if (!anchorOf(place.x, at, flags, xAxis)) {
+      gl_Position = NOWHERE;
+      return;
+    }
+    vec4 center = modelViewProjection * vec4(at, 1.0);
     float pixels = max(size.x, size.y) * pixelsPerUnit(center.w);
     vec2 lowest = fade.y > 0.0 ? fade * pixelRatio : least;
     if (uv.z <= uv.x || hasFlag(flags, 128.0) != pass || center.w <= 0.0 || pixels < lowest.x) {
       gl_Position = NOWHERE;
       return;
     }
-    vec2 local = place.yz + corner * size;
-    local.y *= upright;
-    gl_Position = modelViewProjection * vec4(inNodePlane(position.xyz, local), 1.0);
+    gl_Position = modelViewProjection * vec4(markPoint(at, xAxis, place.yz + corner * size), 1.0);
     // The atlas's rows go down, the picture's go up
     vUv = vec2(mix(uv.x, uv.z, corner.x + 0.5), mix(uv.w, uv.y, corner.y + 0.5));
     vBox = uv;
@@ -129,9 +131,14 @@ const shapeVertex = () => `
   varying vec4 vStroke;
   varying vec4 vCut;
   void main() {
-    vec4 position = positionOf(place.x);
-    float flags = position.w;
-    vec4 center = modelViewProjection * vec4(position.xyz, 1.0);
+    vec3 at;
+    float flags;
+    vec2 xAxis;
+    if (!anchorOf(place.x, at, flags, xAxis)) {
+      gl_Position = NOWHERE;
+      return;
+    }
+    vec4 center = modelViewProjection * vec4(at, 1.0);
     float scale = pixelsPerUnit(center.w);
     float pixels = max(size.x, size.y) * scale;
     vec2 lowest = line.w > 0.0 ? line.zw * pixelRatio : vec2(1.0, 0.0);
@@ -141,9 +148,7 @@ const shapeVertex = () => `
     }
     // A pixel of room around the shape for its smoothed edge
     vec2 quad = size.xy + 2.0 / scale;
-    vec2 local = place.yz + corner * quad;
-    local.y *= upright;
-    gl_Position = modelViewProjection * vec4(inNodePlane(position.xyz, local), 1.0);
+    gl_Position = modelViewProjection * vec4(markPoint(at, xAxis, place.yz + corner * quad), 1.0);
     vPoint = corner * quad;
     vShape = vec4(0.5 * size.xy, size.z, size.w);
     vKind = place.w;
@@ -254,9 +259,9 @@ const QUAD = new Float32Array([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, -0.5, -0.5, 0.5,
 
 /** The pictures of the marks: update(data, count), draw(frame, look, pass, first, count), dispose() */
 export function createPictureProgram(gl, instancing) {
-  let info = createProgram(gl, pictureVertex(), pictureFragment(), ['corner', 'place', 'size', 'uv', 'tone', 'paint', 'fade'], [
+  let info = createProgram(gl, pictureVertex(), pictureFragment(), ['corner', 'place', 'size', 'uv', 'tone', 'paint', 'fade', ...ANCHOR_ATTRIBUTES], [
     'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'least', 'pixelRatio', 'upright', 'facing', 'dimAlpha',
-    'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'overInk', 'atlas'
+    'pointedColor', 'selectedColor', 'darkInk', 'lightInk', 'overInk', 'atlas', ...ANCHOR_UNIFORMS
   ]);
   return createMarkProgram(gl, instancing, info, PICTURE_STRIDE, [['place', 4, 0], ['size', 2, 4], ['uv', 4, 6], ['tone', 1, 10], ['paint', 2, 11], ['fade', 2, 13]], (u, look, ratio, style) => {
     gl.activeTexture(gl.TEXTURE1);
@@ -273,8 +278,8 @@ export function createPictureProgram(gl, instancing) {
 
 /** The shapes of the marks that are not their node's own: update(data, count), draw(frame, look, pass, first, count), dispose() */
 export function createShapeProgram(gl, instancing) {
-  let info = createProgram(gl, shapeVertex(), shapeFragment(), ['corner', 'place', 'size', 'color', 'line', 'cut'], [
-    'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'pixelRatio', 'upright', 'facing', 'dimAlpha'
+  let info = createProgram(gl, shapeVertex(), shapeFragment(), ['corner', 'place', 'size', 'color', 'line', 'cut', ...ANCHOR_ATTRIBUTES], [
+    'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pass', 'pixelRatio', 'upright', 'facing', 'dimAlpha', ...ANCHOR_UNIFORMS
   ]);
   return createMarkProgram(gl, instancing, info, SHAPE_STRIDE, [['place', 4, 0], ['size', 4, 4], ['color', 4, 8], ['line', 4, 12], ['cut', 4, 16]], () => {}, () => true);
 }
@@ -282,13 +287,17 @@ export function createShapeProgram(gl, instancing) {
 function createMarkProgram(gl, instancing, info, stride, attributes, setUniforms, ready) {
   let quad = createBuffer(gl, QUAD);
   let instances = gl.createBuffer();
+  // Where each mark is when some are on links (anchor.js), else null
+  let anchors = null;
   let count = 0;
   let a = info.attributes, u = info.uniforms;
   return {
-    update(data, n) {
+    // `places`: ANCHOR_STRIDE floats per mark, or null when every mark is its node's
+    update(data, n, places) {
       count = n;
       gl.bindBuffer(gl.ARRAY_BUFFER, instances);
       gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, n * stride), gl.STATIC_DRAW);
+      anchors = setAnchors(gl, anchors, places && places.subarray(0, n * ANCHOR_STRIDE));
     },
     // `first` and `many`: which of them (all without)
     draw(frame, look, pass, first = 0, many = count - first) {
@@ -307,6 +316,7 @@ function createMarkProgram(gl, instancing, info, stride, attributes, setUniforms
       gl.uniform1f(u.dimAlpha, style.dimAlpha);
       gl.uniform1f(u.pixelRatio, drawContext.pixelRatio || 1);
       setUniforms(u, look, drawContext.pixelRatio || 1, style);
+      bindAnchors(gl, instancing, info, frame, anchors, first);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, quad);
       gl.enableVertexAttribArray(a.corner);
@@ -324,12 +334,15 @@ function createMarkProgram(gl, instancing, info, stride, attributes, setUniforms
         instancing.vertexAttribDivisorANGLE(a[name], 0);
         gl.disableVertexAttribArray(a[name]);
       }
+      releaseAnchors(gl, instancing, info, anchors);
       gl.activeTexture(gl.TEXTURE0);
     },
     dispose() {
       gl.deleteBuffer(quad);
       gl.deleteBuffer(instances);
+      if (anchors) gl.deleteBuffer(anchors);
       gl.deleteProgram(info.program);
     }
   };
 }
+

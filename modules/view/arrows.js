@@ -96,33 +96,21 @@ function reach(node, ux, uy) {
 }
 
 /**
- * The same for the link shaders. A shader that includes it has `modelViewProjection`,
- * `resolution`, positionOf(), sidesOf(), inNodePlane() and pixelsPerUnit() (programs.js), and
- * the attributes `ends` (the rows of the link's two nodes), `arrow` (a number of ARROWS), `look`
- * (see links.js) and `places`: where the link ends at each node when not at the node itself,
- * the first of the shapes it may end at and how many there are, at its from node, then at its
- * to node (0 shapes: the node). Those shapes are in the texture `endShapes`, two texels each:
- * x, y from the node's middle, width, height; and the outline (as nodes have it).
+ * GLSL: the part of a link that shows between the borders of its two nodes. A shader that
+ * includes it has `modelViewProjection`, `upright` (-1 when the view mirrors the scene),
+ * positionOf(), sidesOf(), inNodePlane() and pixelsPerUnit() (programs.js). Its textures:
+ * `outlines`, a row per node as the positions (width, height (0: a dot), outline, room); and
+ * `endShapes`, the shapes links end at when not at their nodes, two texels each (x, y from the
+ * node's middle, width, height; the outline as nodes have it), of which a link's `places` say
+ * the first and how many there are at its from node, then at its to node (0 shapes: the node).
  *
- * linkEnds() gives where the link's line starts and ends, as clip coordinates and in pixels, the
- * length of the head at each end in pixels (0: none) and the line's width in pixels at each end.
- * It returns false when nothing of the link shows.
+ * linkSpan() gives the points p0 and p1 in the scene where that part starts and ends, and the
+ * direction it runs in the plane of the nodes. It returns false when none of the link shows.
  */
-export const LINK_ENDS = `
-  // A row per node, as the positions: its width, its height (0: a dot), its shape and its room
+export const LINK_SPAN = `
   uniform highp sampler2D outlines;
-  // -1 when the view mirrors the scene
-  uniform float upright;
-  // Room between a link and its node's border (a length as linkLook() writes it)
-  uniform float gap;
   uniform highp sampler2D endShapes;
   uniform vec2 endShapesSize;
-  attribute vec2 ends;
-  attribute float arrow;
-  // width, head, dash on, dash off (lengths as linkLook() writes them)
-  attribute vec4 look;
-  attribute vec4 places;
-  ${LINK_LENGTHS}
   ${SHAPE_DISTANCE}
   ${BORDER_ALONG}
   // How far from its middle the node of \`row\` reaches towards \`toward\` (a direction in the
@@ -166,14 +154,7 @@ export const LINK_ENDS = `
     if (end.z < 0.0) return reachOf(row, position, toward);
     return borderAlong(kindOf(outline), vec2(toward.x, toward.y * upright), vec3(0.5 * end.zw, cornerOf(outline, end.zw)));
   }
-  // A head's length in pixels where a scene unit is \`scale\` pixels, on a line \`width\` pixels
-  // wide of which \`shown\` pixels show (0: no head)
-  float headOf(float scale, float width, float shown) {
-    float size = look.y != 0.0 ? pixelsOf(look.y, scale) : max(${HEAD_SIZE.toFixed(1)} * pixelRatio, 4.0 * width);
-    size = min(size, 0.5 * shown);
-    return ${HEAD_WIDTH.toFixed(4)} * size > width + 0.5 ? size : 0.0;
-  }
-  bool linkEnds(vec4 from, vec4 to, out vec4 clip0, out vec4 clip1, out vec2 screen0, out vec2 screen1, out vec2 heads, out vec2 wide) {
+  bool linkSpan(vec4 from, vec4 to, vec2 rows, vec4 places, out vec3 p0, out vec3 p1, out vec2 toward) {
     float outline0, outline1;
     vec4 end0 = endAt(places.x, places.y, from.xyz, to.xyz, outline0);
     vec4 end1 = endAt(places.z, places.w, to.xyz, from.xyz, outline1);
@@ -187,12 +168,49 @@ export const LINK_ENDS = `
     vec2 run = vec2(dot(line, sideOf()), dot(line, topOf()));
     float inPlane = length(run);
     if (length3 <= 0.0 || inPlane <= 1e-6 * length3) return false;
-    vec2 toward = run / inPlane;
-    float cut0 = endReach(ends.x, from, end0, outline0, toward) / inPlane;
-    float cut1 = endReach(ends.y, to, end1, outline1, -toward) / inPlane;
+    toward = run / inPlane;
+    float cut0 = endReach(rows.x, from, end0, outline0, toward) / inPlane;
+    float cut1 = endReach(rows.y, to, end1, outline1, -toward) / inPlane;
     if (cut0 + cut1 >= 1.0) return false;
-    clip0 = modelViewProjection * vec4(start + line * cut0, 1.0);
-    clip1 = modelViewProjection * vec4(finish - line * cut1, 1.0);
+    p0 = start + line * cut0;
+    p1 = finish - line * cut1;
+    return true;
+  }
+`;
+
+/**
+ * The same for the link shaders, with LINK_SPAN, `resolution`, and the attributes `ends` (the
+ * rows of the link's two nodes), `arrow` (a number of ARROWS), `look` (see links.js) and
+ * `places` (see LINK_SPAN).
+ *
+ * linkEnds() gives where the link's line starts and ends, as clip coordinates and in pixels, the
+ * length of the head at each end in pixels (0: none) and the line's width in pixels at each end.
+ * It returns false when nothing of the link shows.
+ */
+export const LINK_ENDS = `
+  uniform float upright;
+  // Room between a link and its node's border (a length as linkLook() writes it)
+  uniform float gap;
+  attribute vec2 ends;
+  attribute float arrow;
+  // width, head, dash on, dash off (lengths as linkLook() writes them)
+  attribute vec4 look;
+  attribute vec4 places;
+  ${LINK_LENGTHS}
+  ${LINK_SPAN}
+  // A head's length in pixels where a scene unit is \`scale\` pixels, on a line \`width\` pixels
+  // wide of which \`shown\` pixels show (0: no head)
+  float headOf(float scale, float width, float shown) {
+    float size = look.y != 0.0 ? pixelsOf(look.y, scale) : max(${HEAD_SIZE.toFixed(1)} * pixelRatio, 4.0 * width);
+    size = min(size, 0.5 * shown);
+    return ${HEAD_WIDTH.toFixed(4)} * size > width + 0.5 ? size : 0.0;
+  }
+  bool linkEnds(vec4 from, vec4 to, out vec4 clip0, out vec4 clip1, out vec2 screen0, out vec2 screen1, out vec2 heads, out vec2 wide) {
+    vec3 p0, p1;
+    vec2 toward;
+    if (!linkSpan(from, to, ends, places, p0, p1, toward)) return false;
+    clip0 = modelViewProjection * vec4(p0, 1.0);
+    clip1 = modelViewProjection * vec4(p1, 1.0);
     screen0 = resolution * (0.5 * clip0.xy / clip0.w + 0.5);
     screen1 = resolution * (0.5 * clip1.xy / clip1.w + 0.5);
     float scale0 = pixelsPerUnit(clip0.w), scale1 = pixelsPerUnit(clip1.w);

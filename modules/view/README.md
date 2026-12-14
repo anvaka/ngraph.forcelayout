@@ -349,10 +349,11 @@ Anything else is an error that says what `linkArrow` takes.
   links at random places on a 2560 by 1600 canvas (Apple M4 Max), a frame takes 1.1 ms of the GPU
   without heads and 1.5 ms with a head on every link; boxes 1.1 and 1.6 ms.
 
-What links don't do yet: they are straight, carry no marks, and there is one head shape. A link
-aims at the middles of its nodes, or at a mark of a node (see
-[Where links end](#where-links-end)). In 3D a link that runs into the depth is cut by the node's
-size across the screen, which is only right for a round node.
+What links don't do yet: they are straight, and there is one head shape. A link aims at the
+middles of its nodes, or at a mark of a node (see [Where links end](#where-links-end)), and
+carries marks of the marks module (see [Marks on links](#marks-on-links)). In 3D a link that
+runs into the depth is cut by the node's size across the screen, which is only right for a round
+node.
 
 ## Input
 
@@ -786,7 +787,7 @@ yet: give a node one or the other, or make it of [marks](#marks). Pictures of th
 
 ### marks
 
-`view.use(markNodes, {marks, background, halo, dark, light, minPixels, fullPixels, pictureMinPixels, pictureFullPixels, cell, maxCell, atlasSize})`:
+`view.use(markNodes, {marks, links, background, halo, dark, light, minPixels, fullPixels, pictureMinPixels, pictureFullPixels, cell, maxCell, atlasSize})`:
 nodes made of several marks, a shape, texts and pictures, placed against each other. This is a
 prototype, and its API may change.
 
@@ -991,10 +992,47 @@ view.use(markNodes, {marks: nodeMarks(table)});
 * **`null` is the node itself,** so one end may be a row and the other a whole node.
 * **A name the node doesn't have is an error** that lists the ends it has.
 
+#### Marks on links
+
+`links: linkMarks(look)` puts marks on links. The look is a function of a link: it makes marks
+as a node's look does, and gives where they go, a mark or `{mark, at, offset, turn}`, or a list
+of them (nothing, `null` or `[]`: no marks on that link):
+
+``` js
+const links = linkMarks(link => [
+  // a name in the middle, along the link, never upside down
+  {mark: around(shape('box', {color: '#fff'}), text(link.data.name, {size: 1.1}), 0.3), turn: 'readable'},
+  // how many, just off the border at each end
+  {mark: text('N', {size: 1.2}), at: 0, offset: [1.2, 1]},
+  {mark: text('1', {size: 1.2}), at: 1, offset: [-2, 1]},
+  // a diamond that touches the from node, turned with the link
+  {mark: shape('diamond', {size: [1.6, 1]}), at: 0, offset: [0.8, 0], turn: true}
+]);
+view.use(markNodes, {marks: nodeMarks(look), links});
+```
+
+* **`at`** (0.5): where on the part of the link that shows between its nodes' borders, from 0
+  where it leaves its from node to 1 where it meets its to node. The marks of a link that ends
+  at a [named shape](#where-links-end) measure from that shape's border.
+* **`offset`** (`[0, 0]`): scene units along the link (toward its to node) and across it (to the
+  left of that way), from there.
+* **`turn`** (false): false keeps the marks level, as a node's are. `true` turns them with the
+  link, x along it from its from node to its to node. `'readable'` turns them along the link as
+  it reads, left to right on the screen, so a text is never upside down; its `offset` goes along
+  that way, and across it up.
+* **They follow the link.** The shaders find where the link shows, as they do for the line, so
+  the marks move with the layout at no cost to the CPU. They are drawn over the nodes' marks,
+  as heads are, dim with their link when something is selected, and come to the top with it.
+* **A shape without a color takes the link's.** A text over nothing takes the theme's text
+  color with a halo; over a shape, an ink that reads on it.
+* The marks are laid out from the middle of the mark given, or of the box around a group's
+  marks. A link's marks are laid out once; `refresh()` lays them out again.
+
 Not done yet: marks are flat (in 3D they lie in the node's plane, but a pick of a mark looks at
-z = 0), a text is one line, a mark can't be turned or clipped by another, links carry no marks, a mark has no ring of its own when its node is pointed at, and pictures
-of the drawing (`createPicture()`) don't show marks. `demo/lab/` tests the API on designs made
-without it: see its rounds.
+z = 0), a text is one line, a mark can't be turned or clipped by another (a link's marks turn
+together), a pick doesn't find marks on links, a mark has no ring of its own when its node is
+pointed at, and pictures of the drawing (`createPicture()`) don't show marks. `demo/lab/` tests
+the API on designs made without it: see its rounds.
 
 ### labels
 

@@ -213,6 +213,9 @@ export default function createView(scene, options = {}) {
     outlines: new Float32Array(0), colors: new Uint32Array(0), maxSize: 0, smallest: 0, boxed: 0, cornered: 0, extent: {x: 0, y: 0}};
   // Counts the builds of the nodes, for modules that draw something per node (names)
   let nodesBuilt = 0;
+  // What the last build of the links read (see collectEdges), and how many builds there were
+  let linkData = {links: [], ends: new Float32Array(0), colors: new Uint32Array(0), places: null};
+  let linksBuilt = 0;
 
   // What the next frame has to bring up to date
   let structureDirty = true, nodesDirty = true, edgesDirty = true, positionsDirty = true;
@@ -549,6 +552,15 @@ export default function createView(scene, options = {}) {
       nodeShapes() {
         if (layout) build();
         return {nodes: nodeData.nodes, shapes: nodeData.shapes, kinds: nodeData.kinds, colors: nodeData.colors, boxed: nodeData.boxed, version: nodesBuilt};
+      },
+      /**
+       * The links as the view draws them: `links` in order, the rows of their nodes (`ends`, two
+       * per link), their `colors`, and `places` (four per link, where they end: see LINK_SPAN of
+       * arrows.js; null when every link ends at its nodes). `version` changes when they do. Read
+       * inside a frame (onFrame), when they are up to date
+       */
+      linkShapes() {
+        return {links: linkData.links, ends: linkData.ends, colors: linkData.colors, places: linkData.places, version: linksBuilt};
       },
       /** An event for the app's listeners (returned, so the module can check defaultPrevented) */
       emit(name, fields) {
@@ -927,7 +939,8 @@ export default function createView(scene, options = {}) {
     // The links of highlighted nodes go over the other nodes, so a dot on their way doesn't cut
     // them. Boxes are read, not passed over: with boxes they stay under every node
     if (nodeData.boxed) linkProgram.drawLines(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
-    let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, time: performance.now()} : null;
+    // (`links`: what marks on links read of them, see marks/anchor.js)
+    let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, links: {outlines: outlines.texture, endShapes: edges.endShapes}, time: performance.now()} : null;
     drawLayers(frame, true, false);
     nodeProgram.draw(nodes, positions, mvp, drawContext, style, 0);
     if (!nodeData.boxed) linkProgram.drawLines(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
@@ -1199,6 +1212,8 @@ export default function createView(scene, options = {}) {
     edgeBuffer(edges, 'looks', built.looks);
     edgeBuffer(edges, 'places', built.places);
     uploadEndShapes();
+    linkData = built;
+    linksBuilt += 1;
     // The links drawn on top have heads at the same ends, and look the same
     edges.heads = top.edges.heads = built.heads;
     if (look.constant) edges.look = top.edges.look = look.constant;
@@ -1464,7 +1479,7 @@ export {default as nameNodes} from './modules/names.js';
 export {default as iconNodes} from './modules/icons.js';
 export {nameBox} from './names/text.js';
 export {default as markNodes} from './modules/marks.js';
-export {shape, text, textSize, picture, group, around, stack, pin, layOut, nodeMarks} from './marks/compose.js';
+export {shape, text, textSize, picture, group, around, stack, pin, layOut, nodeMarks, linkMarks} from './marks/compose.js';
 export {default as pulseNodes} from './modules/pulse.js';
 export {default as styleNodes, PALETTE, OTHER, colorsOf, sizeByLinks, linkCrowding, readable, parseColor} from './modules/style.js';
 export {default as fitLayout, layoutBounds} from './modules/fit.js';

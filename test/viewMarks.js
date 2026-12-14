@@ -306,7 +306,7 @@ test('marks: nodeMarks() names a mark that does not reach the port, or that belo
       m.pin(shared, port, 'bottom');
       return port;
     });
-    t.throws(function () { reused.of({id: 'n2'}); }, /shared was made outside this node's look\(\)/);
+    t.throws(function () { reused.of({id: 'n2'}); }, /shared was made outside the look\(\) that lays it out, and a mark belongs to one node or link/);
     t.throws(function () { m.nodeMarks(function () { throw new Error('boom'); }).of({id: 'n3'}); }, /Node n3: boom/);
     t.end();
   });
@@ -441,6 +441,53 @@ test('marks: shapes that links end at, by their end name, and several of one nam
     t.throws(function () { marks.end({id: 'p', data: {plain: true}}, 'id'); }, /Node p has no end id. None of its shapes has an end name \(shape\(kind, \{end: name\}\)\)/);
     t.throws(function () { m.shape('disc', {end: 3}); }, /end is the name links know this shape by, a string, not 3/);
     t.equal(m.shape('disc', {end: null}).end, null, 'null: not an end');
+    t.end();
+  });
+});
+
+test('marks: marks on links are laid out from the middle of the mark given, and say where they go', function (t) {
+  return compose.then(function (m) {
+    var link = {fromId: 'a', toId: 'b', data: {label: 'owns'}};
+    var calls = 0;
+    var links = m.linkMarks(function (l) {
+      calls += 1;
+      var label = m.around(m.shape('box', {color: '#fff', name: 'box'}), m.text(l.data.label, {size: 1, name: 'label'}), 0.5);
+      var badge = m.shape('disc', {size: 1, name: 'badge'});
+      m.pin(badge, label, 'right', {gap: 0.2});
+      return [label, {mark: m.text('N', {name: 'n'}), at: 0, offset: [1, 0.8], turn: 'readable'}];
+    });
+    var placed = links.of(link);
+    t.equal(placed.length, 2);
+    t.same([placed[0].at, placed[0].offset, placed[0].turn], [0.5, [0, 0], false], 'a mark alone: in the middle, level');
+    t.same(placed[0].marks.map(function (mark) { return mark.name; }), ['box', 'label', 'badge'], 'the mark given is drawn as the others are, in the order they were made');
+    t.equal(placed[0].marks[0].x, 0, "from the given mark's middle");
+    t.equal(placed[0].marks[0].y, 0);
+    t.ok(placed[0].marks[2].x > placed[0].marks[0].width / 2, 'the badge to its right');
+    t.same([placed[1].at, placed[1].offset, placed[1].turn], [0, [1, 0.8], 'readable']);
+    links.of(link);
+    t.equal(calls, 1, 'laid out once per link');
+    links.refresh(link);
+    links.of(link);
+    t.equal(calls, 2, 'and again after refresh()');
+
+    var grouped = m.linkMarks(function () {
+      var a = m.shape('rect', {size: [2, 1], name: 'a'});
+      var b = m.shape('rect', {size: [2, 1], name: 'b'});
+      m.stack('right', [a, b]);
+      return m.group(a, b);
+    }).of(link)[0];
+    t.same(grouped.marks.map(function (mark) { return mark.x; }), [-1, 1], "a group's marks from the middle of the box around them");
+    t.same(grouped.room, [-2, -0.5, 2, 0.5]);
+
+    t.same(m.linkMarks(function () { return null; }).of(link), [], 'no marks on a link');
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), at: 2}; }).of(link); }, /Link a → b: What the link look gave: at is a share of the link, from 0 \(its from node\) to 1/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), turn: 'up'}; }).of(link); }, /turn is false, true or 'readable'/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), offset: 1}; }).of(link); }, /offset is \[along, across\]/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), size: 1}; }).of(link); }, /has no option size. Its options: mark, at, offset, turn/);
+    t.throws(function () { m.linkMarks(function () { return [m.text('x'), 5]; }).of(link); }, /The link look's item 2 is number 5: a mark, or \{mark, at, offset, turn\}/);
+    t.throws(function () { m.linkMarks(function () { m.text('lost', {name: 'lost'}); return m.text('kept'); }).of(link); }, /lost was made but not given/);
+    t.throws(function () { m.linkMarks(function () { return m.shape('disc', {size: 1, end: 'x'}); }).of(link); }, /is on a link: an end name is for the shapes of a node/);
+    t.throws(function () { m.linkMarks(5); }, /linkMarks\(\) needs a function look\(link\)/);
     t.end();
   });
 });
