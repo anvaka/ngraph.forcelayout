@@ -3,59 +3,77 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1.0">
-    <title>Marks lab</title>
+    <title>Graph lab</title>
     <link rel="icon" href="data:,">
     <style>
-html, body { margin: 0; font-family: system-ui, sans-serif; }
-/* A look fills the window and doesn't scroll (the camera takes the gestures); the list scrolls */
+html, body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; }
+/* A drawing fills the window and doesn't scroll (the camera takes the gestures); the list scrolls */
 html:not(.gallery), html:not(.gallery) body { height: 100%; overflow: hidden; }
 canvas#cnv { position: absolute; inset: 0; width: 100%; height: 100%; }
-#error { position: absolute; left: 12px; top: 12px; right: 12px; margin: 0; color: #ff8080; background: rgba(0, 0, 0, 0.75); white-space: pre-wrap; font: 12px/1.4 ui-monospace, Menlo, monospace; }
+#error { position: absolute; left: 12px; top: 64px; right: 12px; margin: 0; padding: 10px 12px; border-radius: 8px; color: #ffd7d5; background: rgba(40, 10, 10, 0.9); white-space: pre-wrap; font: 13px/1.45 ui-monospace, Menlo, monospace; z-index: 3; }
+html.gallery #error { position: static; margin: 0 auto 16px; max-width: 1068px; }
 #error:empty { display: none; }
 
-/* A look with its bar: back to the list, its name, the critic's verdict and the mockup */
+/* The bar over a drawing: back to the list, the graph's name, the panel, a file */
 body.with-bar canvas#cnv { top: 52px; height: calc(100% - 52px); }
 #bar { display: none; }
-body.with-bar #bar { display: flex; align-items: center; gap: 8px; position: absolute; left: 0; right: 0; top: 0; height: 52px; padding: 0 8px; box-sizing: border-box; background: #1d2330; color: #e8ecf3; }
+body.with-bar #bar { display: flex; align-items: center; gap: 6px; position: absolute; left: 0; right: 0; top: 0; height: 52px; padding: 0 8px; box-sizing: border-box; background: #1f2430; color: #eef1f6; z-index: 2; }
 #bar a, #bar button { flex: none; min-height: 44px; min-width: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 15px; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-#bar a:focus-visible, #bar button:focus-visible, .card:focus-visible { outline: 2px solid #8ab4ff; outline-offset: 2px; }
-#bar button { background: #2f3850; }
-#bar button[aria-pressed='true'] { background: #e8ecf3; color: #1d2330; }
+#bar button { background: #323a4d; }
+#bar button[aria-expanded='true'] { background: #eef1f6; color: #1f2430; }
 #bar .title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
-.verdict { flex: none; font-size: 13px; font-weight: 500; padding: 3px 8px; border-radius: 999px; }
-.verdict.faithful { background: #d9f2df; color: #1e5b2e; }
-.verdict.close { background: #e3ebfb; color: #24427a; }
-.verdict.partial { background: #fbe9d6; color: #7a4313; }
+a:focus-visible, button:focus-visible, select:focus-visible { outline: 2px solid #6ea8ff; outline-offset: 2px; }
+@media (max-width: 560px) { #bar .open-wrap { display: none; } }
 
-/* The mockup over the look, with what the critic said */
-#mockup { position: absolute; inset: 52px 0 0 0; display: none; flex-direction: column; align-items: center; background: #f3f2ee; overflow: auto; }
-#mockup.open { display: flex; }
-#mockup img { display: block; width: 100%; max-width: 1100px; max-height: 70vh; object-fit: contain; background: #fff; }
-#mockup .notes { box-sizing: border-box; width: 100%; max-width: 70ch; padding: 16px; color: #2a2a2a; font-size: 15px; line-height: 1.5; }
-#mockup .notes p { margin: 0 0 10px; }
-#mockup .notes a { color: #24427a; }
+/* The panel of the look and the data, beside the drawing (over it on a phone) */
+#panel { display: none; position: absolute; top: 52px; right: 0; bottom: 0; width: min(360px, 100%); box-sizing: border-box; padding: 4px 16px 24px; overflow: auto; background: #ffffff; color: #1f2328; box-shadow: -1px 0 0 #d1d9e0; z-index: 2; font-size: 14px; line-height: 1.45; }
+#panel.open { display: block; }
+#panel h2 { font-size: 13px; font-weight: 600; color: #59636e; margin: 18px 0 8px; }
+#panel .field { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; }
+#panel .field span { color: #1f2328; }
+#panel select { min-height: 40px; font: inherit; padding: 0 8px; border: 1px solid #d1d9e0; border-radius: 6px; background: #fff; color: inherit; }
+#panel .hint { margin: -4px 0 12px; color: #59636e; }
+#panel dl, .detail dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+#panel dt, .detail dt { color: #59636e; }
+#panel dd, .detail dd { margin: 0; overflow-wrap: anywhere; }
+.legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.legend li { display: flex; align-items: center; gap: 8px; }
+.swatch { flex: none; width: 12px; height: 12px; border-radius: 50%; }
+.detail { font-size: 13px; line-height: 1.4; max-width: 320px; }
+.detail strong { display: block; margin-bottom: 6px; overflow-wrap: anywhere; }
 
-/* The list of designs */
-html.gallery body { background: #f3f2ee; color: #23262d; }
+/* A file dragged over the page */
+#drop { display: none; position: fixed; inset: 12px; border: 2px dashed #6ea8ff; border-radius: 12px; background: rgba(20, 40, 80, 0.55); color: #fff; font-size: 20px; font-weight: 600; align-items: center; justify-content: center; z-index: 4; pointer-events: none; }
+#drop.shown { display: flex; }
+
+/* The list of graphs */
+html.gallery body { background: #f6f8fa; color: #1f2328; }
 html.gallery canvas#cnv { display: none; }
 #gallery { display: none; }
-html.gallery #gallery { display: block; max-width: 1100px; margin: 0 auto; padding: 20px 16px 40px; }
-#gallery h1 { font-size: 24px; margin: 4px 0 8px; }
-#gallery .intro { max-width: 62ch; margin: 0 0 20px; font-size: 15px; line-height: 1.5; color: #4a4e57; }
-#gallery .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
-.card { display: block; background: #fff; border-radius: 10px; overflow: hidden; color: inherit; text-decoration: none; box-shadow: 0 0 0 1px #e2e0d8; }
-.card img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: contain; background: #fafaf7; border-bottom: 1px solid #ecebe5; }
-.card .text { padding: 10px 12px 12px; }
-.card .name { display: flex; align-items: flex-start; gap: 8px; justify-content: space-between; font-size: 15px; font-weight: 600; line-height: 1.3; }
-.card .domain { margin-top: 4px; font-size: 13px; color: #6a6e77; line-height: 1.4; }
+html.gallery #gallery { display: block; max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; box-sizing: border-box; }
+#gallery h1 { font-size: 26px; line-height: 1.2; margin: 0 0 10px; }
+#gallery h2 { font-size: 18px; margin: 28px 0 12px; }
+#gallery .intro { max-width: 66ch; margin: 0; font-size: 16px; line-height: 1.55; color: #3d444d; }
+#gallery .yours { margin-top: 20px; padding: 16px; border-radius: 10px; background: #ffffff; box-shadow: 0 0 0 1px #d1d9e0; max-width: 66ch; }
+#gallery .yours h2 { margin: 0 0 6px; font-size: 16px; }
+#gallery .yours p { margin: 0 0 12px; line-height: 1.5; color: #3d444d; }
+button.open { min-height: 44px; padding: 0 16px; border: 0; border-radius: 8px; background: #1f6feb; color: #fff; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
+#bar button.open { background: #323a4d; font-weight: 400; }
+#gallery .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.card { display: block; padding: 14px 16px 16px; background: #fff; border-radius: 10px; color: inherit; text-decoration: none; box-shadow: 0 0 0 1px #d1d9e0; }
+.card:hover { box-shadow: 0 0 0 1px #8c959f; }
+.card h3 { margin: 0 0 6px; font-size: 16px; line-height: 1.3; }
+.card p { margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: #3d444d; }
+.card .source { margin: 0; font-size: 13px; color: #59636e; }
     </style>
   </head>
   <body>
     <canvas id='cnv'></canvas>
-    <nav id='bar' aria-label='Design'></nav>
-    <div id='mockup'></div>
+    <nav id='bar' aria-label='Graph'></nav>
+    <aside id='panel' aria-label='Look and data'></aside>
     <main id='gallery'></main>
-    <pre id='error'></pre>
+    <pre id='error' role='alert'></pre>
+    <div id='drop' aria-hidden='true'>Drop the file to draw it</div>
     <script type='module' src='./main.js'></script>
   </body>
 </html>
