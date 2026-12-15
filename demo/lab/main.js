@@ -124,7 +124,8 @@ function round(value) {
 
 // The designs that have a look, each with its mockup, linked to its look
 function showDesigns() {
-  document.body.classList.add('gallery');
+  // (on the root: the window scrolls by its overflow)
+  document.documentElement.classList.add('gallery');
   status.state = 'ready';
   const list = document.getElementById('gallery');
   const ids = [...LOOKS.keys()].filter(id => TITLES.has(id)).sort((a, b) => TITLES.get(a).localeCompare(TITLES.get(b)));
