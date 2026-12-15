@@ -251,6 +251,7 @@ test('a link is cut at the borders of the nodes it points at', function (t) {
     // Which of a node's ends a link takes is up to the shaders (pictures join nodes): a few pairs
     // are all tried, and a link that goes around its nodes stays inside the drawing's box
     t.ok(/pairs <= 16\.0/.test(m.LINK_SPAN), 'up to 16 pairs of ends are all tried');
+    t.ok(/end0 = onEndLine\(from\.xyz, end0/.test(m.LINK_SPAN), 'an end that is a line is its point nearest the other end');
     t.ok(/pastDrawing\(at\.xy/.test(m.LINK_SPAN) && /uniform vec4 drawing/.test(m.LINK_SPAN), 'a pair that reaches past the drawing costs more');
     t.end();
   });

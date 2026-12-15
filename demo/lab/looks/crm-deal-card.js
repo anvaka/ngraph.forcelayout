@@ -52,12 +52,15 @@ export function look(node) {
   let stage = STAGES[d.stage];
   let card = shape('box', {size: [W * PX, H * PX], corner: 10 * PX, color: '#ffffff', stroke: {width: PX, color: '#dde3ec'}});
   shadow(card, [W * PX, H * PX], 10 * PX, 2 * PX);
-  // Where links end: at the middle of the side that faces the other card, and the start points
-  // of several links spread 12 px apart along it. (The design wants right edge to left edge, but
-  // the layout may stack the cards, and a straight link between side edges then runs under them)
+  // Where links end: a link comes in at the middle of the side that faces the other card, and
+  // leaves from anywhere along the straight part of a side (a line end), at the point nearest
+  // the card it goes to, so links that leave one side spread along it. (The design wants right
+  // edge to left edge, but the layout may stack the cards, and a straight link between side
+  // edges then runs under them)
   for (let side of ['right', 'left', 'top', 'bottom']) {
-    let along = side === 'right' || side === 'left' ? 1 : 0;
-    for (let d of [-12, 0, 12]) pin(shape('disc', {size: 0.2, color: 0, end: 'out'}), card, side, {gap: -0.2, offset: [(1 - along) * d * PX, along * d * PX]});
+    let upright = side === 'right' || side === 'left';
+    let edge = upright ? [0, (H - 20) * PX] : [(W - 20) * PX, 0];
+    pin(shape('rect', {size: edge, color: 0, end: 'out'}), card, side, {gap: -0.2});
     pin(shape('disc', {size: 0.2, color: 0, end: 'in'}), card, side, {gap: -0.2});
   }
   // Header: the logo tile, the company and the deal's title

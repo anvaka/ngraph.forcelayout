@@ -450,6 +450,18 @@ export const LINK_SPAN = `
     if (places.y > 0.0) end0 = endAgainst(places.x, places.y, from, endPoint(to, end1), more1.yz, facing, more0);
     if (places.y > 0.0 && places.w > 1.0) end1 = endAgainst(places.z, places.w, to, endPoint(from, end0), more0.yz, facing, more1);
   }
+  // An end that is a line (a shape with one side 0: a card's whole edge) is where the link ends
+  // at the point of it nearest \`other\`, so the links that leave one edge for different nodes
+  // spread along it, in the order of the nodes they go to. That point is the end then (size 0).
+  // Any other end is as it was
+  vec4 onEndLine(vec3 middle, vec4 end, vec3 other) {
+    bool across = end.z > 0.0 && end.w == 0.0, up = end.w > 0.0 && end.z == 0.0;
+    if (!across && !up) return end;
+    vec3 way = other - middle;
+    vec2 to = vec2(dot(way, sideOf()), dot(way, topOf()) * upright);
+    if (across) return vec4(clamp(to.x, end.x - 0.5 * end.z, end.x + 0.5 * end.z), end.y, 0.0, 0.0);
+    return vec4(end.x, clamp(to.y, end.y - 0.5 * end.w, end.y + 0.5 * end.w), 0.0, 0.0);
+  }
   // How far from where the link ends at a node (its middle, or a shape of its own) it meets the
   // border there, in scene units
   float endReach(float row, vec4 position, vec4 end, float outline, vec2 toward) {
@@ -642,6 +654,8 @@ export const LINK_SPAN = `
     elbowed = false;
 #endif
     endPair(places, from.xyz, to.xyz, path.x < 0.0, end0, end1, more0, more1);
+    end0 = onEndLine(from.xyz, end0, endPoint(to.xyz, end1));
+    end1 = onEndLine(to.xyz, end1, endPoint(from.xyz, end0));
     vec3 start = endPoint(from.xyz, end0);
     vec3 finish = endPoint(to.xyz, end1);
     vec3 line = finish - start;
