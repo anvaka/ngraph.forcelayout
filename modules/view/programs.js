@@ -314,10 +314,24 @@ const LINE_VERTEX = `
       gl_Position = NOWHERE;
       return;
     }
-    // (a straight link is the first piece: the pieces after it, a curve's, shrink to its end)
-    float t = mix(part.x, part.y, straight ? min(point.y, 1.0) : point.y / segments);
-    vec4 clip = clipAt(q0, q1, q2, q3, clip0, clip1, t);
-    vec2 along = normalize(straight ? onScreen(clip1) - onScreen(clip0) : screenSlope(bezierSlope(q0, q1, q2, q3, t), clip));
+    float t;
+    vec4 clip;
+    vec2 along;
+#ifdef LINK_ROUTES
+    if (elbowed) {
+      // (its pieces go to its corners: see elbowVertex())
+      vec3 here, way;
+      t = elbowVertex(point.y, part.xy, here, way);
+      clip = modelViewProjection * vec4(here, 1.0);
+      along = normalize(screenSlope(way, clip));
+    } else
+#endif
+    {
+      // (a straight link is the first piece: the pieces after it, a curve's, shrink to its end)
+      t = mix(part.x, part.y, straight ? min(point.y, 1.0) : point.y / segments);
+      clip = clipAt(q0, q1, q2, q3, clip0, clip1, t);
+      along = normalize(straight ? onScreen(clip1) - onScreen(clip0) : screenSlope(bezierSlope(q0, q1, q2, q3, t), clip));
+    }
     // Half a pixel wider on each side, for the smoothed sides
     vWidth = mix(wide.x, wide.y, t);
     vAcross = (vWidth + 1.0) * point.x;
@@ -512,7 +526,9 @@ export function createNodeProgram(gl, instancing) {
  * `edges.endShapes` ({texture, width, rows}): where links end when not at their nodes, and
  * `edges.paths` (four numbers per link, or null: `edges.path` for all of them): how they bend,
  * see LINK_SPAN. While `edges.curved` is false every link is drawn straight, in one piece; when
- * it is true every link takes CURVE_SEGMENTS pieces (a straight one draws the first). `edges.heads` says which ends
+ * it is true every link takes CURVE_SEGMENTS pieces (a straight one draws the first). While
+ * `edges.routed` is true (some link's path is 'curve' or 'elbow') the shaders have the code for
+ * them. `edges.heads` says which ends
  * any link has a head at (bit 1: where links point, bit 2: where they start), and `edges.gap` is
  * the room between a link and its nodes. `outlines` is a texture with a row per node, as the
  * positions: its width, its height (0: a dot), its shape and its room. `style.litAlpha` and
@@ -522,14 +538,27 @@ export function createLinkProgram(gl, instancing) {
   let attributes = ['point', 'ends', 'arrow', 'look', 'color', 'places', 'path'];
   let uniforms = POSITION_UNIFORMS.concat(['resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog', 'segments',
     'outlines', 'endShapes', 'endShapesSize', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'pixelRatio', 'gap']);
-  let lines = createProgram(gl, LINE_VERTEX, LINE_FRAGMENT, attributes, uniforms);
-  let heads = createProgram(gl, HEAD_VERTEX, HEAD_FRAGMENT, attributes, uniforms);
+  // The programs for links of points ([0]), and for when some link follows the ways its ends face
+  // ([1], made when one does: their code makes every link's shaders slower)
+  let made = [null, null];
+  let programsFor = edges => {
+    let routed = edges.routed ? 1 : 0;
+    if (!made[routed]) {
+      let define = routed ? '#define LINK_ROUTES\n' : '';
+      made[routed] = {
+        lines: createProgram(gl, define + LINE_VERTEX, LINE_FRAGMENT, attributes, uniforms),
+        heads: createProgram(gl, define + HEAD_VERTEX, HEAD_FRAGMENT, attributes, uniforms)
+      };
+    }
+    return made[routed];
+  };
   let quad = createBuffer(gl, EDGE_QUAD);
   let pieces = createBuffer(gl, curveStrip());
 
   return {
     drawLines(edges, positions, outlines, modelViewProjection, drawContext, style, pass) {
       if (!edges.count) return;
+      let lines = programsFor(edges).lines;
       use(lines, edges, positions, outlines, modelViewProjection, drawContext, style, pass);
       // (a curve is drawn in pieces; while no link bends, every link is one)
       let segments = edges.curved ? CURVE_SEGMENTS : 1;
@@ -540,6 +569,7 @@ export function createLinkProgram(gl, instancing) {
     },
     drawHeads(edges, positions, outlines, modelViewProjection, drawContext, style, pass) {
       if (!edges.count || !edges.heads || !edges.arrows) return;
+      let heads = programsFor(edges).heads;
       use(heads, edges, positions, outlines, modelViewProjection, drawContext, style, pass);
       for (let end = 1; end <= 2; ++end) {
         if (!(edges.heads & end)) continue;
@@ -551,8 +581,11 @@ export function createLinkProgram(gl, instancing) {
     dispose() {
       gl.deleteBuffer(quad);
       gl.deleteBuffer(pieces);
-      gl.deleteProgram(lines.program);
-      gl.deleteProgram(heads.program);
+      made.forEach(programs => {
+        if (!programs) return;
+        gl.deleteProgram(programs.lines.program);
+        gl.deleteProgram(programs.heads.program);
+      });
     }
   };
 

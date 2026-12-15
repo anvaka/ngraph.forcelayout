@@ -21,7 +21,7 @@ import {createNodeProgram, createLinkProgram} from './programs.js';
 import {TEXTURE_WIDTH, textureRows, packPositions, collectNodes, collectEdges} from './positions.js';
 import {shapeName, kindOf, KINDS} from './shapes.js';
 import {arrowOf, MOST_ENDS} from './arrows.js';
-import {linkLook, gapOf, linkPaths, isStraight, STRAIGHT} from './links.js';
+import {linkLook, gapOf, linkPaths, isStraight, isRouted, STRAIGHT} from './links.js';
 import {checkOptions, VIEW_OPTIONS, DRAWING_OPTIONS} from './options.js';
 import {createProjector, ORIGIN, Z_NORMAL} from './math.js';
 import {pickNode, nodesInRect, projectAll, depthNear, shownMiddle} from './pick.js';
@@ -57,8 +57,11 @@ const DEFAULTS = {
   // (link, 'from' | 'to') => the name of an end a module gives the node (markNodes: a shape's
   // `end`), or null for the node itself
   linkEnd: null,
-  // Points links run through, [along, across] (see linkPaths() of links.js), or link => points
+  // Points links run through, [along, across] (see linkPaths() of links.js), 'curve', 'elbow',
+  // or link => one of those
   linkPath: null,
+  // The radius of an elbow's corners: CSS pixels or {scene: n} (null: CORNER of links.js)
+  linkCorner: null,
   // Size of a node in scene units: a number is the diameter of a disc, [width, height] a box
   nodeSize: node => (node.data && node.data.size) || 1,
   // How round a box's corners are: their radius as a share of its shorter side (0 to 0.5)
@@ -139,7 +142,9 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  *   nothing: the node itself.
  * - `linkPath`: how links bend: null (straight), one or two points [along, across] a link runs
  *   through (along: a share of the way from its from end to its to end; across: a share of that
- *   length to its left), or `link => one of those`.
+ *   length to its left), 'curve' or 'elbow' (they follow the ways the link's ends face: see
+ *   linkRoute() of arrows.js), or `link => one of those`. `linkCorner`: the radius of an elbow's
+ *   corners, CSS pixels or {scene: n} (6).
  * - `linkArrow`: which end of a link has an arrow head: true or 'to' (where the link points, its
  *   `toId`), 'from', 'both', or nothing; or `link => one of those`. Links are drawn from border to
  *   border of their nodes, whatever their shapes, and a head ends at the border (arrows.js).
@@ -361,7 +366,7 @@ export default function createView(scene, options = {}) {
 
   /**
    * New drawing settings, any of `nodeSize`, `nodeShape`, `nodeCorner`, `linkWidth`, `linkArrow`,
-   * `linkArrowSize`, `linkDash`, `linkGap`, `linkEnd`, `linkPath`, `nodeRoom`, `fog`, `blend` (as in the options): what they change is built
+   * `linkArrowSize`, `linkDash`, `linkGap`, `linkEnd`, `linkPath`, `linkCorner`, `nodeRoom`, `fog`, `blend` (as in the options): what they change is built
    * again at the next frame. `nodeShape: null` takes the shapes back to discs and boxes, and
    * `linkArrow: null` takes the heads off the links.
    */
@@ -371,7 +376,7 @@ export default function createView(scene, options = {}) {
       if (drawing[name] !== undefined) settings[name] = drawing[name];
     });
     if (drawing.nodeSize !== undefined || drawing.nodeShape !== undefined || drawing.nodeCorner !== undefined) nodesDirty = true;
-    if (['linkWidth', 'linkArrow', 'linkArrowSize', 'linkDash', 'linkGap', 'linkEnd', 'linkPath'].some(name => drawing[name] !== undefined)) edgesDirty = true;
+    if (['linkWidth', 'linkArrow', 'linkArrowSize', 'linkDash', 'linkGap', 'linkEnd', 'linkPath', 'linkCorner'].some(name => drawing[name] !== undefined)) edgesDirty = true;
     rooms.stale = true;
     outlines.stale = true;
     scene.renderFrame();
@@ -971,7 +976,7 @@ export default function createView(scene, options = {}) {
   function createEdges() {
     return {
       count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: null, looks: null, places: null, paths: null,
-      look: new Float32Array([1, 0, 0, 0]), path: new Float32Array(STRAIGHT), curved: false, heads: 0, gap: 0
+      look: new Float32Array([1, 0, 0, 0]), path: new Float32Array(STRAIGHT), curved: false, routed: false, heads: 0, gap: 0
     };
   }
 
@@ -1214,7 +1219,7 @@ export default function createView(scene, options = {}) {
     let look = linkLook(settings);
     endShapes.of = endsOf();
     endShapes.uploaded = 0;
-    let path = linkPaths(settings.linkPath);
+    let path = linkPaths(settings.linkPath, settings.linkCorner);
     let built = collectEdges(graph, layout, colorOf, theme.linkColor, arrowOf(settings.linkArrow), look.of, endShapes.of, path.of);
     setBufferData(gl, edges.ends, built.ends);
     setBufferData(gl, edges.colors, built.colors);
@@ -1226,6 +1231,8 @@ export default function createView(scene, options = {}) {
     edgeBuffer(edges, 'paths', curved ? built.paths : null);
     edges.path = top.edges.path = path.constant || new Float32Array(STRAIGHT);
     edges.curved = top.edges.curved = curved;
+    // (and only when some link follows the ways its ends face do the shaders have that code)
+    edges.routed = top.edges.routed = path.of ? isRouted(built.paths) : path.routed;
     uploadEndShapes();
     linkData = built;
     linksBuilt += 1;
@@ -1242,7 +1249,7 @@ export default function createView(scene, options = {}) {
   // Writes where a link ends, for collectEdges(): at each of its nodes the first of the shapes
   // it may end at and how many there are (0: the node itself), into `places` from `at`. Those
   // shapes are listed once per node and name, in `data` (8 floats each: x, y, width, height,
-  // outline), for the texture the shaders read. Null without linkEnd. The names come from a
+  // outline, and the way it faces: x, y), for the texture the shaders read. Null without linkEnd. The names come from a
   // module's 'nodeEnd' (markNodes)
   function endsOf() {
     let nameOf = settings.linkEnd;
@@ -1271,7 +1278,9 @@ export default function createView(scene, options = {}) {
             let kind = kindOf(shape.kind === 'disc' ? 'pill' : shape.kind, true);
             let least = Math.min(shape.width, shape.height);
             let outline = kind + (kind === KINDS.box && least > 0 ? Math.min(shape.radius / least, 0.499) : 0);
-            data.push(shape.x, shape.y, shape.width, shape.height, outline, 0, 0, 0);
+            // (and the way it faces, y up: see facingOf() of marks/compose.js)
+            let facing = shape.facing || [0, 0];
+            data.push(shape.x, shape.y, shape.width, shape.height, outline, facing[0], facing[1], 0);
           });
         }
         places[at + 2 * side] = range[0];
@@ -1359,7 +1368,7 @@ export default function createView(scene, options = {}) {
     let look = edges.looks ? linkLook(settings).of : null;
     // (the same list of shapes as all links: these links are among them)
     let end = edges.places ? endShapes.of : null;
-    let path = edges.paths ? linkPaths(settings.linkPath).of : null;
+    let path = edges.paths ? linkPaths(settings.linkPath, settings.linkCorner).of : null;
     let paths = path ? new Float32Array(laid.topLinks.length * 4) : null;
     let ends = new Float32Array(laid.topLinks.length * 2);
     let linkColors = new Uint32Array(laid.topLinks.length);

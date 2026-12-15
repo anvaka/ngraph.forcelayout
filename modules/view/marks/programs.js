@@ -32,6 +32,7 @@ const markHead = () => `
   // -1 when the camera shows the scene mirrored (seen from behind)
   uniform float upright;
   uniform float dimAlpha;
+  uniform float pixelRatio;
   ${POSITION_OF}
   ${anchorCode()}
   // Selected, pointed or next to a selected node: not dimmed while something is selected
@@ -45,7 +46,6 @@ const pictureVertex = () => `
   ${PAINT}
   // Device pixels: pictures shorter than x are not drawn, and they are at full strength from y
   uniform vec2 least;
-  uniform float pixelRatio;
   uniform vec4 pointedColor;
   uniform vec4 selectedColor;
   uniform vec4 darkInk;
@@ -117,7 +117,6 @@ const pictureFragment = () => `
 const shapeVertex = () => `
   ${markHead()}
   ${PAINT}
-  uniform float pixelRatio;
   attribute vec2 corner; // per vertex, -0.5..0.5
   attribute vec4 place;  // row, x, y, kind
   attribute vec4 size;   // width, height, radius of the corners, width of the stroke

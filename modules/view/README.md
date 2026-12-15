@@ -5,8 +5,8 @@ This module draws the graph that an `ngraph.forcelayout` layout moves. It uses W
 [demo](https://anvaka.github.io/ngraph.forcelayout/) and on the
 [map of chess openings](https://anvaka.github.io/ngraph.forcelayout/chess.html).
 
-Nodes are dots, boxes with their names in them, or pictures. Links are straight or curved lines
-of a fixed width on the screen or in the scene, with arrow heads if you want them. On top of that you can attach modules: labels,
+Nodes are dots, boxes with their names in them, or pictures. Links are straight, curved or
+right-angled lines of a fixed width on the screen or in the scene, with arrow heads if you want them. On top of that you can attach modules: labels,
 hover, drag, select, tooltips, keyboard and screen reader navigation, search, and a camera that
 keeps the whole drawing in view. They work the same with a mouse, a pen or a finger.
 
@@ -111,8 +111,9 @@ the drawing buffer to the canvas.
 * `linkEnd`: `(link, side) => name`, where a link ends at the node on its `side` (`'from'` or
   `'to'`): a shape of the node's [marks](#where-links-end) that has that end name, or null for
   the node itself.
-* `linkPath` (null): how links bend, one or two points `[along, across]` they run through, or
-  `link => that` (null: straight). See [Curves](#curves).
+* `linkPath` (null): how links bend, one or two points `[along, across]` they run through,
+  `'curve'` or `'elbow'`, or `link => one of those` (null: straight). `linkCorner` (6): the radius
+  of an elbow's corners, CSS pixels or `{scene: n}`. See [Curves](#curves).
 * `linkArrow`: which end of a link has an arrow head: `true` or `'to'`, `'from'`, `'both'`,
   `'none'`, or a function of the link that gives one of them. `linkArrowSize`: the length of a
   head, a length or `link => length`. See [Links](#links).
@@ -381,9 +382,37 @@ view.setDrawing({
   2.9 ms of the GPU (3.8 ms with heads).
 * Anything else is an error that says what `linkPath` takes, as with the other options.
 
+`'curve'` and `'elbow'` follow the ways a link's ends face instead of points:
+
+``` js
+// A tree: right angles, round corners, and a curve for the link that is not part of it
+view.setDrawing({linkPath: link => (link.data && link.data.extra ? 'curve' : 'elbow'), linkCorner: 8});
+```
+
+* **An end faces out of its node.** A [named end](#where-links-end) faces out of the side of
+  the port it is on: a row's dot on the right faces right. An end without a side (the node
+  itself, or a shape in the port's middle) faces the other end along the way the link mostly
+  runs: out of the right side of a node when the other is more to the right than it is up or
+  down.
+* **`'curve'`** leaves and enters along those ways, as far out as half the way between its ends:
+  an S between two rows that face each other, a U between two that face the same way.
+* **`'elbow'`** runs in right angles with round corners of `linkCorner` (0: sharp). Its first
+  turn is halfway between its ends, so the links from one node to a row of others share their
+  first piece and their bend, as the lines of an org chart do. Ends that face the same way are
+  joined around both; an end behind the other is reached by going out, past it, and back in.
+  `at` on an elbow is a share of its length.
+* **Ends are chosen as a pair.** Of the shapes of a name, a link takes the two nearest each
+  other, and for a curve or an elbow, an end that faces away from the other costs as much again,
+  so two tables one above the other are joined on one side.
+* **Cost.** The shaders have the code for these paths only while some link takes one, so other
+  links cost what they did. 200,000 elbows take 3.8 ms of the GPU a frame (5 ms with heads).
+* Pictures draw them too: an elbow as lines and quadratic corners in the SVG.
+
 What links don't do yet: there is one head shape, a link to its own node (a loop) is not drawn,
-and links are not routed around the nodes in their way. In 3D a link that runs into the depth is
-cut by the node's size across the screen, which is only right for a round node.
+links are not routed around the nodes in their way, and links that end at one shape lie on each
+other instead of taking the shapes of a name in turn. In 3D a link that runs into the depth is cut
+by the node's size across the screen, which is only right for a round node, and an elbow turns
+in the plane that faces the camera.
 
 ## Input
 
@@ -1035,9 +1064,10 @@ const view = createView(scene, {graph, layout,
 view.use(markNodes, {marks: nodeMarks(table)});
 ```
 
-* **A name may have several shapes.** The link ends at the one nearest its other node, chosen
+* **A name may have several shapes.** The link takes the pair of ends nearest each other, chosen
   again in every frame as the layout moves: a row's left dot when the other table is on the left.
-  Up to 16 shapes share a name.
+  Up to 16 shapes share a name. A [curve or an elbow](#curves) leaves an end the way it faces,
+  out of its side of the port, and prefers ends that face each other.
 * **The link stops at that shape's outline,** as it does at a node's, and its head touches it.
 * **`null` is the node itself,** so one end may be a row and the other a whole node.
 * **A name the node doesn't have is an error** that lists the ends it has.
@@ -1064,8 +1094,8 @@ view.use(markNodes, {marks: nodeMarks(look), links});
 * **`at`** (0.5): where on the part of the link that shows between its nodes' borders, from 0
   where it leaves its from node to 1 where it meets its to node. The marks of a link that ends
   at a [named shape](#where-links-end) measure from that shape's border. On a
-  [curve](#curves) `at` is a share of the curve's parameter, and along means the way it runs
-  there.
+  [curve](#curves) `at` is a share of the curve's parameter, on an elbow a share of its
+  length, and along means the way it runs there.
 * **`offset`** (`[0, 0]`): scene units along the link (toward its to node) and across it (to the
   left of that way), from there.
 * **`turn`** (false): false keeps the marks level, as a node's are. `true` turns them with the

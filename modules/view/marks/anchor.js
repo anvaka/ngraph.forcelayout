@@ -16,10 +16,13 @@ export const TURNS = {level: 0, along: 1, readable: 2};
 export const ANCHOR_ATTRIBUTES = ['onLink', 'linkPlaces', 'linkPath', 'linkTurn'];
 export const ANCHOR_UNIFORMS = ['outlines', 'endShapes', 'endShapesSize', 'pointedSize', 'selectedSize', 'minSize', 'baseSize'];
 
-// GLSL, after the shader's `modelViewProjection`, `resolution` and `upright`, and positionOf().
+// GLSL, after the shader's `modelViewProjection`, `resolution`, `upright` and `pixelRatio`, and
+// positionOf().
 // It brings NODE_SIDES (inNodePlane(), pixelsPerUnit()). (Made when a program is: see markHead.)
+// (with the code for links that follow the ways their ends face: marks on links are few)
 export const anchorCode = () => `
   ${NODE_SIDES}
+#define LINK_ROUTES
   ${LINK_SPAN}
   attribute vec4 onLink;
   attribute vec4 linkPlaces;
@@ -36,8 +39,8 @@ export const anchorCode = () => `
     vec4 to = positionOf(onLink.x);
     vec3 q0, q1, q2, q3;
     if (!linkCurve(from, to, vec2(row, onLink.x), linkPlaces, linkPath, q0, q1, q2, q3)) return false;
-    vec3 point = bezier(q0, q1, q2, q3, onLink.y);
-    vec3 slope = bezierSlope(q0, q1, q2, q3, onLink.y);
+    vec3 point = linkPoint(q0, q1, q2, q3, onLink.y);
+    vec3 slope = linkSlope(q0, q1, q2, q3, onLink.y);
     vec2 run = vec2(dot(slope, sideOf()), dot(slope, topOf()));
     if (length(run) <= 0.0) return false;
     // The way the link runs there, in the mark's units

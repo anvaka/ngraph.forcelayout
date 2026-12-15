@@ -15,7 +15,7 @@
 //
 // The rules are here once for the picture (JS) and once for the shaders (LINK_ENDS).
 import {borderAlong, cornerRadius, SHAPE_DISTANCE, BORDER_ALONG} from './shapes.js';
-import {LINK_LENGTHS, HEAD_SIZE} from './links.js';
+import {LINK_LENGTHS, HEAD_SIZE, ROUTES} from './links.js';
 
 /** What the shader knows a link's heads by */
 export const ARROWS = {none: 0, to: 1, from: 2, both: 3};
@@ -24,6 +24,8 @@ export const ARROWS = {none: 0, to: 1, from: 2, both: 3};
 export const HEAD_WIDTH = 0.75;
 // How many shapes of a node one end of a link may choose from (linkEnd names them)
 export const MOST_ENDS = 16;
+// How far, in CSS pixels, an elbow goes out from a node before it turns back past it, at least
+const STUB = 12;
 
 /** The number (ARROWS) of what `linkArrow` gave for a link. `what` names it in an error */
 export function arrowCode(value, what = 'linkArrow') {
@@ -60,7 +62,8 @@ export function headLength(size, visible, linkWidth) {
  * half its sides and the view's `nodeCorner`). `arrow`: a number of ARROWS. `size`: a head's
  * length, `linkWidth`: the line's width (pixels).
  */
-export function cutLink(from, to, arrow, size, linkWidth, gap = 0, path = null) {
+export function cutLink(from, to, arrow, size, linkWidth, gap = 0, path = null, corner = 0) {
+  if (path && path[0] < 0) return cutRoute(from, to, arrow, size, linkWidth, gap, path, corner);
   if (path && !(path[1] === 0 && path[3] === 0)) return cutCurve(from, to, arrow, size, linkWidth, gap, path);
   let dx = to.x - from.x, dy = to.y - from.y;
   let length = Math.hypot(dx, dy);
@@ -109,6 +112,11 @@ function cutCurve(from, to, arrow, size, linkWidth, gap, path) {
   let reach0 = reach(from, out0[0] / long0, -out0[1] / long0), reach1 = reach(to, out1[0] / long1, -out1[1] / long1);
   if (reach0 + reach1 >= long0 + Math.hypot(c2[0] - c1[0], c2[1] - c1[1]) + long1) return null;
   let q = [[from.x + out0[0] * reach0 / long0, from.y + out0[1] * reach0 / long0], c1, c2, [to.x + out1[0] * reach1 / long1, to.y + out1[1] * reach1 / long1]];
+  return cutCubic(q, arrow, size, linkWidth, gap);
+}
+
+// The part of the cubic `q` (four points) that shows past the gaps, its heads, and its line
+function cutCubic(q, arrow, size, linkWidth, gap) {
   let length = 0;
   for (let i = 1, last = q[0]; i <= 16; ++i) {
     let next = bezierAt(q, i / 16);
@@ -138,6 +146,131 @@ function cutCurve(from, to, arrow, size, linkWidth, gap, path) {
   if (atTo) headAt(1 - gap / speed1, t1);
   let [p0, p1, p2, p3] = cubicPart(q, t0, t1);
   return {x1: p0[0], y1: p0[1], x2: p3[0], y2: p3[1], heads, curve: [p1[0], p1[1], p2[0], p2[1]]};
+}
+
+// A link whose path follows the ways its ends face (linkRoute() of the shaders). In a picture its
+// ends are its nodes, which face each other along the way the link mostly runs. `corner`: the
+// radius of an elbow's corners in pixels
+function cutRoute(from, to, arrow, size, linkWidth, gap, path, corner) {
+  let dx = to.x - from.x, dy = to.y - from.y;
+  if (!(Math.hypot(dx, dy) > 0)) return null;
+  let face0 = Math.abs(dx) >= Math.abs(dy) ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
+  let face1 = [-face0[0], -face0[1]];
+  // (a shape's y runs up, the picture's down)
+  let reach0 = reach(from, face0[0], -face0[1]), reach1 = reach(to, face1[0], -face1[1]);
+  let b0 = [from.x + face0[0] * reach0, from.y + face0[1] * reach0];
+  let b1 = [to.x + face1[0] * reach1, to.y + face1[1] * reach1];
+  let apart = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]);
+  if (!(apart > 0)) return null;
+  if (path[0] === ROUTES.curve) {
+    let out = apart / 2;
+    return cutCubic([b0, [b0[0] + face0[0] * out, b0[1] + face0[1] * out], [b1[0] + face1[0] * out, b1[1] + face1[1] * out], b1], arrow, size, linkWidth, gap);
+  }
+  let route = elbowRoute([b1[0] - b0[0], b1[1] - b0[1]], face0, face0, corner, Math.max(2 * corner, STUB));
+  let visible = route.long - 2 * gap;
+  if (!(visible > 0)) return null;
+  let head = arrow ? headLength(size, visible, linkWidth) : 0;
+  let atFrom = head > 0 && (arrow === ARROWS.from || arrow === ARROWS.both), atTo = head > 0 && (arrow === ARROWS.to || arrow === ARROWS.both);
+  let s0 = gap + (atFrom ? head : 0), s1 = route.long - gap - (atTo ? head : 0);
+  let at = s => {
+    let [x, y] = route.at(s);
+    return [b0[0] + x, b0[1] + y];
+  };
+  let heads = [];
+  let headAt = (tipAt, baseAt) => {
+    let tip = at(tipAt), base = at(baseAt);
+    let ux = tip[0] - base[0], uy = tip[1] - base[1];
+    let long = Math.hypot(ux, uy);
+    if (!(long > 0)) return;
+    let half = 0.5 * HEAD_WIDTH * long;
+    ux /= long;
+    uy /= long;
+    heads.push([tip[0], tip[1], base[0] - uy * half, base[1] + ux * half, base[0] + uy * half, base[1] - ux * half]);
+  };
+  if (atFrom) headAt(gap, s0);
+  if (atTo) headAt(route.long - gap, s1);
+  // Its pieces after (x1, y1): lines, and the corners whole between its ends (a corner that a gap
+  // or a head cuts into is left out), as [command, ...points] of an SVG path
+  let pieces = [];
+  route.corners.forEach(c => {
+    if (c.from < s0 || c.to > s1) return;
+    let point = [b0[0] + c.point[0], b0[1] + c.point[1]];
+    if (c.to > c.from) pieces.push(['L', ...at(c.from)], ['Q', ...point, ...at(c.to)]);
+    else pieces.push(['L', ...point]);
+  });
+  let start = at(s0), end = at(s1);
+  pieces.push(['L', ...end]);
+  return {x1: start[0], y1: start[1], x2: end[0], y2: end[1], heads, route: pieces};
+}
+
+/**
+ * The route of an elbow, as the shaders find it (elbowRoute() of LINK_SPAN): from where it leaves
+ * along `a` (a way along an axis, [x, y]) to `q` (from where it leaves), where it comes in moving
+ * along `b`, with corners of `radius`, and turning `stub` out where it has to go back. Returns
+ * {points, long, corners, at(s)}: its 2 to 6 points, its length, its corners ({point, from, to}:
+ * where each is along it), and the point `s` along it, all from where it leaves.
+ */
+export function elbowRoute(q, a, b, radius, stub) {
+  // (worked out as if it left along x)
+  let turn = ([x, y]) => [x * a[0] + y * a[1], a[0] * y - a[1] * x];
+  let back = ([x, y]) => [x * a[0] - y * a[1], x * a[1] + y * a[0]];
+  let to = turn(q), arrive = turn(b);
+  let inner;
+  if (Math.abs(arrive[0]) > 0.5) {
+    if (arrive[0] > 0 && to[0] >= 0) inner = [[to[0] / 2, 0], [to[0] / 2, to[1]]];
+    else if (arrive[0] > 0) inner = [[stub, 0], [stub, to[1] / 2], [to[0] - stub, to[1] / 2], [to[0] - stub, to[1]]];
+    else {
+      let x = Math.max(0, to[0]) + stub;
+      inner = [[x, 0], [x, to[1]]];
+    }
+  } else {
+    let mirror = arrive[1], y = to[1] * mirror;
+    if (to[0] > 0 && y > 0) inner = [[to[0], 0]];
+    else {
+      let x = to[0] > 0 ? to[0] / 2 : stub, over = (y > 0 ? y / 2 : y - stub) * mirror;
+      inner = [[x, 0], [x, over], [to[0], over]];
+    }
+  }
+  let points = [[0, 0], ...inner, to];
+  let n = points.length;
+  let ways = [], lengths = [], last = [1, 0];
+  for (let j = 0; j < n - 1; ++j) {
+    let wx = points[j + 1][0] - points[j][0], wy = points[j + 1][1] - points[j][1];
+    let size = Math.hypot(wx, wy);
+    lengths.push(size);
+    if (size > 0) last = [wx / size, wy / size];
+    ways.push(last);
+  }
+  let radii = points.map((p, i) => (i === 0 || i === n - 1 ? 0 : Math.min(radius, lengths[i - 1] * (i === 1 ? 1 : 0.5), lengths[i] * (i === n - 2 ? 1 : 0.5))));
+  let bends = radii.map((r, i) => (i === 0 || i === n - 1 ? 0 : r * (2 - 0.3768 * (1 - ways[i - 1][0] * ways[i][0] - ways[i - 1][1] * ways[i][1]))));
+  let corners = [], long = 0;
+  for (let j = 0; j < n - 1; ++j) {
+    long += lengths[j] - radii[j] - radii[j + 1];
+    if (j + 1 < n - 1) {
+      corners.push({point: back(points[j + 1]), from: long, to: long + bends[j + 1]});
+      long += bends[j + 1];
+    }
+  }
+  let at = s => {
+    let from = 0;
+    for (let j = 0; j < n - 1; ++j) {
+      let d = ways[j], straight = lengths[j] - radii[j] - radii[j + 1];
+      if (j === n - 2 || s <= from + straight) {
+        let k = radii[j] + Math.min(Math.max(s - from, 0), straight);
+        return back([points[j][0] + d[0] * k, points[j][1] + d[1] * k]);
+      }
+      from += straight;
+      let bend = bends[j + 1];
+      if (s <= from + bend) {
+        let v = bend > 0 ? (s - from) / bend : 0, next = ways[j + 1], r = radii[j + 1];
+        let p = points[j + 1];
+        return back([p[0] + r * (v * v * next[0] - (1 - v) * (1 - v) * d[0]), p[1] + r * (v * v * next[1] - (1 - v) * (1 - v) * d[1])]);
+      }
+      from += bend;
+    }
+    return back(to);
+  };
+  return {points: points.map(back), long, corners, at};
 }
 
 function bezierAt(q, t) {
@@ -170,11 +303,13 @@ function reach(node, ux, uy) {
 /**
  * GLSL: the part of a link that shows between the borders of its two nodes. A shader that
  * includes it has `modelViewProjection`, `upright` (-1 when the view mirrors the scene),
- * positionOf(), sidesOf(), inNodePlane() and pixelsPerUnit() (programs.js). Its textures:
- * `outlines`, a row per node as the positions (width, height (0: a dot), outline, room); and
- * `endShapes`, the shapes links end at when not at their nodes, two texels each (x, y from the
- * node's middle, width, height; the outline as nodes have it), of which a link's `places` say
- * the first and how many there are at its from node, then at its to node (0 shapes: the node).
+ * `pixelRatio`, positionOf(), sidesOf(), inNodePlane() and pixelsPerUnit() (programs.js). Its
+ * textures: `outlines`, a row per node as the positions (width, height (0: a dot), outline,
+ * room); and `endShapes`, the shapes links end at when not at their nodes, two texels each (x, y
+ * from the node's middle, width, height; the outline as nodes have it, and the way the shape
+ * faces, y up), of which a link's `places` say the first and how many there are at its from
+ * node, then at its to node (0 shapes: the node). Of those the link takes the two nearest each
+ * other (endPair()).
  *
  * A link runs along a cubic Bézier from its from end to its to end (the middle of a node, or a
  * shape of it), whose inner control points its `path` gives in the link's own terms (see
@@ -182,7 +317,9 @@ function reach(node, ux, uy) {
  * the left. linkCurve() gives the part that shows, a cubic again (q0 to q3): it starts where the
  * curve leaves its from node's border along the way it leaves, and ends where it meets its to
  * node's. It returns false when none of it shows. bezier() and bezierSlope() give its points
- * and the way it runs.
+ * and the way it runs. A path of 'curve' or 'elbow' follows the ways the ends face instead
+ * (linkRoute()): an elbow is not a cubic, so linkPoint() and linkSlope() give the points of
+ * either.
  */
 export const LINK_SPAN = `
   uniform highp sampler2D outlines;
@@ -205,25 +342,54 @@ export const LINK_SPAN = `
     float x = i - y * endShapesSize.x;
     return texture2D(endShapes, vec2((x + 0.5) / endShapesSize.x, (y + 0.5) / endShapesSize.y));
   }
+  // Where an end is: the middle of its node, or of a shape of it (\`end\`: x, y from the node's
+  // middle, width, height; a width below 0: the node itself)
+  vec3 endPoint(vec3 middle, vec4 end) {
+    return end.z < 0.0 ? middle : inNodePlane(middle, vec2(end.x, end.y * upright));
+  }
+  // What an end at \`at\` that faces \`face\` costs against one at \`other\` that faces
+  // \`otherFace\` (ways in the marks' terms, y up; 0: none): the way between them, and when
+  // \`facing\` as much again for each that faces away from the other
+  float endCost(vec3 at, vec2 face, vec3 other, vec2 otherFace, bool facing) {
+    vec3 way = other - at;
+    float cost = length(way);
+    if (!facing) return cost;
+    vec2 run = vec2(dot(way, sideOf()), dot(way, topOf()) * upright);
+    float least = -1e-4 * cost;
+    return cost * (1.0 + (dot(face, run) < least ? 1.0 : 0.0) + (dot(otherFace, -run) < least ? 1.0 : 0.0));
+  }
   // Of the \`count\` shapes from \`first\` that a link may end at, at the node at \`at\`, the one
-  // whose middle is nearest \`other\`: x, y, width, height (a width below 0: the node itself), and
-  // its outline
-  vec4 endAt(float first, float count, vec3 at, vec3 other, out float outline) {
+  // that costs least against the end at \`other\` (endCost()): x, y, width, height (a width below
+  // 0: the node itself), and in \`more\` its outline (x) and the way it faces (y, z)
+  vec4 endAgainst(float first, float count, vec3 at, vec3 other, vec2 otherFace, bool facing, out vec4 more) {
     vec4 best = vec4(0.0, 0.0, -1.0, -1.0);
-    float nearest = -1.0;
-    outline = 0.0;
+    more = vec4(0.0);
+    float least = -1.0;
     for (int i = 0; i < ${MOST_ENDS}; ++i) {
       if (float(i) >= count) break;
       float texel = 2.0 * (first + float(i));
       vec4 shape = endTexel(texel);
-      float away = distance(inNodePlane(at, vec2(shape.x, shape.y * upright)), other);
-      if (nearest < 0.0 || away < nearest) {
-        nearest = away;
+      vec4 extra = endTexel(texel + 1.0);
+      float cost = endCost(endPoint(at, shape), extra.yz, other, otherFace, facing);
+      if (least < 0.0 || cost < least) {
+        least = cost;
         best = shape;
-        outline = endTexel(texel + 1.0).x;
+        more = extra;
       }
     }
     return best;
+  }
+  // Where a link ends at its two nodes (\`places\`: see above), as endAgainst() gives them: the
+  // pair that costs least, found in three rounds (its to end against its from node's middle, its
+  // from end against that, and its to end again)
+  void endPair(vec4 places, vec3 from, vec3 to, bool facing, out vec4 end0, out vec4 end1, out vec4 more0, out vec4 more1) {
+    end0 = vec4(0.0, 0.0, -1.0, -1.0);
+    end1 = end0;
+    more0 = vec4(0.0);
+    more1 = more0;
+    if (places.w > 0.0) end1 = endAgainst(places.z, places.w, to, from, vec2(0.0), facing, more1);
+    if (places.y > 0.0) end0 = endAgainst(places.x, places.y, from, endPoint(to, end1), more1.yz, facing, more0);
+    if (places.y > 0.0 && places.w > 1.0) end1 = endAgainst(places.z, places.w, to, endPoint(from, end0), more0.yz, facing, more1);
   }
   // How far from where the link ends at a node (its middle, or a shape of its own) it meets the
   // border there, in scene units
@@ -238,26 +404,204 @@ export const LINK_SPAN = `
   float inPlaneLength(vec3 way) {
     return length(vec2(dot(way, sideOf()), dot(way, topOf())));
   }
+#ifdef LINK_ROUTES
+  // An elbow, set by linkCurve() (\`elbowed\`): from 2 to 6 points (\`elbowCount\`) from where it
+  // leaves its from node's border (\`elbowOrigin\`), in its own terms in the nodes' plane (x the
+  // way it leaves, \`elbowAxis\` in the plane's terms; y to the left of that). The ways and
+  // lengths of the straight pieces between them, the radius of each point's corner (0 at the
+  // ends) and how long the corner is. It crosses the depth between its ends (\`elbowDepth\`) evenly
+  bool elbowed;
+  vec3 elbowOrigin;
+  vec3 elbowDepth;
+  vec2 elbowAxis;
+  float elbowCount;
+  float elbowLong;
+  vec2 elbowP[6];
+  // (one more than there are pieces, so no index runs past them)
+  vec2 elbowD[6];
+  float elbowSeg[5];
+  float elbowR[6];
+  float elbowBend[6];
+  // The elbow that leaves along \`a\` and comes to \`q\` (from where it leaves, both in the plane's
+  // terms) moving along \`b\`, with corners of \`radius\`, turning \`stub\` out where it has to go
+  // back: worked out as if it left along x (elbowRoute() of arrows.js is the same in JS)
+  void elbowRoute(vec3 origin, vec3 depth, vec2 q, vec2 a, vec2 b, float radius, float stub) {
+    elbowed = true;
+    elbowOrigin = origin;
+    elbowDepth = depth;
+    elbowAxis = a;
+    vec2 to = vec2(dot(q, a), a.x * q.y - a.y * q.x);
+    vec2 arrive = vec2(dot(b, a), a.x * b.y - a.y * b.x);
+    // (the points after the last are the end too)
+    for (int i = 0; i < 6; ++i) elbowP[i] = to;
+    elbowP[0] = vec2(0.0);
+    if (abs(arrive.x) > 0.5) {
+      if (arrive.x > 0.0 && to.x >= 0.0) {
+        // Across: out halfway, over, and on
+        elbowCount = 4.0;
+        elbowP[1] = vec2(0.5 * to.x, 0.0);
+        elbowP[2] = vec2(0.5 * to.x, to.y);
+      } else if (arrive.x > 0.0) {
+        // Behind: out, over halfway, back past the end, over, and in
+        elbowCount = 6.0;
+        elbowP[1] = vec2(stub, 0.0);
+        elbowP[2] = vec2(stub, 0.5 * to.y);
+        elbowP[3] = vec2(to.x - stub, 0.5 * to.y);
+        elbowP[4] = vec2(to.x - stub, to.y);
+      } else {
+        // Around: out past both, over, and back in
+        float x = max(0.0, to.x) + stub;
+        elbowCount = 4.0;
+        elbowP[1] = vec2(x, 0.0);
+        elbowP[2] = vec2(x, to.y);
+      }
+    } else {
+      // A turn: as if it came in moving up (\`s\` mirrors it)
+      float s = arrive.y;
+      float y = to.y * s;
+      if (to.x > 0.0 && y > 0.0) {
+        elbowCount = 3.0;
+        elbowP[1] = vec2(to.x, 0.0);
+      } else {
+        float x = to.x > 0.0 ? 0.5 * to.x : stub;
+        float over = (y > 0.0 ? 0.5 * y : y - stub) * s;
+        elbowCount = 5.0;
+        elbowP[1] = vec2(x, 0.0);
+        elbowP[2] = vec2(x, over);
+        elbowP[3] = vec2(to.x, over);
+      }
+    }
+    vec2 last = vec2(1.0, 0.0);
+    for (int j = 0; j < 5; ++j) {
+      vec2 way = elbowP[j + 1] - elbowP[j];
+      float size = length(way);
+      elbowSeg[j] = size;
+      // (a piece of no length goes the way the one before it went)
+      elbowD[j] = size > 0.0 ? way / size : last;
+      last = elbowD[j];
+    }
+    elbowD[5] = last;
+    elbowR[0] = 0.0;
+    elbowR[5] = 0.0;
+    elbowBend[0] = 0.0;
+    elbowBend[5] = 0.0;
+    for (int i = 1; i < 5; ++i) {
+      // As round as asked, unless a piece beside it is shorter: a piece at an end gives the corner
+      // all of itself, one between two corners half
+      float before = elbowSeg[i - 1] * (i == 1 ? 1.0 : 0.5);
+      float after = elbowSeg[i] * (float(i) == elbowCount - 2.0 ? 1.0 : 0.5);
+      elbowR[i] = float(i) < elbowCount - 1.0 ? min(radius, min(before, after)) : 0.0;
+      // (a corner is a quadratic: 1.62 radii long where it turns a right angle)
+      elbowBend[i] = elbowR[i] * (2.0 - 0.3768 * (1.0 - dot(elbowD[i - 1], elbowD[i])));
+    }
+    elbowLong = 0.0;
+    for (int j = 0; j < 5; ++j) {
+      if (float(j) >= elbowCount - 1.0) break;
+      elbowLong += elbowSeg[j] - elbowR[j] - elbowR[j + 1] + elbowBend[j + 1];
+    }
+  }
+  // The point of the elbow \`s\` along it, in its own terms, and the way it runs there (\`way\`).
+  // With \`corner\` (a point, from 1) it is the point \`u\` across that corner (0 to 1) instead, so a
+  // corner of no radius still turns: the sides of its line go round it
+  vec2 elbowAt(float s, float corner, float u, out vec2 way) {
+    float from = 0.0;
+    for (int j = 0; j < 5; ++j) {
+      vec2 d = elbowD[j];
+      float straight = elbowSeg[j] - elbowR[j] - elbowR[j + 1];
+      bool last = float(j) >= elbowCount - 2.0;
+      bool there = corner == float(j + 1);
+      if (corner < 0.5 && (last || s <= from + straight)) {
+        way = d;
+        return elbowP[j] + d * (elbowR[j] + clamp(s - from, 0.0, straight));
+      }
+      from += straight;
+      float bend = elbowBend[j + 1];
+      if (there || (corner < 0.5 && s <= from + bend)) {
+        float v = there ? u : (bend > 0.0 ? (s - from) / bend : 0.0);
+        vec2 next = elbowD[j + 1];
+        way = normalize(mix(d, next, v));
+        return elbowP[j + 1] + elbowR[j + 1] * (v * v * next - (1.0 - v) * (1.0 - v) * d);
+      }
+      from += bend;
+    }
+    way = elbowD[4];
+    return elbowP[5];
+  }
+  // The same in the scene, \`way\` per unit of \`s\`
+  vec3 elbowPoint(float s, float corner, float u, out vec3 way) {
+    vec2 run;
+    vec2 at = elbowAt(s, corner, u, run);
+    vec2 left = vec2(-elbowAxis.y, elbowAxis.x);
+    vec2 plane = elbowAxis * at.x + left * at.y;
+    vec2 runs = elbowAxis * run.x + left * run.y;
+    float share = elbowLong > 0.0 ? s / elbowLong : 0.0;
+    way = sideOf() * runs.x + topOf() * runs.y + elbowDepth / max(elbowLong, 1e-6);
+    return elbowOrigin + sideOf() * plane.x + topOf() * plane.y + elbowDepth * share;
+  }
+  // A link whose path follows the ways its ends face (path.x below 0: ROUTES of links.js). An end
+  // faces out of the side of its node it is on (a shape's way, in \`more\`), or when it faces no
+  // way, toward the other end along the way the link mostly runs. A curve (-1) leaves and enters
+  // along them, as far out as half the way between its ends; an elbow (-2) runs in right angles,
+  // with round corners of path.y (a length as linkLook() writes them)
+  bool linkRoute(vec4 from, vec4 to, vec2 rows, vec4 path, vec3 start, vec3 finish, vec4 end0, vec4 end1, vec4 more0, vec4 more1, out vec3 q0, out vec3 q1, out vec3 q2, out vec3 q3) {
+    vec3 side = sideOf(), top = topOf();
+    vec3 line = finish - start;
+    vec2 run = vec2(dot(line, side), dot(line, top));
+    vec2 main = abs(run.x) >= abs(run.y) ? vec2(sign(run.x), 0.0) : vec2(0.0, sign(run.y));
+    // (in the plane's terms: the plane's y is a mark's times upright)
+    vec2 face0 = dot(more0.yz, more0.yz) > 0.0 ? vec2(more0.y, more0.z * upright) : main;
+    vec2 face1 = dot(more1.yz, more1.yz) > 0.0 ? vec2(more1.y, more1.z * upright) : -main;
+    vec3 way0 = side * face0.x + top * face0.y, way1 = side * face1.x + top * face1.y;
+    q0 = start + way0 * endReach(rows.x, from, end0, more0.x, face0);
+    q3 = finish + way1 * endReach(rows.y, to, end1, more1.x, face1);
+    vec3 span = q3 - q0;
+    vec2 gone = vec2(dot(span, side), dot(span, top));
+    float apart = length(gone);
+    if (apart <= 1e-6 * length(line)) return false;
+    if (path.x > -1.5) {
+      // (as far as half the way between its ends, depth and all: a curve that leaves its ends
+      // slowly would put a head's few pixels far along it)
+      float reachOut = 0.5 * length(span);
+      q1 = q0 + way0 * reachOut;
+      q2 = q3 + way1 * reachOut;
+      return true;
+    }
+    q1 = mix(q0, q3, 1.0 / 3.0);
+    q2 = mix(q0, q3, 2.0 / 3.0);
+    float scale = pixelsPerUnit((modelViewProjection * vec4(q0, 1.0)).w);
+    float radius = path.y < 0.0 ? -path.y : path.y * pixelRatio / scale;
+    elbowRoute(q0, span - side * gone.x - top * gone.y, gone, face0, -face1, radius, max(2.0 * radius, ${STUB.toFixed(1)} * pixelRatio / scale));
+    return true;
+  }
+#else
+  // (without routes no link is an elbow: see linkPrograms() of programs.js)
+  const bool elbowed = false;
+#endif
   bool linkCurve(vec4 from, vec4 to, vec2 rows, vec4 places, vec4 path, out vec3 q0, out vec3 q1, out vec3 q2, out vec3 q3) {
-    float outline0, outline1;
-    vec4 end0 = endAt(places.x, places.y, from.xyz, to.xyz, outline0);
-    vec4 end1 = endAt(places.z, places.w, to.xyz, from.xyz, outline1);
-    vec3 start = end0.z < 0.0 ? from.xyz : inNodePlane(from.xyz, vec2(end0.x, end0.y * upright));
-    vec3 finish = end1.z < 0.0 ? to.xyz : inNodePlane(to.xyz, vec2(end1.x, end1.y * upright));
+    vec4 end0, end1, more0, more1;
+#ifdef LINK_ROUTES
+    elbowed = false;
+#endif
+    endPair(places, from.xyz, to.xyz, path.x < 0.0, end0, end1, more0, more1);
+    vec3 start = endPoint(from.xyz, end0);
+    vec3 finish = endPoint(to.xyz, end1);
     vec3 line = finish - start;
     float length3 = length(line);
     // The link as it runs in the plane the nodes lie in: it leaves a node where it crosses the
     // node's border there. A link that leans into the depth is under the node for longer, and
     // one that runs straight into it is under its nodes all the way
     if (length3 <= 0.0 || inPlaneLength(line) <= 1e-6 * length3) return false;
+#ifdef LINK_ROUTES
+    if (path.x < 0.0) return linkRoute(from, to, rows, path, start, finish, end0, end1, more0, more1, q0, q1, q2, q3);
+#endif
     vec3 c1 = start + line * path.x + leftOf(line) * path.y;
     vec3 c2 = start + line * path.z + leftOf(line) * path.w;
     // ...the way the curve leaves it
     vec3 out0 = c1 - start, out1 = c2 - finish;
     float plane0 = inPlaneLength(out0), plane1 = inPlaneLength(out1);
     if (plane0 <= 1e-6 * length3 || plane1 <= 1e-6 * length3) return false;
-    float reach0 = endReach(rows.x, from, end0, outline0, vec2(dot(out0, sideOf()), dot(out0, topOf())) / plane0);
-    float reach1 = endReach(rows.y, to, end1, outline1, vec2(dot(out1, sideOf()), dot(out1, topOf())) / plane1);
+    float reach0 = endReach(rows.x, from, end0, more0.x, vec2(dot(out0, sideOf()), dot(out0, topOf())) / plane0);
+    float reach1 = endReach(rows.y, to, end1, more1.x, vec2(dot(out1, sideOf()), dot(out1, topOf())) / plane1);
     // (nothing shows when the nodes take all of it: as much as its control points go)
     if (reach0 + reach1 >= plane0 + inPlaneLength(c2 - c1) + plane1) return false;
     q0 = start + out0 * (reach0 / plane0);
@@ -277,6 +621,54 @@ export const LINK_SPAN = `
     float s = 1.0 - t;
     return 3.0 * s * s * (q1 - q0) + 6.0 * s * t * (q2 - q1) + 3.0 * t * t * (q3 - q2);
   }
+  // The point of the link at t (0 where it leaves its from node's border, 1 where it meets its to
+  // node's) and the way it runs there, per unit of t: on its cubic, or evenly along its elbow
+  vec3 linkPoint(vec3 q0, vec3 q1, vec3 q2, vec3 q3, float t) {
+#ifdef LINK_ROUTES
+    if (elbowed) {
+      vec3 way;
+      return elbowPoint(t * elbowLong, 0.0, 0.0, way);
+    }
+#endif
+    return bezier(q0, q1, q2, q3, t);
+  }
+  vec3 linkSlope(vec3 q0, vec3 q1, vec3 q2, vec3 q3, float t) {
+#ifdef LINK_ROUTES
+    if (elbowed) {
+      vec3 way;
+      elbowPoint(t * elbowLong, 0.0, 0.0, way);
+      return way * elbowLong;
+    }
+#endif
+    return bezierSlope(q0, q1, q2, q3, t);
+  }
+#ifdef LINK_ROUTES
+  // The point of an elbow for the vertex \`v\` of a line drawn in 32 pieces: its first at the
+  // start, 7 on each corner, the rest at its end, held to the part that shows (\`range\`, two
+  // shares of it), so a corner is drawn in 6 pieces however long the link is. Its t
+  float elbowVertex(float v, vec2 range, out vec3 here, out vec3 way) {
+    float corner = 0.0, u = 0.0;
+    float s = v < 0.5 ? 0.0 : elbowLong;
+    float from = 0.0;
+    for (int j = 0; j < 4; ++j) {
+      from += elbowSeg[j] - elbowR[j] - elbowR[j + 1];
+      float first = 1.0 + 7.0 * float(j);
+      if (v >= first && v < first + 7.0 && float(j) < elbowCount - 2.0) {
+        corner = float(j + 1);
+        u = (v - first) / 6.0;
+        s = from + u * elbowBend[j + 1];
+      }
+      from += elbowBend[j + 1];
+    }
+    float lo = range.x * elbowLong, hi = range.y * elbowLong;
+    if (s < lo || s > hi) {
+      corner = 0.0;
+      s = clamp(s, lo, hi);
+    }
+    here = elbowPoint(s, corner, u, way);
+    return elbowLong > 0.0 ? s / elbowLong : 0.0;
+  }
+#endif
 `;
 
 /**
@@ -313,7 +705,7 @@ export const LINK_ENDS = `
     return ${HEAD_WIDTH.toFixed(4)} * size > width + 0.5 ? size : 0.0;
   }
   bool isStraight() {
-    return path.y == 0.0 && path.w == 0.0;
+    return path.x >= 0.0 && path.y == 0.0 && path.w == 0.0;
   }
   vec2 onScreen(vec4 clip) {
     return resolution * (0.5 * clip.xy / clip.w + 0.5);
@@ -328,7 +720,7 @@ export const LINK_ENDS = `
   // screen, which in a view with depth is not the same share of the way in the scene
   vec4 clipAt(vec3 q0, vec3 q1, vec3 q2, vec3 q3, vec4 clip0, vec4 clip1, float t) {
     if (isStraight()) return mix(clip0, clip1, t * clip0.w / mix(clip1.w, clip0.w, t));
-    return modelViewProjection * vec4(bezier(q0, q1, q2, q3, t), 1.0);
+    return modelViewProjection * vec4(linkPoint(q0, q1, q2, q3, t), 1.0);
   }
   bool linkEnds(vec4 from, vec4 to, out vec3 q0, out vec3 q1, out vec3 q2, out vec3 q3, out vec4 clip0, out vec4 clip1, out float pixels, out vec4 part, out vec2 heads, out vec2 wide) {
     if (!linkCurve(from, to, ends, places, path, q0, q1, q2, q3)) return false;
@@ -337,6 +729,14 @@ export const LINK_ENDS = `
     vec2 screen0 = onScreen(clip0);
     pixels = length(onScreen(clip1) - screen0);
     float speed0 = pixels, speed1 = pixels;
+#ifdef LINK_ROUTES
+    if (elbowed) {
+      // (t runs evenly along an elbow)
+      pixels = elbowLong * 0.5 * (pixelsPerUnit(clip0.w) + pixelsPerUnit(clip1.w));
+      speed0 = pixels;
+      speed1 = pixels;
+    } else
+#endif
     if (!isStraight()) {
       // A curve is about as long as the mean of its chord and the path of its control points
       // (Gravesen)
@@ -356,7 +756,8 @@ export const LINK_ENDS = `
     if (arrow > 0.5 && (arrow < 1.5 || arrow > 2.5)) heads.y = headOf(scale1, wide.y, shown);
     speed0 = max(speed0, 1e-6);
     speed1 = max(speed1, 1e-6);
-    part = vec4((gap0 + heads.x) / speed0, 1.0 - (gap1 + heads.y) / speed1, gap0 / speed0, 1.0 - gap1 / speed1);
+    // (held to the curve: where it bends hard at an end, pixels into t is only a guess)
+    part = clamp(vec4((gap0 + heads.x) / speed0, 1.0 - (gap1 + heads.y) / speed1, gap0 / speed0, 1.0 - gap1 / speed1), 0.0, 1.0);
     return true;
   }
 `;
