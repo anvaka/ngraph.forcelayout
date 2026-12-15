@@ -206,6 +206,8 @@ export function linkLook(link) {
 const rgba = hex => parseInt(hex.slice(1) + 'ff', 16) >>> 0;
 
 export const options = {
+  // Power flows down the diagram: generation, the bus, the transformer, the lower voltage
+  flow: 'down',
   theme: 'dark',
   background: BG,
   linkArrow: 'none',

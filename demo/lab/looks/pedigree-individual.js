@@ -68,6 +68,8 @@ export function look(node) {
 }
 
 export const options = {
+  // Generations in rows: partners above their union, children under it
+  flow: 'down',
   theme: 'light',
   background: '#fbfaf6',
   linkColor: 0x1d1d1bff,

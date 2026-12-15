@@ -106,6 +106,8 @@ export function look(node) {
 }
 
 export const options = {
+  // Reports under their manager
+  flow: 'down',
   theme: 'light',
   background: BG,
   linkColor: 0xa5adbaff,
@@ -113,6 +115,10 @@ export const options = {
   springLength: 20,
   view: {
     linkWidth: {scene: u(1.5)},
-    linkEnd: (link, side) => (side === 'from' ? 'out' : 'in')
+    linkEnd: (link, side) => (side === 'from' ? 'out' : 'in'),
+    // An org chart's lines: down from the manager, across, and down into each report, with
+    // square corners
+    linkPath: 'elbow',
+    linkCorner: 0
   }
 };

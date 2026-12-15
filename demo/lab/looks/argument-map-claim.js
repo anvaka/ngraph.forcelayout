@@ -106,6 +106,8 @@ export function linkLook(link) {
 }
 
 export const options = {
+  // Reasons point up at the claim they support or attack: the thesis on top
+  flow: 'up',
   theme: 'light',
   background: '#f3efe6',
   linkColor: link => (link.data.stance === 'pro' ? 0x2f7d4fff : 0xb5402fff),

@@ -28,6 +28,7 @@ export default defineConfig({
   resolve: {
     // Add-ons that live next to the library in this repository, imported by their package names
     alias: {
+      'ngraph.forcelayout.flow': path.join(libraryRoot, 'modules/flow/index.js'),
       'ngraph.forcelayout.pivot': path.join(libraryRoot, 'modules/pivot/index.js'),
       'ngraph.forcelayout.gpu': path.join(libraryRoot, 'modules/gpu/index.js'),
       'ngraph.forcelayout.sizes': path.join(libraryRoot, 'modules/sizes/index.js'),

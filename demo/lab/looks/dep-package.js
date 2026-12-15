@@ -79,12 +79,10 @@ export function look(node) {
     pin(badge, card, [1, 1], {anchor: [1, 0.5], offset: [-u(3), 0]});
   }
 
-  // Where links end: the middle of each side. A link takes the pair that face each other, as
-  // the bottom of a dependent and the top of a dependency below it
-  for (let point of [[0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]]) {
-    pin(shape('rect', {size: u(1), color: 0, end: 'out'}), card, point);
-    pin(shape('rect', {size: u(1), color: 0, end: 'in'}), card, point);
-  }
+  // Where links end: the tree grows down (options.flow), so a link leaves the middle of a
+  // dependent's bottom and comes into the middle of its dependency's top
+  pin(shape('rect', {size: u(1), color: 0, end: 'out'}), card, [0.5, 0]);
+  pin(shape('rect', {size: u(1), color: 0, end: 'in'}), card, [0.5, 1]);
   return card;
 }
 
@@ -97,11 +95,13 @@ export function linkLook(link) {
 }
 
 export const options = {
+  // The package above what it depends on
+  flow: 'down',
   theme: 'dark',
   background: BG,
   linkColor: link => (link.data.vulnerablePath ? 0xf85149bf : 0x6e7681ff),
   linkArrow: 'to',
-  springLength: 10,
+  springLength: 16,
   margin: 2,
   view: {
     linkWidth: {scene: u(1.5)},

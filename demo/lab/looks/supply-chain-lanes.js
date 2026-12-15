@@ -147,6 +147,8 @@ export function linkLook(link) {
 }
 
 export const options = {
+  // Goods run from supplier to store; returns point back
+  flow: {direction: 'right', link: link => (link.data.returns ? -1 : 1)},
   theme: 'dark',
   background: BG,
   linkColor: link => hex(laneColor(link.data)),

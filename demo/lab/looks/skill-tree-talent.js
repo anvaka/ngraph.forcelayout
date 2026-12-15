@@ -153,6 +153,8 @@ export function linkLook(link) {
 }
 
 export const options = {
+  // Prerequisites above what they unlock
+  flow: 'down',
   theme: 'dark',
   // The page's radial gradient (#211b35 in the middle to #0c0a12), as one color
   background: '#17132a',

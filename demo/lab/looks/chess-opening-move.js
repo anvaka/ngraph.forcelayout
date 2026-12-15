@@ -120,13 +120,10 @@ export function look(node) {
     pin(badge, card, [1, 1]);
   }
 
-  // Links leave the middle of a side of the port (the ring when there is one) and come into the
-  // middle of a side of the card: the design's bottom and top in a tree that grows down; here
-  // the side that faces the other node, since the force layout has no down
-  for (let point of [[0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]]) {
-    pin(shape('rect', {size: u(0.5), color: 0, end: 'out'}), port, point);
-    pin(shape('rect', {size: u(0.5), color: 0, end: 'in'}), card, point);
-  }
+  // The tree grows down (options.flow): links leave the middle of the port's bottom (the ring
+  // when there is one) and come into the middle of the card's top, as in the design
+  pin(shape('rect', {size: u(0.5), color: 0, end: 'out'}), port, [0.5, 0]);
+  pin(shape('rect', {size: u(0.5), color: 0, end: 'in'}), card, [0.5, 1]);
   return port;
 }
 
@@ -137,11 +134,13 @@ export function linkLook(link) {
 }
 
 export const options = {
+  // Moves under the position they are played from
+  flow: 'down',
   theme: 'dark',
   background: BG,
   linkColor: 0x9c8d77ff,
   linkArrow: 'to',
-  springLength: 10,
+  springLength: 16,
   view: {
     linkWidth: link => ({scene: u(1.2 + 7 * link.data.share / 100)}),
     linkArrowSize: {scene: u(13)},

@@ -113,6 +113,8 @@ export function linkLook(link) {
 }
 
 export const options = {
+  // The reaction runs left to right, substrate to product; a modulator comes in from the side
+  flow: {direction: 'right', link: link => (link.data.class === 'consumption' || link.data.class === 'production' ? 1 : 0)},
   theme: 'light',
   background: BG,
   linkColor: 0x333333ff,

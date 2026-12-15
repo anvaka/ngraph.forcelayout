@@ -187,6 +187,8 @@ export function linkLook(link) {
 }
 
 export const options = {
+  // Time runs to the right
+  flow: 'right',
   theme: 'light',
   background: BG,
   linkColor: link => (link.data.critical ? 0xd23b3bff : 0x8a939eff),

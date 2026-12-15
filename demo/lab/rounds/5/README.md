@@ -75,3 +75,26 @@ reported as a gap. The looks of round 4 are kept in [`../4/looks`](../4/looks).
    - 45-degree transit lines;
    - a stroked shape's outer edge antialiased in the fill colour;
    - an axis taken from data, such as a timeline.
+
+## After the pass: links that point one way
+
+The first gap is closed by a new module, [`ngraph.forcelayout.flow`](../../../../modules/flow).
+A link that leans more than 25 degrees away from the given way is pushed back toward it, and one
+inside that cone feels nothing, so children still spread out side by side. A look of the lab
+asks for it with `options.flow`. On a screen held upright, the lab turns a flow to the right
+into a flow down, so a process takes the phone's long side. Sixteen looks use it:
+
+- down: the flowchart, org chart, pedigree, dependencies, belief network, skill tree, chess
+  tree, single-line diagram and ownership chart;
+- up: the argument map, with the thesis above its reasons;
+- right: PERT, the Petri net, supply lanes and the SBGN reaction;
+- left: the citation map, so newer papers stand to the right of what they cite.
+
+Links that go against the flow say so:
+- the flowchart's loop and the circular holding point back;
+- a Petri net's inhibitor arcs and the arcs of a side condition take no direction;
+- a modulator comes into a reaction from the side.
+
+The chess and dependency trees keep only bottom and top ends now, and the org chart has square
+elbows on a shared bar. The pedigree's lines still cross the parents' text, because nothing yet
+says that a union goes below its partners' rooms and not only below their middles.

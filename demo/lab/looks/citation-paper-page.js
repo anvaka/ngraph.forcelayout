@@ -125,6 +125,8 @@ export function linkLook() {
 }
 
 export const options = {
+  // A paper cites older ones: newer papers to the right
+  flow: 'left',
   theme: 'light',
   background: '#ffffff',
   linkColor: 0xa3acb9ff,

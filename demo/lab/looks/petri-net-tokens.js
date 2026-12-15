@@ -114,6 +114,9 @@ export function linkLook(link) {
 }
 
 export const options = {
+  // Tokens run left to right. A place with arcs both ways to one transition is a side condition
+  // (the packer's loop), and an inhibitor arc is control, not flow: neither takes a direction
+  flow: {direction: 'right', link: link => (link.data.kind === 'inhibitor' || links.some(([from, to, data]) => from === link.toId && to === link.fromId && data.kind === 'normal') ? 0 : 1)},
   theme: 'light',
   background: BG,
   linkColor: link => (colorOf(link) === RUST ? 0xb5452bff : 0x23262bff),

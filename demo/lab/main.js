@@ -12,11 +12,15 @@
 //     (for ports without a color of their own), linkColor: 0xRRGGBBAA or link => that,
 //     linkArrow: as the view takes it (true without it),
 //     springLength, margin, view: {...} (more options of createView(), as given),
+//     flow: the way links run, as ngraph.forcelayout.flow takes it: 'down', 'right', ... or
+//       {direction, link, lean, strength}. On a screen held upright a flow to the right runs
+//       down (and one to the left runs up), so the drawing takes the screen's long side,
 //     marks: {...} (options of markNodes; its background is the page's unless they say)}
 import {createScene} from 'w-gl';
 import createGraph from 'ngraph.graph';
 import createLayout from '../../';
 import addSizes from 'ngraph.forcelayout.sizes';
+import addFlow from 'ngraph.forcelayout.flow';
 import createView, {markNodes, nodeMarks, linkMarks, fitLayout} from 'ngraph.forcelayout.view';
 
 // The looks, the designs' mockups and specs, and the critics' verdicts, bundled with the page
@@ -67,6 +71,7 @@ async function run() {
 
   const layout = createLayout(graph, {springLength: options.springLength || 10});
   const sizes = addSizes(layout, {size: marks.size, room: marks.room, margin: options.margin === undefined ? 2 : options.margin, separate: false});
+  if (options.flow) addFlow(layout, flowFor(options.flow));
   let steps = 0;
   while (steps < 4000 && !layout.step()) steps += 1;
   sizes.separate();
@@ -191,4 +196,14 @@ function element(tag, attributes, ...children) {
   Object.entries(attributes).forEach(([key, value]) => node.setAttribute(key, value));
   node.append(...children);
   return node;
+}
+
+// The flow a look asks for, turned to the screen's long side: a flow across a screen that is
+// taller than wide runs down it instead (left to right becomes top to bottom)
+function flowFor(flow) {
+  const given = typeof flow === 'string' ? {direction: flow} : {...flow};
+  const upright = innerHeight > innerWidth;
+  const turned = {right: 'down', left: 'up'};
+  if (upright && turned[given.direction]) given.direction = turned[given.direction];
+  return given;
 }

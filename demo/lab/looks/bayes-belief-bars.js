@@ -57,6 +57,8 @@ function stateRow(state, observed) {
 }
 
 export const options = {
+  // Causes above their effects
+  flow: 'down',
   theme: 'light',
   background: '#f4f1ea',
   linkColor: 0x5c5240ff,

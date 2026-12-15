@@ -18,7 +18,7 @@ export const links = [
   ['start', 'validate', {fromPort: 'S', toPort: 'N'}],
   ['validate', 'ok', {fromPort: 'S', toPort: 'N'}],
   ['ok', 'receipt', {fromPort: 'E', toPort: 'W', label: 'Yes'}],
-  ['ok', 'validate', {fromPort: 'W', toPort: 'W', label: 'No'}]
+  ['ok', 'validate', {fromPort: 'W', toPort: 'W', label: 'No', loop: true}]
 ];
 
 const KINDS = {
@@ -86,6 +86,8 @@ export function linkLook(link) {
 }
 
 export const options = {
+  // Steps follow one another down the page; the loop back to an earlier step points up
+  flow: {direction: 'down', link: link => (link.data.loop ? -1 : 1)},
   theme: 'light',
   background: '#ffffff',
   linkColor: 0x607d8bff,

@@ -184,6 +184,8 @@ const rgba = hex => parseInt(hex.slice(1) + 'ff', 16) >>> 0;
 const width = d => (d.kind === 'control' ? 1.6 : 1 + 3 * d.shares);
 
 export const options = {
+  // Owners above what they own; a circular holding points back up
+  flow: {direction: 'down', link: link => (link.data.circular ? -1 : 1)},
   theme: 'light',
   background: BG,
   linkArrow: 'to',
