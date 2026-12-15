@@ -34,9 +34,6 @@ function wrap(value, width, most) {
   return lines;
 }
 
-// Letter spacing, as texts have none: a row of one text per letter
-const spaced = (value, options, spacing) => stack('right', Array.from(value).map(letter => text(letter, options)), {gap: spacing * PX, align: 'baseline'});
-
 // Puts a mark's left (or right) edge at x and its baseline (or top) at y, px from the card's top
 // left corner, as the mockup measures them
 const placer = (card, w, h) => (mark, x, y, {right = false, top = false} = {}) => {
@@ -55,9 +52,6 @@ export function look(node) {
   let h = (thesis ? 76 : 78) + step * lines.length;
   let card = shape('box', {size: [w * PX, h * PX], corner: 6 * PX, color: CARD,
     stroke: thesis ? {width: 1.5 * PX, color: '#2b2a28'} : {width: PX, color: '#d6cfbf'}});
-  // A soft shadow: see-through boxes under the card (no blur)
-  [[0.18, '#3a302008'], [0.06, '#3a30200f']].forEach(([grow, color]) =>
-    pin(shape('box', {size: [w * PX + 2 * grow, h * PX + 2 * grow], corner: 6 * PX + grow, color, layer: -1}), card, 'center', {offset: [0, -0.15]}));
   let at = placer(card, w, h);
   // (made after the band: a mark is drawn over the marks made before it)
   let ref = () => text(d.ref, {size: 10 * PX, font: 'monospace', weight: 400, color: thesis ? '#bdb6a8' : '#9a9384'});
@@ -65,7 +59,7 @@ export function look(node) {
     // The header band: round corners at the top, square at the bottom
     let band = pin(shape('box', {size: [w * PX, 24 * PX], corner: 6 * PX, color: '#2b2a28'}), card, 'inside-top');
     pin(shape('rect', {size: [w * PX, 12 * PX], color: '#2b2a28'}), band, 'inside-bottom');
-    at(spaced('THESIS', {size: 10 * PX, weight: 700, font: SANS, color: CARD}, 1.6), 16, 16);
+    at(text('Thesis', {size: 10 * PX, weight: 700, font: SANS, color: CARD}), 16, 16);
     at(ref(), w - 16, 16, {right: true});
   } else {
     // The stance strip, its outer corners as round as the card's: a round box, its inner half
@@ -73,7 +67,7 @@ export function look(node) {
     let strip = pin(shape('box', {size: [10 * PX, h * PX], corner: 6 * PX, color: stance.color, layer: 1}), card, 'inside-left');
     pin(shape('rect', {size: [6 * PX, h * PX - 2 * PX], color: CARD, layer: 1}), strip, 'inside-right', {offset: [PX, 0]});
     let chip = around(shape('box', {size: [34 * PX, 15 * PX], corner: 3 * PX, color: stance.chip}),
-      spaced(d.stance.toUpperCase(), {size: 9.5 * PX, weight: 700, font: SANS, color: stance.color}, 0.8), 0);
+      text(d.stance === 'pro' ? 'Pro' : 'Con', {size: 9.5 * PX, weight: 700, font: SANS, color: stance.color}), 0);
     at(chip, 16, 10, {top: true});
     if (d.sources > 0) {
       let hint = stack('right', [picture(DOCUMENT, {size: [1.1, 1.3]}), text(`${d.sources} sources`, {size: 10 * PX, font: SANS, weight: 400, color: '#9a9384'})], {gap: 0.35, align: 'center'});

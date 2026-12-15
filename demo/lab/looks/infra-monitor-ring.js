@@ -1,7 +1,7 @@
 // Service health node: a pictogram in a disc, a CPU arc on a track around it, an alert badge on
 // the ring, a red halo when critical, the host and a metrics line under it. Links carry their
 // traffic as width and a pill label, and turn red when they error.
-import {shape, text, picture, around, pin} from 'ngraph.forcelayout.view';
+import {shape, text, picture, around, stack, pin} from 'ngraph.forcelayout.view';
 
 export const nodes = [
   {id: 'lb-edge-01', data: {host: 'lb-edge-01', kind: 'load-balancer', cpu: 0.34, p95: '12 ms', alerts: 0, health: 'ok'}},
@@ -53,10 +53,13 @@ export function look(node) {
       text(String(d.alerts), {size: u(11), weight: 700, font: SANS, color: d.health === 'warning' ? BG : '#ffffff'}));
     pin(badge, port, 'center', {offset: [u(24), u(24)]});
   }
+  // The host and its latency under the port, on a plate of the page's color: links run under
+  // a node's other marks, so one that comes from below goes under the words, not through them.
+  // (The arc already shows the CPU)
   let host = text(d.host, {size: u(12), weight: 600, font: MONO, color: '#e6edf3'});
-  pin(host, port, 'center', {anchor: 'baseline', offset: [0, -u(critical ? 58 : 54)]});
-  let metrics = text(`p95 ${d.p95} · ${Math.round(d.cpu * 100)}% CPU`, {size: u(10.5), font: SANS, color: critical ? '#ff7b72' : '#8b98a9'});
-  pin(metrics, host, 'baseline', {offset: [0, -u(15)]});
+  let metrics = text(`p95 ${d.p95}`, {size: u(10.5), font: SANS, color: critical ? '#ff7b72' : '#8b98a9'});
+  let label = around(shape('box', {color: BG, corner: u(4), name: 'plate'}), stack('down', [host, metrics], {gap: u(1)}), [u(4), u(2)]);
+  pin(label, port, 'bottom');
   return port;
 }
 
@@ -65,7 +68,8 @@ const erring = link => link.data.errorRate > 0.01;
 const widthOf = link => 1.5 + 2.5 * (Math.sqrt(link.data.rps) - Math.sqrt(300)) / (Math.sqrt(2400) - Math.sqrt(300));
 const rate = n => (n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n));
 
-// The traffic in a pill beside the middle, and a head in its own color at the target
+// The traffic in a pill on the middle (drawn over the line, so it covers it evenly at any
+// angle), and a head in its own color at the target
 export function linkLook(link) {
   let bad = erring(link);
   let label = `${rate(link.data.rps)} rps` + (bad ? ` · ${(link.data.errorRate * 100).toFixed(1)}% 5xx` : '');
@@ -73,7 +77,7 @@ export function linkLook(link) {
     text(label, {size: u(10), font: SANS, color: bad ? '#ff8a80' : '#8b98a9'}), [u(5), u(1.5)]);
   let head = shape('diamond', {size: [u(18), u(7)], sweep: [0, 180], color: bad ? '#c4524e' : '#5b7a99', name: 'head'});
   return [
-    {mark: pill, offset: [0, u(15)]},
+    pill,
     {mark: head, at: 1, offset: [-u(9), 0], turn: true}
   ];
 }
@@ -83,7 +87,7 @@ export const options = {
   background: BG,
   linkColor: link => (erring(link) ? 0x8a3a38ff : 0x3b5068ff),
   linkArrow: 'none',
-  springLength: 40,
+  springLength: 24,
   margin: 3,
   view: {linkWidth: link => ({scene: u(widthOf(link))})}
 };

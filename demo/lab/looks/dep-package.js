@@ -1,6 +1,8 @@
-// Package cards of an npm-style audit view: name and version, fact chips, an update hint, a
-// vulnerability badge on the top border. Links run from the bottom middle of the dependent to
-// the top middle of the dependency, with the semver range in a pill. 1 scene unit = 10 px.
+// Package cards of an npm-style audit view: the name and its version, the license and size, an
+// update hint, a vulnerability badge on the top border. Only what asks for action (the update,
+// the vulnerability) is in a pill. Links curve from the side of the dependent that faces the
+// dependency to the side of the dependency that faces back, with the semver range in a pill at
+// the middle. 1 scene unit = 10 px.
 import {shape, text, picture, around, stack, pin} from 'ngraph.forcelayout.view';
 
 const u = px => px * 0.1;
@@ -22,13 +24,12 @@ export const links = [
 
 // The colors of each kind of package
 const KINDS = {
-  root: {fill: '#0c2240', stroke: '#2f81f7', width: 1.5, cube: '#58a6ff', name: '#e6edf3', chip: '#132f57', chipStroke: '#1f4f8f', chipText: '#a5c8ff'},
-  direct: {fill: '#161b22', stroke: '#30363d', width: 1, cube: '#8b949e', name: '#e6edf3', chip: '#21262d', chipStroke: '#30363d', chipText: '#8b949e'},
-  transitive: {fill: BG, stroke: '#3d444d', width: 1, dash: [u(5), u(4)], cube: '#6e7681', name: '#9198a1', chip: '#161b22', chipStroke: '#30363d', chipText: '#6e7681'}
+  root: {fill: '#0c2240', stroke: '#2f81f7', width: 1.5, name: '#e6edf3', muted: '#a5c8ff'},
+  direct: {fill: '#161b22', stroke: '#30363d', width: 1, name: '#e6edf3', muted: '#8b949e'},
+  transitive: {fill: BG, stroke: '#3d444d', width: 1, dash: [u(5), u(4)], name: '#9198a1', muted: '#6e7681'}
 };
 const SEVERITY = {critical: '#8e1519', high: '#da3633', moderate: '#d29922', low: '#6e7681'};
 
-const cube = color => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-7 -7.5 14 15"><path d="M0,-6.5 L6,-3.3 V3.7 L0,6.9 L-6,3.7 V-3.3 Z M-6,-3.3 L0,0 L6,-3.3 M0,0 V6.9" fill="none" stroke="${color}" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
 const upArrow = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 10"><path d="M4,9 V1.5 M1,4 L4,1 L7,4" fill="none" stroke="#d29922" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const shield = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 10.5"><path d="M4,0 L8,1.5 V5 C8,8 6,9.5 4,10.5 C2,9.5 0,8 0,5 V1.5 Z" fill="#ffffff"/></svg>';
 
@@ -51,18 +52,19 @@ export function look(node) {
     // The glow: a ring 3 px wide, 3 px outside the card
     pin(shape('box', {size: [u(219), u(73)], corner: u(11.5), color: 0, stroke: {width: u(3), color: '#2f81f759'}, layer: -1}), card, 'center');
   }
-  // Row 1: the cube, the name, the version
-  pin(picture(cube(k.cube), {size: [u(14), u(15)]}), card, at(19, 20));
-  let name = text(d.name, {size: u(13), weight: 700, font: MONO, color: k.name});
-  pin(name, card, 'inside-left', {axis: 'x', gap: u(32)});
-  pin(name, card, at(0, 24.5), {anchor: 'baseline', axis: 'y'});
-  let version = chip(text(d.version, {size: u(10.5), font: MONO, weight: 400, color: k.chipText}), 17, 7, k.chip, k.chipStroke);
-  pin(version, card, 'inside-top-right', {gap: u(10), offset: [0, -u(2)]});
+  // Row 1: the name and its version, as npm writes them
+  let title = stack('right', [
+    text(d.name, {size: u(13), weight: 700, font: MONO, color: k.name}),
+    text(d.version, {size: u(10.5), font: MONO, weight: 400, color: k.muted})
+  ], {gap: u(7), align: 'baseline'});
+  pin(title, card, 'inside-left', {axis: 'x', gap: u(12)});
+  pin(title, card, at(0, 24.5), {anchor: 'baseline', axis: 'y'});
 
-  // Row 2: the facts, the update
+  // Row 2: the facts as plain text, and the update in a pill: it asks for action
   let facts = d.kind === 'root' ? ['private', `${d.depCount} deps`] : [d.license, d.size].filter(Boolean);
-  let row = stack('right', facts.map(fact => chip(text(fact, {size: u(10), weight: 400, color: k.chipText}), 16, 8, k.chip)), {gap: u(4)});
-  pin(row, card, 'inside-bottom-left', {gap: u(10), offset: [u(2), 0]});
+  let row = stack('right', facts.map(fact => text(fact, {size: u(10), weight: 400, color: k.muted})), {gap: u(10), align: 'baseline'});
+  pin(row, card, 'inside-left', {axis: 'x', gap: u(12)});
+  pin(row, card, at(0, 49.5), {anchor: 'baseline', axis: 'y'});
   if (d.latest) {
     let hint = stack('right', [picture(upArrow, {size: [u(8), u(10)]}), text(d.latest, {size: u(10), font: MONO, weight: 400, color: '#d29922'})], {gap: u(3)});
     pin(chip(hint, 16, 7, '#2d2205', '#9e6a03'), card, 'inside-bottom-right', {gap: u(10)});
@@ -77,9 +79,12 @@ export function look(node) {
     pin(badge, card, [1, 1], {anchor: [1, 0.5], offset: [-u(3), 0]});
   }
 
-  // Where links end: the middle of the bottom edge (out) and of the top edge (in)
-  pin(shape('rect', {size: u(1), color: 0, end: 'out'}), card, [0.5, 0]);
-  pin(shape('rect', {size: u(1), color: 0, end: 'in'}), card, [0.5, 1]);
+  // Where links end: the middle of each side. A link takes the pair that face each other, as
+  // the bottom of a dependent and the top of a dependency below it
+  for (let point of [[0.5, 0], [0.5, 1], [0, 0.5], [1, 0.5]]) {
+    pin(shape('rect', {size: u(1), color: 0, end: 'out'}), card, point);
+    pin(shape('rect', {size: u(1), color: 0, end: 'in'}), card, point);
+  }
   return card;
 }
 
@@ -94,14 +99,15 @@ export function linkLook(link) {
 export const options = {
   theme: 'dark',
   background: BG,
-  linkColor: link => (link.data.vulnerablePath ? 0xf85149bf : 0x484f58ff),
+  linkColor: link => (link.data.vulnerablePath ? 0xf85149bf : 0x6e7681ff),
   linkArrow: 'to',
-  springLength: 22,
+  springLength: 10,
   margin: 2,
   view: {
     linkWidth: {scene: u(1.5)},
     linkArrowSize: {scene: u(8)},
     linkDash: link => (link.data.transitive ? {scene: [u(5), u(4)]} : null),
+    linkPath: 'curve',
     linkEnd: (link, side) => (side === 'from' ? 'out' : 'in')
   }
 };

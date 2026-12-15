@@ -54,35 +54,47 @@ function under(mark, above, drop) {
   return mark;
 }
 
-// Two lines of text and a level bar right of a symbol: the generator's and the transformer's
-function readout(symbol, gap, baseline, title, line, share, fill, percent) {
+// A name, its ratings one to a line and a level bar right of a symbol: the generator's and the
+// transformer's
+function readout(symbol, gap, baseline, title, lines, share, fill, percent) {
   let name = text(title, {size: u(12), font: MONO, weight: 700, color: '#e6edf3'});
   pin(name, symbol, 'right', {axis: 'x', gap});
   pin(name, symbol, 'center', {axis: 'y', anchor: 'baseline', offset: [0, baseline]});
-  let second = under(text(line, {size: u(9.5), font: MONO, weight: 400, color: '#8b98a5'}), name, u(14));
+  let last = name;
+  lines.forEach((line, i) => { last = under(text(line, {size: u(9.5), font: MONO, weight: 400, color: '#8b98a5'}), last, u(i ? 12 : 14)); });
   let track = shape('box', {size: [u(80), u(4)], corner: u(2), color: '#1e2a35'});
-  pin(track, second, 'inside-left', {axis: 'x'});
-  pin(track, second, 'baseline', {axis: 'y', anchor: 'top', offset: [0, -u(6)]});
+  pin(track, last, 'inside-left', {axis: 'x'});
+  pin(track, last, 'baseline', {axis: 'y', anchor: 'top', offset: [0, -u(6)]});
   pin(shape('box', {size: [u(80) * Math.min(share, 1), u(4)], corner: u(2), color: fill}), track, 'inside-left');
   if (percent) pin(text(percent, {size: u(9.5), font: MONO, weight: 700, color: fill}), track, 'right', {gap: u(6)});
 }
 
+// A point where a line meets a symbol: a clear end of no size, at a point of its outline
+const terminal = (name, symbol, where) => pin(shape('rect', {size: 0, color: 0, end: name}), symbol, where);
+
+// (The sine and the name say it is a wind farm.) Its line leaves from the top or the bottom
 function generator(d) {
   let color = VOLT[d.nominal_kv];
   let disc = shape('disc', {size: u(38), color: BG, stroke: {width: u(2), color}});
   pin(picture(sine(color), {size: [u(26), u(22)]}), disc, 'center');
-  readout(disc, u(9), u(4), d.name, `${d.source} · ${d.output_mw} / ${d.capacity_mw} MW`, d.output_mw / d.capacity_mw, color);
+  readout(disc, u(9), u(4), d.name, [`${d.output_mw} / ${d.capacity_mw} MW`], d.output_mw / d.capacity_mw, color);
+  terminal('line', disc, [0.5, 1]);
+  terminal('line', disc, [0.5, 0]);
   return disc;
 }
 
+// Two windings; the high voltage line meets the top of the upper one, the low voltage line the
+// bottom of the lower one
 function transformer(d) {
-  let hv = shape('disc', {size: u(30), color: 0, stroke: {width: u(2), color: VOLT[d.hv_kv]}, end: 'hv'});
-  let lv = shape('disc', {size: u(30), color: 0, stroke: {width: u(2), color: VOLT[d.lv_kv]}, end: 'lv'});
+  let hv = shape('disc', {size: u(30), color: 0, stroke: {width: u(2), color: VOLT[d.hv_kv]}});
+  let lv = shape('disc', {size: u(30), color: 0, stroke: {width: u(2), color: VOLT[d.lv_kv]}});
   pin(lv, hv, 'center', {offset: [0, -u(18)]});
   let port = around(shape('rect', {color: 0}), [hv, lv]);
+  terminal('hv', hv, [0.5, 1]);
+  terminal('lv', lv, [0.5, 0]);
   let load = d.loading_pct;
   let fill = load < 75 ? VOLT[d.hv_kv] : load <= 100 ? AMBER : VOLT[400];
-  readout(hv, u(11), -u(4), d.name, `${d.hv_kv}/${d.lv_kv} kV · ${d.rating_mva} MVA`, load / 100, fill, `${load}%`);
+  readout(hv, u(11), -u(4), d.name, [`${d.hv_kv}/${d.lv_kv} kV`, `${d.rating_mva} MVA`], load / 100, fill, `${load}%`);
   return port;
 }
 
@@ -112,7 +124,8 @@ function busbar(d) {
   let name = text(d.name, {size: u(12), font: MONO, weight: 700, color: '#e6edf3'});
   pin(name, bar, 'left', {axis: 'x', gap: u(15)});
   pin(name, bar, 'center', {axis: 'y', anchor: 'baseline', offset: [0, -u(3)]});
-  let reading = text(`${d.voltage_kv} kV · ${d.pu.toFixed(2)} pu`, {size: u(10), font: MONO, weight: 400, color});
+  // The voltage and its per-unit value, one to a line under the name
+  let reading = stack('down', [`${d.voltage_kv} kV`, `${d.pu.toFixed(2)} pu`].map(value => text(value, {size: u(10), font: MONO, weight: 400, color})), {align: 'end', gap: -u(2)});
   pin(reading, name, 'inside-right', {axis: 'x'});
   pin(reading, name, 'baseline', {axis: 'y', anchor: 'baseline', offset: [0, -u(14)]});
   if (alarm) {
@@ -146,7 +159,7 @@ function busbar(d) {
 }
 
 const NAME = {size: u(10), font: MONO, weight: 700};
-const nameOf = port => port.to.replace(' ', ' · ');
+const nameOf = port => port.to;
 // How wide the far end's name of a port is, in design pixels (0: the port's link is in the graph)
 const farName = port => (port.outside_excerpt ? textSize(nameOf(port), NAME)[0] / S : 0);
 
@@ -200,13 +213,17 @@ export const options = {
   springLength: 8,
   view: {
     linkWidth: {scene: u(2)},
+    // Lines run in vertical and horizontal pieces with square corners, as a single-line
+    // diagram draws them
+    linkPath: 'elbow',
+    linkCorner: 0,
     // At a busbar a link ends at its breaker (named by the other node), at a transformer at the
-    // winding of its voltage
+    // terminal of its voltage, at a generator at its terminal
     linkEnd: (link, side) => {
       let d = byId[side === 'from' ? link.fromId : link.toId].data;
       if (d.kind === 'busbar') return side === 'from' ? link.toId : link.fromId;
       if (d.kind === 'transformer') return link.data.kv === d.hv_kv ? 'hv' : 'lv';
-      return null;
+      return 'line';
     }
   }
 };

@@ -115,6 +115,9 @@ export const options = {
   margin: 3,
   view: {
     linkWidth: {scene: 0.15},
+    // The ends sit on the rows' left and right sides and face out of them, so a link leaves and
+    // enters level and its marks at 0 and 1 lie level too
+    linkPath: 'curve',
     linkEnd: (link, side) => link.data[side === 'from' ? 'fromColumn' : 'toColumn']
   }
 };

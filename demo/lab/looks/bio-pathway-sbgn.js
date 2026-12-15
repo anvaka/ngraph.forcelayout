@@ -6,6 +6,8 @@ import {shape, text, textSize, around, stack, pin} from 'ngraph.forcelayout.view
 const u = px => px * 0.2;
 const BG = '#ffffff';
 const INK = '#1a237e';
+// Arcs that modulate a process: they end at one of its free sides
+const MODULATIONS = ['catalysis', 'stimulation', 'inhibition'];
 
 export const nodes = [
   {id: 'akt1-in', data: {class: 'macromolecule', label: 'AKT1', unitsOfInformation: ['mt:prot'], stateVariables: [{variable: 'T308', value: 'P', side: 'top', changed: false}, {variable: 'S473', value: '', side: 'bottom', changed: false}]}},
@@ -35,6 +37,7 @@ function macromolecule(d) {
     let box = tag(shape('rect', {color: '#ffffff', stroke: {width: u(1.2), color: INK}}), unit, 4, {});
     pin(box, body, [0, 1], {anchor: [0, 0.5], offset: [u(8), 0]});
   }
+  sideEnds(body);
   for (let state of d.stateVariables || []) {
     // A pill centred on its border, its right edge 14 px in from the right
     let fill = state.changed ? '#fff59d' : '#ffffff';
@@ -43,6 +46,12 @@ function macromolecule(d) {
     pin(pill, body, [1, state.side === 'bottom' ? 0 : 1], {anchor: [1, 0.5], offset: [-u(14), 0]});
   }
   return body;
+}
+
+// Consumption and production arcs end at the middle of an entity's plain side, left or right,
+// never under the decorations on its top and bottom borders
+function sideEnds(body) {
+  for (let side of ['left', 'right']) pin(shape('rect', {size: 0, color: 0, end: 'body'}), body, side, {anchor: 'center'});
 }
 
 function complex(d) {
@@ -64,6 +73,7 @@ function complex(d) {
     let cut = shape('diamond', {size: u(25.6), color: BG, stroke: {width: u(1.5), color: '#6a1b9a'}, sweep: [from, to]});
     pin(cut, body, corner, {offset: [dx * u(0.4), dy * u(0.4)]});
   }
+  sideEnds(body);
   return body;
 }
 
@@ -111,11 +121,15 @@ export const options = {
   view: {
     linkWidth: {scene: u(1.5)},
     linkArrowSize: {scene: u(10)},
+    // Arcs are orthogonal, as SBGN draws them, but for a modulation, which comes straight in
+    linkPath: link => (MODULATIONS.includes(link.data.class) ? null : 'elbow'),
+    linkCorner: 0,
     linkEnd: (link, side) => {
       let d = link.data;
-      if (side === 'from') return d.fromPort || null;
+      let modulation = MODULATIONS.includes(d.class);
+      if (side === 'from') return d.fromPort || (modulation ? null : 'body');
       if (d.toPort) return d.toPort;
-      return d.class === 'catalysis' || d.class === 'stimulation' || d.class === 'inhibition' ? 'free' : null;
+      return modulation ? 'free' : 'body';
     }
   }
 };

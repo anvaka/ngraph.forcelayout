@@ -100,7 +100,10 @@ export const options = {
   margin: 4,
   view: {
     linkWidth: {scene: 1.5 * PX},
-    linkArrowSize: {scene: 8 * PX},
-    linkEnd: (link, side) => (side === 'from' ? 'out' : 'in')
+    // (in CSS pixels: a head keeps its size at any zoom, so which deal a link points at shows on
+    // a phone too)
+    linkArrowSize: 10,
+    linkEnd: (link, side) => (side === 'from' ? 'out' : 'in'),
+    linkPath: 'curve'
   }
 };

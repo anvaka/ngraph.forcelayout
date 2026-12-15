@@ -62,8 +62,8 @@ function person(d) {
 }
 
 export function look(node) {
-  // The union is only the point where the lines meet
-  if (node.data.kind === 'union') return shape('disc', {size: u(2), color: 0});
+  // The union is only the point where the lines meet: of no size, so they join there
+  if (node.data.kind === 'union') return shape('disc', {size: 0, color: 0});
   return person(node.data);
 }
 
@@ -74,6 +74,10 @@ export const options = {
   linkArrow: 'none',
   springLength: 10,
   view: {
+    // Pedigree lines are horizontal and vertical only: partner lines out of the symbols' sides,
+    // descent lines into their tops
+    linkPath: 'elbow',
+    linkCorner: 0,
     linkWidth: {scene: u(1.6)},
     // A link from a person goes to a union (partners); a link to a person comes from one (a child)
     linkEnd: (link, side) => (isUnion(side === 'from' ? link.fromId : link.toId) ? null : side === 'from' ? 'partner' : 'child')

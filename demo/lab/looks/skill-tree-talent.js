@@ -1,7 +1,8 @@
 // Talent tree node: a pointy-top hex medallion in the colors of its state (locked, available,
 // learning, maxed), a pictogram, rank pips, a learn or a lock badge, a name plate and a rank line.
-// Keystones are larger, with a double frame and spikes. Links run from centre to centre under
-// the medallions, styled by the state of the talent they unlock, with a chevron in the middle.
+// Keystones are larger, with a double frame and spikes. Links run between the medallions'
+// vertices (not the bottom one, over the name plate, nor one with a badge), styled by the state
+// of the talent they unlock, with a chevron in the middle.
 import {shape, text, picture, around, stack, pin} from 'ngraph.forcelayout.view';
 
 export const nodes = [
@@ -76,8 +77,16 @@ export function look(node) {
   let d = node.data;
   let p = paletteOf(d);
   let R = d.keystone ? 54 : 42;
-  // A clear port in the middle: links run from centre to centre, under the medallion
+  // A clear port in the middle, and clear ends of no size on the frame's outer vertices: a link
+  // takes the nearest pair. Not the bottom vertex, over the name plate and the lock badge, nor
+  // the upper right one where an available talent's learn badge sits
   let port = shape('disc', {size: u(2), color: 0, name: 'port'});
+  let tip = R + 3 / Math.sqrt(3);
+  for (let a of [0, 60, 120, 240, 300]) {
+    if (a === 60 && d.state === 'available') continue;
+    let angle = a * Math.PI / 180;
+    pin(shape('rect', {size: 0, color: 0, end: 'vertex', name: 'vertex ' + a}), port, 'center', {offset: [u(tip * Math.sin(angle)), u(tip * Math.cos(angle))]});
+  }
   if (d.state === 'maxed') {
     [[52, '#ffb34714'], [48, '#ffb3472e'], [45, '#ffb3474d']].forEach(([r, color], i) => hexagon(port, u(r), color, 'glow ' + i));
   }
@@ -118,7 +127,8 @@ export function look(node) {
   pin(plate, port, 'center', {anchor: 'top', offset: [0, -u(R + (d.keystone ? 18 : 9))]});
   let line = d.state === 'locked' ?
     text(d.requirement, {size: u(10.5), font: 'serif', weight: 'italic 400', color: p.rank}) :
-    text(`${d.rank}/${d.maxRank}` + (d.state === 'maxed' ? ' · MAX' : d.state === 'available' ? ' · learn' : ''), {size: u(10), font: 'ui-monospace, monospace', color: p.rank});
+    // (the rank alone: the gold frame and full pips say maxed, the + badge and the dashed ring learnable)
+    text(`${d.rank}/${d.maxRank}`, {size: u(10), font: 'ui-monospace, monospace', color: p.rank});
   pin(line, plate, 'bottom', {anchor: 'baseline', offset: [0, -u(14)]});
   return port;
 }
@@ -126,7 +136,9 @@ export function look(node) {
 const LINKS = {
   active: {color: 0xff8a3dff, width: 5, chevron: '#fff1d6', stroke: 2.4},
   open: {color: 0x7d71a0ff, width: 3, chevron: '#c9bfe6', stroke: 2.2},
-  locked: {color: 0x3d3656ff, width: 2, dash: [5, 5]}
+  // (the lock badge's stroke: below the open links' colour, so the order of states still reads,
+  // but a keystone's two prerequisites show on the dark page)
+  locked: {color: 0x5a5470ff, width: 2.5, dash: [6, 5]}
 };
 const kindOf = link => (link.data.state === 'locked' ? 'locked' : link.data.state === 'available' ? 'open' : 'active');
 
@@ -150,7 +162,8 @@ export const options = {
   margin: 4,
   view: {
     linkWidth: link => ({scene: u(LINKS[kindOf(link)].width)}),
-    linkDash: link => (LINKS[kindOf(link)].dash ? {scene: LINKS[kindOf(link)].dash.map(u)} : null)
+    linkDash: link => (LINKS[kindOf(link)].dash ? {scene: LINKS[kindOf(link)].dash.map(u)} : null),
+    linkEnd: () => 'vertex'
   },
   marks: {halo: '#0c0a12e6'}
 };

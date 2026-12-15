@@ -1,0 +1,77 @@
+# Round 5: a usability pass
+
+Round 4 asked whether each rebuild matched its mockup. This round asked whether a person can read
+it, on a desktop and on a phone held upright, and whether its design has the tells of generated
+work. It was run after links got `'curve'` and `'elbow'` paths and ends that face a way. The
+trigger was the flowchart, whose loop was a huge hand-made arc, and the citation map, whose links
+ran through the papers' titles.
+
+Four critics each took seven looks. Each critic had the look's code, its mockup and spec, and
+renders at 900x640 and 390x792. They wrote 101 findings, and said for each whether the look, the
+library or the layout should fix it. Four developers then applied the look-level ones, rendering
+at both sizes after each change. They followed one rule: no workarounds, such as hand-placed path
+points or offsets tuned to where the sample nodes land. A problem that needs the library is
+reported as a gap. The looks of round 4 are kept in [`../4/looks`](../4/looks).
+
+## What changed in the looks
+
+- **Paths.** Nine looks take `'elbow'` or `'curve'` where their domain draws them:
+  - elbows: flowchart, pedigree, ownership, SBGN, single-line diagram, PERT;
+  - curves: tables, dependencies, chess, deals.
+  
+  The flowchart's loop is now a bracket out to the left. Elbows have sharp corners where the
+  domain's convention is sharp, as in flowcharts, pedigrees, SBGN and single-line diagrams.
+- **Links that stop before the words.** These looks give a node several ends of one name and let
+  the view pick the pair nearest each other, so a link no longer runs under its node's text:
+  - the citation map: page, count and caption;
+  - the social graph: seven points on the ring above the name;
+  - skill tree: the medallion's vertices, never the one over the name plate;
+  - PERT: ends on the card's sides and the milestone's vertices;
+  - Petri net: transitions' sides, never the end with the name.
+- **Slop removed.**
+  - Letter-by-letter ALL-CAPS labels are now plain text, in four looks: 'Ruy Lopez',
+    'KYC subject', 'Thesis/Pro/Con' and 'Seed'.
+  - Strings joined by a middle dot were shortened: 'RISK · MEDIUM', 'milestone · done', 'CPU 63%
+    · p95 41 ms' and '5/5 · MAX'.
+  - Status words that repeat what a badge already shows were dropped. So was a fake soft shadow.
+  - Version and licence pills that were only decoration became plain muted text.
+  - One alert repeated a number with a different value; it now says only 'Congestion'.
+- **Legibility.**
+  - Links of 1.4:1 contrast now have about 4:1: the social graph's one-way follows, dependency
+    links, and locked skill links.
+  - PERT's grid captions went from 8 to 10 px.
+  - Arrowheads that shrank to 6 px on a phone have a fixed screen size.
+  - Labels that a link or a plate covered moved: Petri place names, the PERT lag chip, the
+    monitor's host labels.
+- **Two probes replaced.** `bayes-belief-bars--critic` and `supply-chain-lanes--critic` were
+  leftover error probes. They are now second rebuilds.
+
+## The gaps, by how many looks they hurt
+
+1. **The layout ignores which way links run** (16 looks). Trees, org charts, pedigrees, DAGs,
+   flowcharts and processes come out with their root anywhere, so elbows turn back on themselves
+   and a tree lies sideways. They need a force that turns links one way.
+2. **Drawings don't take the screen's shape** (about 22 looks). A force layout settles wide or
+   diagonal. The fit turns the camera to a phone's long side only for dots: marks must stay
+   level. So on a phone the drawing fills a third of the height, and text falls to 5 to 8 px.
+3. **Links run under their node's own text** (10 looks). The ends above fix it look by look. A
+   general mechanism would let some marks count as part of what links stop at.
+4. **Chips outlive their text** (9 looks). Zoomed out, a badge's text fades and its coloured
+   pill stays, empty. A shape that `around()` sizes to a text should fade with it. One look
+   computes that fade by hand.
+5. **The fit frames the largest reach on every side** (6 looks). A node with its name under it
+   counts that reach above it too, so drawings sit off centre and smaller than they could be.
+6. **Marks on links don't see what is under them** (6 looks). A label at a fixed share of an
+   elbow can land on a node or another label, can't stay level beside a slanted line, and keeps
+   its side by the link's direction instead of by the node's name.
+7. Smaller ones:
+   - nothing coarser replaces details too small to draw (a table's name in place of its rows);
+   - ends of one name are not spread or ordered by where their links go;
+   - a key for colours that encode categories;
+   - marks that show only while a node is selected;
+   - two directions between the same nodes, side by side;
+   - curves that overshoot sideways over short spans;
+   - the length of an elbow's stub;
+   - 45-degree transit lines;
+   - a stroked shape's outer edge antialiased in the fill colour;
+   - an axis taken from data, such as a timeline.

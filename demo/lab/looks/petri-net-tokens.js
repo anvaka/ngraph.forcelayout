@@ -42,10 +42,9 @@ function place(d) {
   } else if (d.tokens > 5) {
     pin(text(d.tokens, {size: u(24), weight: 700, font: 'Georgia, serif', color: INK}), circle, 'center');
   }
-  // The name at the upper right: its baseline and left edge 6 px out from the 45° point
-  let name = text(d.name, {size: u(17), weight: 'italic 400', font: 'Georgia, serif', color: INK});
-  pin(name, circle, 'top-right', {gap: u(6.4), anchor: 'left', axis: 'x'});
-  pin(name, circle, 'top-right', {gap: u(6.4), anchor: 'baseline', axis: 'y'});
+  // The name beside the circle on its right, centred on it: the spec's place for it when an arc
+  // takes the upper right, where arcs from a transition above come in
+  pin(text(d.name, {size: u(17), weight: 'italic 400', font: 'Georgia, serif', color: INK}), circle, 'right', {gap: u(6)});
   return circle;
 }
 
@@ -63,7 +62,27 @@ function transition(d) {
   let lines = [text(d.name, {size: u(14), weight: 700, font: MONO, color: d.enabled ? '#1f7a4a' : '#6b7079'})];
   if (d.rate) lines.push(text(`λ = ${d.rate}`, {size: u(11.5), weight: 400, font: MONO, color: '#6b7079'}));
   pin(stack('down', lines), top, 'top', {gap: u(6)});
+  transitionEnds(body);
   return body;
+}
+
+// Where arcs meet a transition: the middle of a long side or of the bottom end, not the top end,
+// where the name and rate are (the arc takes the one nearest its place). Of a pair that bows
+// apart, each takes its own side of that middle, 14 px out on a long side and 6 px on the end:
+// the side it bows to, its left, which on a side is clockwise from the middle for the arc in
+// and counterclockwise for the arc out. Clear ends of no size, at points of the body's box
+// (shares of its width and height, y up)
+function transitionEnds(body) {
+  let along = u(14) / body.size[1], across = u(6) / body.size[0];
+  let sides = [
+    {middle: [0, 0.5], clockwise: [0, 0.5 + along]},
+    {middle: [1, 0.5], clockwise: [1, 0.5 - along]},
+    {middle: [0.5, 0], clockwise: [0.5 - across, 0]}
+  ];
+  for (let {middle, clockwise} of sides) {
+    let counter = [2 * middle[0] - clockwise[0], 2 * middle[1] - clockwise[1]];
+    [['arc', middle], ['arc in', clockwise], ['arc out', counter]].forEach(([end, point]) => pin(shape('rect', {size: 0, color: 0, end}), body, point));
+  }
 }
 
 export function look(node) {
@@ -72,6 +91,7 @@ export function look(node) {
 
 // Arcs: two between the same pair bow apart (each to its own left)
 const paired = link => links.some(([from, to]) => from === link.toId && to === link.fromId);
+const kindOf = id => nodes.find(node => node.id === id).data.kind;
 const colorOf = link => (link.data.kind === 'inhibitor' && link.data.blocking ? RUST : INK);
 
 export function linkLook(link) {
@@ -84,9 +104,11 @@ export function linkLook(link) {
     marks.push({mark: circle, at: 1, offset: [-u(5), 0]});
   }
   if (d.weight !== 1) {
-    // The weight, upright, 12 px off the middle to the arc's left: the outer side of a bow,
-    // and above a straight arc that runs left to right
-    marks.push({mark: text(d.weight, {size: u(13), weight: 600, color}), offset: [0, u(12)]});
+    // The weight, upright, 12 px off the arc to its left (the outer side of a bow, and above a
+    // straight arc that runs left to right), a little toward its place: an arc joins a place and
+    // a transition, and the transition has its name and rate stacked over it
+    let fromPlace = kindOf(link.fromId) === 'place';
+    marks.push({mark: text(d.weight, {size: u(13), weight: 600, color}), at: fromPlace ? 0.35 : 0.65, offset: [0, u(12)]});
   }
   return marks;
 }
@@ -100,6 +122,12 @@ export const options = {
   view: {
     linkWidth: link => ({scene: u(link.data.kind === 'inhibitor' ? 1.8 : 1.6)}),
     linkArrowSize: {scene: u(10)},
-    linkPath: link => (paired(link) ? [[0.5, 0.14]] : null)
+    linkPath: link => (paired(link) ? [[0.5, 0.14]] : null),
+    // (a place's end is its circle, aimed at its middle; a transition's, one of its ends above)
+    linkEnd: (link, side) => {
+      let id = side === 'from' ? link.fromId : link.toId;
+      if (kindOf(id) !== 'transition') return null;
+      return paired(link) ? (side === 'to' ? 'arc in' : 'arc out') : 'arc';
+    }
   }
 };

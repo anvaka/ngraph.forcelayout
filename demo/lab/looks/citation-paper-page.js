@@ -1,7 +1,7 @@
 // Citation map: a page with a folded corner, sized by citations and shaded by year, the count in
 // it (or above it when it does not fit), an author-year byline, the title, the venue and a
 // sparkline of citations per year under it. Seed papers get an orange frame with a tab.
-import {shape, text, around, stack, pin, group} from 'ngraph.forcelayout.view';
+import {shape, text, around, stack, pin} from 'ngraph.forcelayout.view';
 
 export const nodes = [
   {id: 'bahdanau2014', data: {first_author: 'Bahdanau', year: 2014, title: 'Neural Machine Translation by Jointly Learning to Align and Translate', venue: 'ICLR', preprint: false, citations: 31750, citations_per_year: [50, 400, 1200, 2300, 3400, 4000, 4100, 3800, 3300, 2900, 2600, 2300, 1400], seed: false, saved: true}},
@@ -49,7 +49,10 @@ export function look(node) {
   let fill = d.preprint ? '#ffffff' : tone;
   let dark = !d.preprint && d.year >= 2017;
 
-  let page = shape('rect', {size: [w, h], color: fill, name: 'page',
+  // Links end at the paper: its page (or the seed's frame), the count over a small page and the
+  // caption under it are its ends, so a link stops at the one it meets first and never runs
+  // under the paper's own words
+  let page = shape('rect', {size: [w, h], color: fill, name: 'page', end: d.seed ? undefined : 'paper',
     stroke: d.preprint ? {width: u(1.5), color: tone, dash: [u(3), u(2)]} : {width: u(1), color: EDGE}});
   // The cut corner: the page's top right corner in the background's color, its legs a little
   // outside the page so that no smoothed edge of the page's stroke shows past it
@@ -71,7 +74,9 @@ export function look(node) {
     pin(shape('pill', {size: [0.6 * w, u(1.5)], color: ink, name: 'line 1'}), page, [0.2, 0.2], {anchor: [0, 0.5]});
     pin(shape('pill', {size: [0.42 * w, u(1.5)], color: ink, name: 'line 2'}), page, [0.2, 0.12], {anchor: [0, 0.5]});
   } else {
-    pin(text(short(d.citations), {size: u(10), weight: 700, font: SANS, color: '#4b5563'}), page, [0.5, 1], {anchor: 'baseline', offset: [0, u(5)]});
+    let count = text(short(d.citations), {size: u(10), weight: 700, font: SANS, color: '#4b5563'});
+    pin(count, page, [0.5, 1], {anchor: 'baseline', offset: [0, u(5)]});
+    pin(shape('rect', {color: 0, end: 'paper', name: 'count end', size: count.size}), count, 'center');
   }
 
   if (d.saved) {
@@ -83,25 +88,19 @@ export function look(node) {
 
   let outer = page;
   if (d.seed) {
-    outer = around(shape('box', {corner: u(5.25), color: 0, stroke: {width: u(2.5), color: '#e8590c'}, name: 'seed frame'}), page, u(6.25));
+    outer = around(shape('box', {corner: u(5.25), color: 0, stroke: {width: u(2.5), color: '#e8590c'}, name: 'seed frame', end: 'paper'}), page, u(6.25));
     let tab = around(shape('box', {size: [u(34), u(14)], corner: u(2), color: '#e8590c', name: 'seed tab'}),
-      text('SEED', {size: u(8.5), weight: 700, font: SANS, color: '#ffffff'}));
+      text('Seed', {size: u(8.5), weight: 700, font: SANS, color: '#ffffff'}));
     pin(tab, outer, 'top', {gap: -u(1.25)});
   }
 
+  // The caption: the byline, the title in one or two lines and the venue with the sparkline,
+  // as one block under the page (its lines 14 px from baseline to baseline, as the mockup's)
   let byline = stack('right', [
     text(d.first_author + ' et al.', {size: u(12.5), weight: 700, font: SANS, color: '#111827'}),
     text(' ' + d.year, {size: u(12.5), weight: 400, font: SANS, color: '#6b7280'})
   ], {align: 'baseline'});
-  pin(byline, outer, 'bottom', {anchor: 'baseline', offset: [0, -u(15)]});
-
-  let last = byline;
-  for (let line of wrap(d.title)) {
-    let next = text(line, {size: u(11.5), font: 'serif', weight: 'italic 400', color: '#374151'});
-    pin(next, last, 'baseline', {offset: [0, -u(14)]});
-    last = next;
-  }
-
+  let lines = wrap(d.title).map(line => text(line, {size: u(11.5), font: 'serif', weight: 'italic 400', color: '#374151'}));
   let chip = around(shape('box', {size: [0, u(14)], corner: u(3), name: 'venue',
     color: d.preprint ? '#ffffff' : '#eef2f7',
     stroke: d.preprint ? {width: u(1), color: '#94a3b8', dash: [u(2.5), u(1.5)]} : undefined}),
@@ -111,9 +110,10 @@ export function look(node) {
     size: [u(3), u(Math.max(1, 12 * n / most))], name: 'bar ' + i,
     color: i === all.length - 1 ? '#cbd5e1' : '#94a3b8'
   }));
-  let spark = stack('right', bars, {gap: u(1), align: 'end'});
-  pin(spark, chip, [1, 0], {anchor: [0, 0], offset: [u(6), u(1)]});
-  pin(group(chip, spark), last, 'baseline', {anchor: 'top', offset: [0, -u(6)]});
+  let venue = stack('right', [chip, stack('right', bars, {gap: u(1), align: 'end'})], {gap: u(6), align: 'end'});
+  let words = stack('down', [byline, ...lines], {gap: u(14) - 1.2 * u(11.5)});
+  let caption = around(shape('rect', {color: 0, end: 'paper', name: 'caption'}), stack('down', [words, venue], {gap: u(3)}), 0);
+  pin(caption, outer, 'bottom', {gap: u(3)});
 
   return outer;
 }
@@ -131,5 +131,5 @@ export const options = {
   linkArrow: 'none',
   springLength: 30,
   margin: 3,
-  view: {linkWidth: {scene: u(1.3)}, linkGap: {scene: u(3)}}
+  view: {linkWidth: {scene: u(1.3)}, linkGap: {scene: u(3)}, linkEnd: () => 'paper'}
 };

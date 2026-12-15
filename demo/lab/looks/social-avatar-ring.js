@@ -71,6 +71,13 @@ export function look(node) {
   let outer = ringed ? r + 5 + width / 2 : r + 0.5;
   // A clear port at the outer edge of the ring (or of the photo): links stop 4 px from it
   let port = shape('disc', {size: 2 * outer * PX, color: 0});
+  // ...at one of the clear ends of no size on its upper half, every 30° from the left through the
+  // top to the right, the nearest the other node: a link meets the ring beside or above the
+  // photo, near where it points at the middle, and never crosses the name, handle and chip under it
+  for (let a = -90; a <= 90; a += 30) {
+    let angle = a * Math.PI / 180;
+    pin(shape('rect', {size: 0, color: 0, end: 'ring'}), port, 'center', {offset: [outer * Math.sin(angle) * PX, outer * Math.cos(angle) * PX]});
+  }
   pin(picture(photo, {size: 2 * r * PX}), port, 'center');
   if (!ringed) pin(shape('disc', {size: 2 * (r + 0.5) * PX, color: 0, stroke: {width: PX, color: '#e3e5ea'}}), port, 'center');
   if (live) arc(port, r + 5, width, 0, 360, null, false);
@@ -108,13 +115,15 @@ export function look(node) {
 export const options = {
   theme: 'light',
   background: '#ffffff',
-  linkColor: 0xcfd9deff,
+  // A one-way follow, the direction the graph is about, darker than a mutual one, its head too
+  linkColor: link => (link.data.mutual ? 0xcfd9deff : 0x8b98a5ff),
   linkArrow: link => (link.data.mutual ? 'none' : 'to'),
   springLength: 40,
   margin: 3,
   view: {
     linkWidth: link => ({scene: Math.min(2.5, Math.max(1.5, 0.5 + 0.93 * Math.log10(link.data.interactions))) * PX}),
-    linkArrowSize: {scene: 8 * PX},
-    linkGap: {scene: 4 * PX}
+    linkArrowSize: {scene: 10 * PX},
+    linkGap: {scene: 4 * PX},
+    linkEnd: () => 'ring'
   }
 };

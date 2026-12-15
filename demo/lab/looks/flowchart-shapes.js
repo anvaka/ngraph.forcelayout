@@ -12,12 +12,13 @@ export const nodes = [
   {id: 'receipt', data: {kind: 'io', label: 'Email receipt', detail: 'SendGrid · R-12', icon: 'envelope', step: 3, selected: false}}
 ];
 
-// (path: a W-to-W link goes out to the left and comes back in, as near to a bracket as a curve gets)
+// Every link is an elbow from port to port: the W-to-W link goes out to the left of both nodes,
+// runs up and comes back in, as the spec's bracket does
 export const links = [
   ['start', 'validate', {fromPort: 'S', toPort: 'N'}],
   ['validate', 'ok', {fromPort: 'S', toPort: 'N'}],
   ['ok', 'receipt', {fromPort: 'E', toPort: 'W', label: 'Yes'}],
-  ['ok', 'validate', {fromPort: 'W', toPort: 'W', label: 'No', path: [[0.2, 0.45], [0.8, 0.45]]}]
+  ['ok', 'validate', {fromPort: 'W', toPort: 'W', label: 'No'}]
 ];
 
 const KINDS = {
@@ -74,14 +75,14 @@ export function look(node) {
   return port;
 }
 
-// 'Yes' and 'No' on a white backing, just after the source port
+// 'Yes' and 'No' just after the source port, above the link's first run (its halo keeps it
+// clear of anything under it)
 export function linkLook(link) {
   let d = link.data;
   if (!d.label) return null;
   let yes = d.label === 'Yes';
   let word = text(d.label, {size: P(11), weight: 700, color: yes ? '#2e7d32' : '#c62828'});
-  let backing = around(shape('box', {color: '#ffffff', corner: P(3)}), word, [P(5), P(1)]);
-  return {mark: backing, at: 0, offset: [P(yes ? 36 : 28), P(yes ? 9.5 : -9.5)]};
+  return {mark: word, at: 0, offset: [P(yes ? 36 : 28), P(yes ? 9.5 : -9.5)]};
 }
 
 export const options = {
@@ -95,6 +96,8 @@ export const options = {
     linkWidth: {scene: P(1.5)},
     linkArrowSize: {scene: P(8)},
     linkEnd: (link, side) => link.data[side === 'from' ? 'fromPort' : 'toPort'],
-    linkPath: link => link.data.path || null
+    // Right angles with sharp corners, as the spec draws them
+    linkPath: 'elbow',
+    linkCorner: 0
   }
 };

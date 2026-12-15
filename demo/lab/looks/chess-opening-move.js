@@ -1,5 +1,6 @@
 // Chess opening explorer: a move card with a header in the mover's colour, the figurine move,
-// an ECO chip, a win/draw/loss bar and the engine's eval. One design pixel is 0.1 scene units.
+// an ECO chip, the opening's name, a win/draw/loss bar and the engine's eval. One design pixel
+// is 0.1 scene units.
 import {shape, text, picture, around, stack, pin, textSize} from 'ngraph.forcelayout.view';
 
 const S = 0.1;
@@ -18,6 +19,14 @@ export const nodes = [
 // A link carries the share of games that play its move (the child's share_pct)
 export const links = [['bb5', 'a6'], ['bb5', 'nf6'], ['bb5', 'f5']]
   .map(([from, to]) => [from, to, {share: nodes.find(n => n.id === to).data.share_pct}]);
+
+// The opening's name as explorers write it, 'Ruy Lopez: Morphy Defence', but without the family
+// under a move of the same family: the tree names it once, where it starts
+const parentOf = new Map(links.map(([from, to]) => [to, nodes.find(n => n.id === from)]));
+function openingName(node) {
+  let d = node.data, parent = parentOf.get(node.id);
+  return parent && parent.data.family === d.family ? d.variation : `${d.family}: ${d.variation}`;
+}
 
 const HEADER = {
   white: {fill: '#fffdf8', ink: '#1e1a16', muted: '#8a7f70', note: '#c0392b'},
@@ -48,11 +57,6 @@ function fit(value, options, width) {
   return cut.trimEnd() + '…';
 }
 
-// Letter-spaced capitals: there is no letter spacing, so one text per letter
-function spaced(value, options, spacing) {
-  return stack('right', Array.from(value).map(c => text(c, options)), {gap: spacing, align: 'baseline'});
-}
-
 // Places `mark` with its left edge `left` and its baseline `baseline` scene units into the card
 function at(mark, card, left, baseline) {
   pin(mark, card, 'inside-left', {axis: 'x', gap: left});
@@ -67,10 +71,10 @@ function evalText(value) {
 export function look(node) {
   let d = node.data;
   let colors = HEADER[d.side];
-  let card = shape('box', {size: [u(190), u(118)], corner: u(7), color: '#f3ede1', stroke: {width: u(1), color: '#cbbfa8'}});
+  let card = shape('box', {size: [u(190), u(105)], corner: u(7), color: '#f3ede1', stroke: {width: u(1), color: '#cbbfa8'}});
   let port = card;
   if (d.current) {
-    port = shape('box', {size: [u(204), u(132)], corner: u(12), color: 0, stroke: {width: u(2), color: '#efe6d2'}});
+    port = shape('box', {size: [u(204), u(119)], corner: u(12), color: 0, stroke: {width: u(2), color: '#efe6d2'}});
     pin(card, port, 'center');
   }
 
@@ -89,9 +93,8 @@ export function look(node) {
     text(d.eco, {size: u(10), font: MONO, weight: 700, color: colors.muted}));
   pin(eco, card, 'inside-top-right', {offset: [-u(11.5), -u(8.5)]});
 
-  at(spaced(d.family.toUpperCase(), {size: u(9), font: SANS, weight: 700, color: '#8a7f70', minPixels: 5}, u(1)), card, u(12), u(48));
   let italic = {size: u(14), font: SERIF, weight: 'italic 400'};
-  at(text(fit(d.variation, italic, u(166)), {...italic, color: '#2a231e'}), card, u(12), u(65));
+  at(text(fit(openingName(node), italic, u(166)), {...italic, color: '#2a231e'}), card, u(12), u(52));
 
   // Win / draw / loss: three segments, their shares in the ones wide enough, one outline
   let total = d.white_pct + d.draw_pct + d.black_pct;
@@ -102,14 +105,14 @@ export function look(node) {
     return segment;
   });
   let bar = stack('right', segments);
-  pin(bar, card, 'inside-top-left', {offset: [u(12), -u(74)]});
+  pin(bar, card, 'inside-top-left', {offset: [u(12), -u(61)]});
   pin(shape('rect', {size: [u(166), u(14)], color: 0, stroke: {width: u(1), color: '#b9ad97'}}), bar, 'center');
 
-  at(text(`${d.games.toLocaleString('en-US')} games`, {size: u(10.5), font: SANS, weight: 400, color: '#6b6156', minPixels: 5}), card, u(12), u(107));
+  at(text(`${d.games.toLocaleString('en-US')} games`, {size: u(10.5), font: SANS, weight: 400, color: '#6b6156', minPixels: 5}), card, u(12), u(94));
   let positive = d.eval >= 0;
   let evalChip = around(shape('pill', {size: [u(44), u(15)], color: positive ? '#ffffff' : '#2a231e', stroke: {width: u(1), color: '#b9ad97'}}),
     text(evalText(d.eval), {size: u(10.5), font: MONO, weight: 700, color: positive ? '#2a231e' : '#f3ede1'}));
-  pin(evalChip, card, 'inside-top-right', {offset: [-u(11.5), -u(96.5)]});
+  pin(evalChip, card, 'inside-top-right', {offset: [-u(11.5), -u(83.5)]});
 
   if (d.repertoire) {
     let badge = shape('disc', {size: u(25.5), color: '#e0a526', stroke: {width: u(2.5), color: BG}});
@@ -142,6 +145,7 @@ export const options = {
   view: {
     linkWidth: link => ({scene: u(1.2 + 7 * link.data.share / 100)}),
     linkArrowSize: {scene: u(13)},
-    linkEnd: (link, side) => (side === 'from' ? 'out' : 'in')
+    linkEnd: (link, side) => (side === 'from' ? 'out' : 'in'),
+    linkPath: 'curve'
   }
 };

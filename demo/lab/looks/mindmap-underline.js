@@ -99,6 +99,9 @@ export const options = {
   margin: 2,
   view: {
     linkWidth: link => ({scene: lineOf(byId[link.toId]).width}),
+    // The ends face left and right, so each link is an S that leaves one underline (or the
+    // pill) sideways and runs on into the next
+    linkPath: 'curve',
     linkEnd: () => 'end'
   }
 };

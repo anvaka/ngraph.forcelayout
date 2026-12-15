@@ -75,26 +75,30 @@ function columnRow(column, i, highlighted, joined) {
   if (column.nullable) type.push(text('?', {size: 1.1, font: MONO, weight: 400, color: '#c0841a'}));
   pin(stack('right', type, {align: 'baseline'}), row, [20.8 / WIDTH, 0.5], {anchor: 'right'});
   if (joined) {
-    // A port on each side: a link ends at the one nearer its other table
+    // An end on each side, a clear point: a link ends at the one nearer its other table, and
+    // its port is drawn on the link (linkLook), so only a side that a link uses shows one
     for (let side of ['left', 'right']) {
-      pin(shape('disc', {size: 0.8, color: BACKGROUND, stroke: {width: 0.2, color: BLUE}, end: column.name}), row, side, {anchor: 'center'});
+      pin(shape('rect', {size: 0, color: 0, end: column.name}), row, side, {anchor: 'center'});
     }
   }
   return row;
 }
 
-// Crow's-foot marks at one end of a link (at 0: its from end, 1: its to end), from the port out
+const PORT = 0.4;   // the radius of a port; the marks are measured from its edge
+
+// The port at each end of a link, and its crow's-foot marks (at 0: its from end, 1: its to end)
 export function linkLook(link) {
   let {fromCardinality, toCardinality} = link.data;
-  return [...cardinality(fromCardinality, 0), ...cardinality(toCardinality, 1)];
+  let port = at => ({mark: shape('disc', {size: 2 * PORT, color: BACKGROUND, stroke: {width: 0.2, color: BLUE}}), at});
+  return [...cardinality(fromCardinality, 0), ...cardinality(toCardinality, 1), port(0), port(1)];
 }
 
 function cardinality(kind, at) {
   let out = at ? -1 : 1;   // along the link, away from the port
-  let bar = (from, height) => ({mark: shape('rect', {size: [0.15, height], color: BLUE}), at, offset: [out * from, 0], turn: true});
+  let bar = (from, height) => ({mark: shape('rect', {size: [0.15, height], color: BLUE}), at, offset: [out * (PORT + from), 0], turn: true});
   // Two toes that spread into the port: the half of a diamond that points away from it
-  let foot = () => ({mark: shape('diamond', {size: [1.6, 1], color: 0, stroke: {width: 0.15, color: BLUE}, sweep: at ? [180, 360] : [0, 180]}), at, turn: true});
-  let ring = from => ({mark: shape('disc', {size: 0.7, color: BACKGROUND, stroke: {width: 0.15, color: BLUE}}), at, offset: [out * from, 0], turn: true});
+  let foot = () => ({mark: shape('diamond', {size: [1.6, 1], color: 0, stroke: {width: 0.15, color: BLUE}, sweep: at ? [180, 360] : [0, 180]}), at, offset: [out * PORT, 0], turn: true});
+  let ring = from => ({mark: shape('disc', {size: 0.7, color: BACKGROUND, stroke: {width: 0.15, color: BLUE}}), at, offset: [out * (PORT + from), 0], turn: true});
   if (kind === 'exactly one') return [bar(0.4, 1.2), bar(0.8, 1.2)];
   if (kind === 'zero or one') return [bar(0.4, 1.2), ring(1.0)];
   if (kind === 'one or many') return [foot(), bar(1.2, 1)];
@@ -111,6 +115,9 @@ export const options = {
   margin: 3,
   view: {
     linkWidth: {scene: 0.15},
+    // The ends sit on the rows' left and right sides and face out of them, so a link leaves and
+    // enters level and its marks at 0 and 1 lie level too
+    linkPath: 'curve',
     linkEnd: (link, side) => link.data[side === 'from' ? 'fromColumn' : 'toColumn']
   }
 };

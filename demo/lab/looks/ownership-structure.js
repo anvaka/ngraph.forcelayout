@@ -14,7 +14,7 @@ const MONO = 'ui-monospace, Menlo, Consolas, monospace';
 
 export const nodes = [
   {id: 'elena', data: {kind: 'individual', name: 'Elena Varga', country: 'HU', detail: 'born 1971', ubo: true, effective: 0.62, pep: true}},
-  {id: 'trust', data: {kind: 'trust', name: 'Hartwell Family Trust', country: 'JE', detail: 'Jersey · discretionary'}},
+  {id: 'trust', data: {kind: 'trust', name: 'Hartwell Family Trust', country: 'JE', detail: 'discretionary'}},
   {id: 'holdco', data: {kind: 'company', name: 'Varga Holdings S.à r.l.', country: 'LU', regNo: 'RCS B214553', detail: 'Luxembourg'}},
   {id: 'alder', data: {kind: 'partnership', name: 'Alder Capital C.V.', country: 'NL', detail: 'Amsterdam · LP'}},
   {id: 'target', data: {kind: 'company', name: 'Nordlicht Logistik GmbH', country: 'DE', regNo: 'HRB 118422', detail: 'Hamburg', subject: true, risk: 'medium'}}
@@ -42,11 +42,6 @@ const STAR = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-7 -7 14 14"><pat
 
 const label = (value, size, options = {}) => text(value, {size: u(size), font: SANS, weight: 400, color: GREY, ...options});
 const chip = (value, fill, ink) => around(shape('pill', {size: [0, u(18)], color: fill}), label(value, 10.5, {weight: 700, color: ink}), [u(6.5), 0]);
-
-// Letter-spaced capitals: there is no letter spacing, so one text per letter
-function spaced(value, options, spacing) {
-  return stack('right', Array.from(value).map(c => text(c, options)), {gap: spacing, align: 'baseline'});
-}
 
 // `mark`'s left edge `left` into `box`, its baseline `baseline` above `box`'s middle
 function at(mark, box, left, baseline) {
@@ -112,9 +107,10 @@ function company(d) {
     let header = shape('box', {size: [u(w), u(25.5)], corner: u(4), color: INK});
     pin(header, box, 'inside-top');
     pin(shape('rect', {size: [u(w), u(8)], color: INK}), header, 'inside-bottom');
-    at(spaced('KYC SUBJECT', {size: u(10.5), font: SANS, weight: 700, color: '#ffffff'}, u(1.05)), header, u(11.5), -u(4.5));
+    at(label('KYC subject', 11, {weight: 700, color: '#ffffff'}), header, u(11.5), -u(4.5));
     let risk = {low: '#6fbf73', medium: '#f0b43c', high: '#e0533d'}[d.risk];
-    pin(chip(`RISK · ${d.risk.toUpperCase()}`, risk, INK), box, 'inside-top-right', {offset: [-u(9.5), -u(4.5)]});
+    let level = d.risk[0].toUpperCase() + d.risk.slice(1);
+    pin(chip(`${level} risk`, risk, INK), box, 'inside-top-right', {offset: [-u(9.5), -u(4.5)]});
     body = shape('rect', {size: [u(w), u(h - 25.5)], color: 0});
     pin(body, box, 'inside-bottom');
   }
@@ -165,10 +161,12 @@ function stake(d, color) {
     whole = shape('pill', {size: [w1 + w2, h], color: '#ffffff', stroke: {width: u(1.4), color}});
   }
   let left = shape('pill', {size: [w1, h], color});
+  // The square end that joins the two segments, made before the share so it is drawn under it
+  let square = whole ? shape('rect', {size: [h / 2, h], color}) : null;
   pin(text(first, {size: u(13), font: MONO, weight: 700, color: '#ffffff'}), left, 'center');
   if (!whole) return left;
   pin(left, whole, 'inside-left');
-  pin(shape('rect', {size: [h / 2, h], color}), left, 'inside-right');
+  pin(square, left, 'inside-right');
   pin(label(second, 11, {weight: 600, color}), whole, [(w1 + w2 / 2) / (w1 + w2), 0.5]);
   return whole;
 }
@@ -192,6 +190,9 @@ export const options = {
   linkColor: link => rgba(link.data.kind === 'control' ? CONTROL : link.data.circular ? CIRCULAR : INK),
   springLength: 10,
   view: {
+    // Orthogonal routes with 6 px bends: each end faces out of its side of the shape (see ends())
+    linkPath: 'elbow',
+    linkCorner: {scene: u(6)},
     linkWidth: link => ({scene: u(width(link.data))}),
     linkDash: link => (link.data.kind === 'control' ? {scene: [u(6), u(4)]} : null),
     linkArrowSize: link => ({scene: u(link.data.kind === 'control' ? 10 : 9 + 1.2 * width(link.data))}),
