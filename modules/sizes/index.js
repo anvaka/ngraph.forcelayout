@@ -50,6 +50,11 @@
  *  - springs of a node as long as the ring that its neighbors need to stand side by side: a
  *    tenth fewer overlaps on a graph with hubs, and a larger drawing that is no better.
  */
+// The angles turn() tries: every degree of a half turn, the smallest first (a turn by 180
+// degrees takes the same room, and turns the drawing upside down)
+const ANGLES = [0];
+for (let d = 1; d <= 90; d++) ANGLES.push(d, -d);
+
 export default function addSizes(layout, options = {}) {
   const simulator = layout.simulator;
   const graph = layout.graph;
@@ -144,6 +149,18 @@ export default function addSizes(layout, options = {}) {
      * when the module is added, unless it was added with `spread: false`.
      */
     spread,
+
+    /**
+     * Turns the drawing about its middle to the angle at which it shows largest in a frame of
+     * the given shape: `width / height`, or `[width, height]`. A force layout has no up, so on a
+     * phone held upright a drawing that settled wide stands up, and on a wide screen a tall one
+     * lies down. Only the positions turn: boxes and rooms stay level, so names still read, and
+     * the nodes are separated again afterwards. The springs and the repulsion don't change with a
+     * turn, so a settled layout stays settled. It turns only when that shows the drawing at least
+     * `gain` (1.1) times larger, and not in 3D or with pinned nodes. Returns the angle it turned,
+     * in radians (counterclockwise).
+     */
+    turn,
 
     /** 'grid' or 'levels': how the CPU finds the close pairs of the push now; null when there is no push */
     pairs: () => pushes,
@@ -368,6 +385,59 @@ export default function addSizes(layout, options = {}) {
     putBack(pos, shift);
     store.changed('pos');
     return factor;
+  }
+
+  function turn(frame, { gain = 1.1 } = {}) {
+    const ratio = Array.isArray(frame) ? frame[0] / frame[1] : frame;
+    if (!(ratio > 0 && ratio < Infinity)) throw new Error('turn() takes the shape of the frame: width / height, or [width, height]');
+    const n = store.n;
+    if (D !== 2 || n < 2) return 0;
+    const pinned = store.pinned;
+    for (let row = 0; row < n; row++) if (pinned[row]) return 0;
+    const pos = store.pos;
+    const { half, shift } = apart();
+    let cx = 0, cy = 0;
+    for (let row = 0; row < n; row++) {
+      cx += pos[row * 2] / n;
+      cy += pos[row * 2 + 1] / n;
+    }
+    // How large the drawing shows in the frame when its positions are turned by `angle`: the
+    // box around the rooms, each at its turned position and as level as it was
+    const scaleAt = angle => {
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      let left = Infinity, right = -Infinity, low = Infinity, high = -Infinity;
+      for (let row = 0; row < n; row++) {
+        const dx = pos[row * 2] - cx, dy = pos[row * 2 + 1] - cy;
+        const x = cx + dx * cos - dy * sin + (shift ? shift[row * 2] : 0);
+        const y = cy + dx * sin + dy * cos + (shift ? shift[row * 2 + 1] : 0);
+        left = Math.min(left, x - half[row * 2]);
+        right = Math.max(right, x + half[row * 2]);
+        low = Math.min(low, y - half[row * 2 + 1]);
+        high = Math.max(high, y + half[row * 2 + 1]);
+      }
+      return Math.min(ratio / Math.max(right - left, 1e-9), 1 / Math.max(high - low, 1e-9));
+    };
+    const now = scaleAt(0);
+    let best = 0, largest = now;
+    // (a degree that shows it barely larger than a smaller turn does is not worth taking)
+    for (const degrees of ANGLES) {
+      const scale = scaleAt(degrees * Math.PI / 180);
+      if (scale > largest * 1.01) {
+        largest = scale;
+        best = degrees;
+      }
+    }
+    if (largest < gain * now) return 0;
+    const angle = best * Math.PI / 180;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    for (let row = 0; row < n; row++) {
+      const dx = pos[row * 2] - cx, dy = pos[row * 2 + 1] - cy;
+      pos[row * 2] = cx + dx * cos - dy * sin;
+      pos[row * 2 + 1] = cy + dx * sin + dy * cos;
+    }
+    store.changed('pos');
+    separate();
+    return angle;
   }
 
   function onStable(isStable) {

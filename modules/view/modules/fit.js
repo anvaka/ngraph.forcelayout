@@ -30,7 +30,8 @@
 //   Not while the visitor points at a node (hovered, focused, dragged or selected): the drawing
 //   doesn't turn under them. And not while nodes are boxes (the view's `nodeSize` gives [width,
 //   height]): boxes lie along the layout's axes and their names read level, so the view stays
-//   level, and a turn this module made before the boxes came is taken back.
+//   level, and a turn this module made before the boxes came is taken back. (The sizes module's
+//   turn() turns such a layout itself, and its boxes stay level.)
 // - Boxes are wide: the frame leaves room for half the widest and half the highest of them.
 // - zoomTo(node) glides to one node. To a node nearby the glide is straight; to one that is
 //   screens away the camera moves out until both places show, goes across and comes in

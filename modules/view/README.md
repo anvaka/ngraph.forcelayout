@@ -1305,7 +1305,9 @@ Options, with their defaults:
 * `tilt` (`{theta: 0.6, phi: 0.5}`): how the camera leans the first time it fits a 3D layout,
   in radians from straight above and around the vertical axis. `null` keeps it as it is.
 * `orient` (1.25) and `orientTime` (400 ms): a settled 2D drawing turns to the long side of what
-  shows when that makes it at least this much larger by area. `false` never turns.
+  shows when that makes it at least this much larger by area. `false` never turns. While nodes
+  are boxes the view stays level, so their names read level: turn the layout itself with
+  [`sizes.turn()`](../sizes#usage) instead.
 * `minRoom` (120): pixels the free area needs each way before the fit moves into it.
 * `key` (`'0'`): the key on the canvas that fits again. `null`: none.
 * `follow` (true): whether the fit follows the drawing from the start.

@@ -94,6 +94,19 @@ It returns an object with these methods:
 * `overlaps()`: the number of pairs that overlap or are closer than the margin.
 * `refresh()`: reads the sizes of all nodes again, after they changed.
 * `spread()`: see the option. Returns how many times farther apart the nodes are now.
+* `turn(frame, { gain })`: turns the drawing about its middle to the angle at which it shows
+  largest in a frame of that shape (`width / height`, or `[width, height]`), and separates the
+  nodes again. A force layout has no up, so a drawing that settled wide stands up on a phone held
+  upright. Only the positions turn: boxes and rooms stay level, so names still read, and a
+  settled layout stays settled, because springs and repulsion don't change with a turn. It turns
+  only when that shows the drawing at least `gain` (1.1) times larger, and not in 3D (the camera
+  can turn there) or with pinned nodes. Returns the angle in radians. A layout whose links point
+  one way ([flow](../flow)) doesn't need it: give the flow the screen's long side instead.
+
+  ``` js
+  while (!layout.step());
+  sizes.turn([canvas.clientWidth, canvas.clientHeight]);
+  ```
 * `pairs()`: `'grid'` or `'levels'`, the form of the push now.
 * `dispose()`: takes the module out of the layout.
 

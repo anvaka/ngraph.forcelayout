@@ -506,6 +506,49 @@ test('a layout with rooms settles without overlaps, and nodes without a room kee
 // What the WebGPU planner says about these stages is in modules/gpu/test/sizes.js: loading the
 // GPU module here would count its files in the coverage of this run.
 
+test('turn() stands a drawing up in a frame of its shape', function (t) {
+  return sizes.then(function (addSizes) {
+    // Three tables in a row: wide boxes, each with its name above it (a room off its middle)
+    var graph = createGraph();
+    graph.addLink(1, 2);
+    graph.addLink(2, 3);
+    var layout = createLayout(graph, { springLength: 10 });
+    var s = addSizes(layout, { size: function () { return [18, 10]; }, room: function () { return [-9, -5, 9, 9]; }, margin: 2 });
+    [[-40, -10], [0, 0], [40, 10]].forEach(function (p, i) { layout.setNodePosition(i + 1, p[0], p[1]); });
+    settle(layout);
+    // How many pixels a unit takes when the boxes are fitted into a frame
+    var scaleIn = function (width, height) {
+      var left = Infinity, right = -Infinity, low = Infinity, high = -Infinity;
+      graph.forEachNode(function (node) {
+        var p = layout.getNodePosition(node.id);
+        left = Math.min(left, p.x - 9); right = Math.max(right, p.x + 9);
+        low = Math.min(low, p.y - 5); high = Math.max(high, p.y + 9);
+      });
+      return Math.min(width / (right - left), height / (high - low));
+    };
+    // First it lies down along a wide screen, then it stands up on a phone
+    s.turn(900 / 640);
+    t.equal(s.turn([900, 640]), 0, 'a drawing that was turned to a frame stays in it');
+    var before = scaleIn(390, 792);
+    var angle = s.turn([390, 792]);
+    t.ok(Math.abs(angle) > 0.3, 'on a phone held upright it turns: ' + (angle * 180 / Math.PI).toFixed(0) + ' degrees');
+    t.ok(scaleIn(390, 792) > 1.5 * before, 'and shows larger: ' + before.toFixed(1) + ' to ' + scaleIn(390, 792).toFixed(1) + ' px a unit');
+    t.equal(s.overlaps(), 0, 'no boxes overlap after it');
+    t.equal(s.turn([390, 792]), 0, 'turned once, it stays');
+    t.ok(layout.step(), 'the springs and the repulsion did not change: the layout is still settled');
+
+    layout.pinNode(graph.getNode(1), true);
+    t.equal(s.turn([792, 390]), 0, 'a pinned node holds it');
+    t.throws(function () { s.turn(0); }, /shape of the frame/);
+    t.throws(function () { s.turn([390]); }, /shape of the frame/);
+
+    var deep = createGraph();
+    deep.addLink(1, 2);
+    var layout3 = createLayout(deep, { dimensions: 3 });
+    t.equal(addSizes(layout3, { size: function () { return 2; } }).turn(0.5), 0, 'in 3D the camera turns, not the layout');
+  });
+});
+
 test('sizes are checked', function (t) {
   return sizes.then(function (addSizes) {
     var layoutOf = function () {

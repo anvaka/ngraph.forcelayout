@@ -75,6 +75,10 @@ async function run() {
   let steps = 0;
   while (steps < 4000 && !layout.step()) steps += 1;
   sizes.separate();
+  // A layout has no up: turn the drawing to the shape of the canvas (a look with a flow was
+  // already laid out along the canvas's long side)
+  const frame = document.getElementById('cnv');
+  if (!options.flow) sizes.turn([frame.clientWidth || innerWidth, frame.clientHeight || innerHeight]);
 
   const dark = options.theme !== 'light';
   const background = options.background || (dark ? '#0e1624' : '#ffffff');
