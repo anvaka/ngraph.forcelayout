@@ -98,3 +98,28 @@ Links that go against the flow say so:
 The chess and dependency trees keep only bottom and top ends now, and the org chart has square
 elbows on a shared bar. The pedigree's lines still cross the parents' text, because nothing yet
 says that a union goes below its partners' rooms and not only below their middles.
+
+## Drawings that take the screen's shape
+
+On a phone held upright, the table schema showed three tiny tables on a diagonal, too small to
+draw their text. A force layout has no up, and the view's fit turns the camera only while nodes
+are points: with boxes it stays level, so names read level. The sizes module now has `turn()`.
+Once the layout settles, it tries every degree of a half turn, keeps the angle at which the
+boxes (rooms included) show largest in the frame, turns the positions to it and separates
+again. The boxes themselves stay level. The lab calls it for every look without a flow, with
+the canvas's shape:
+
+| Look on a 390 x 792 screen | Before | After |
+| --- | --- | --- |
+| Table schema | three tables on a diagonal, no text drawn | a column of three readable tables |
+| CRM cards, infra ring, social, mind map, transit | small, with half the screen empty | about 1.5 to 2 times larger |
+
+The phone renders also showed a head on the causal loop's tight curve drawn several times its
+size. Pixels into the curve's parameter were taken from its speed at the end, which is far off
+where the curve bends hard near the node. The head is now measured on the screen and moved
+twice, in the shaders and in pictures: on tight arcs heads were 8.7 px long instead of 10, and
+are now 9.96 to 10. A frame of 200,000 curves with heads costs 4.1 ms of the GPU instead of 3.7.
+
+On the phone, the link between users and orders leaves the screen. The tables are one above
+the other, so every pair of row ends has one end that faces away, and the two C-shaped pairs
+cost the same. The link took the one that bows out of the drawing.

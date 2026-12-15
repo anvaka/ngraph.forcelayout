@@ -127,9 +127,12 @@ function cutCubic(q, arrow, size, linkWidth, gap) {
   if (!(visible > 0)) return null;
   let head = arrow ? headLength(size, visible, linkWidth) : 0;
   let atFrom = head > 0 && (arrow === ARROWS.from || arrow === ARROWS.both), atTo = head > 0 && (arrow === ARROWS.to || arrow === ARROWS.both);
-  // (pixels into t by how fast the curve runs at each end)
+  // (pixels into t by how fast the curve runs at each end, and the heads measured: see
+  // fitHead())
   let speed0 = Math.hypot(...slopeAt(q, 0)), speed1 = Math.hypot(...slopeAt(q, 1));
   let t0 = (gap + (atFrom ? head : 0)) / speed0, t1 = 1 - (gap + (atTo ? head : 0)) / speed1;
+  if (atFrom) t0 = fitHead(q, gap / speed0, t0, head);
+  if (atTo) t1 = fitHead(q, 1 - gap / speed1, t1, head);
   let heads = [];
   // A head runs from where the line stops to its tip, past the gap
   let headAt = (tipAt, baseAt) => {
@@ -146,6 +149,21 @@ function cutCubic(q, arrow, size, linkWidth, gap) {
   if (atTo) headAt(1 - gap / speed1, t1);
   let [p0, p1, p2, p3] = cubicPart(q, t0, t1);
   return {x1: p0[0], y1: p0[1], x2: p3[0], y2: p3[1], heads, curve: [p1[0], p1[1], p2[0], p2[1]]};
+}
+
+// Where a head of `head` pixels that ends at t = tipAt begins: from a first guess baseAt, moved
+// twice by how far off the head's length is there. Pixels into t by the curve's speed at its end
+// is a good guess while the curve runs on evenly, and far off where it bends hard near the end:
+// the head then reached as far as that wrong t, several times its size. (fitHeads in the shaders)
+function fitHead(q, tipAt, baseAt, head) {
+  let tip = bezierAt(q, tipAt);
+  for (let i = 0; i < 2; ++i) {
+    let base = bezierAt(q, baseAt);
+    let long = Math.hypot(base[0] - tip[0], base[1] - tip[1]);
+    if (!(long > 1e-9)) break;
+    baseAt = tipAt + (baseAt - tipAt) * head / long;
+  }
+  return Math.min(1, Math.max(0, baseAt));
 }
 
 // A link whose path follows the ways its ends face (linkRoute() of the shaders). In a picture its
@@ -722,6 +740,26 @@ export const LINK_ENDS = `
     if (isStraight()) return mix(clip0, clip1, t * clip0.w / mix(clip1.w, clip0.w, t));
     return modelViewProjection * vec4(linkPoint(q0, q1, q2, q3, t), 1.0);
   }
+  // A head is as long on the screen as it should be. Pixels into t by the curve's speed at its
+  // end (part) is a good guess while the curve runs on evenly, and far off where it bends hard
+  // near the end: the head then reached as far as that wrong t, several times its size. So the
+  // head's base is moved twice by how far off its length is (fitHead() in JS)
+  void fitHeads(vec3 q0, vec3 q1, vec3 q2, vec3 q3, vec4 clip0, vec4 clip1, vec2 heads, inout vec4 part) {
+    if (heads.x > 0.0) {
+      vec2 tip = onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.z));
+      for (int i = 0; i < 2; i++) {
+        float measured = length(onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.x)) - tip);
+        if (measured > 1e-3) part.x = clamp(part.z + (part.x - part.z) * heads.x / measured, part.z, 1.0);
+      }
+    }
+    if (heads.y > 0.0) {
+      vec2 tip = onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.w));
+      for (int i = 0; i < 2; i++) {
+        float measured = length(onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.y)) - tip);
+        if (measured > 1e-3) part.y = clamp(part.w + (part.y - part.w) * heads.y / measured, 0.0, part.w);
+      }
+    }
+  }
   bool linkEnds(vec4 from, vec4 to, out vec3 q0, out vec3 q1, out vec3 q2, out vec3 q3, out vec4 clip0, out vec4 clip1, out float pixels, out vec4 part, out vec2 heads, out vec2 wide) {
     if (!linkCurve(from, to, ends, places, path, q0, q1, q2, q3)) return false;
     clip0 = modelViewProjection * vec4(q0, 1.0);
@@ -758,6 +796,11 @@ export const LINK_ENDS = `
     speed1 = max(speed1, 1e-6);
     // (held to the curve: where it bends hard at an end, pixels into t is only a guess)
     part = clamp(vec4((gap0 + heads.x) / speed0, 1.0 - (gap1 + heads.y) / speed1, gap0 / speed0, 1.0 - gap1 / speed1), 0.0, 1.0);
+    bool curved = !isStraight();
+#ifdef LINK_ROUTES
+    if (elbowed) curved = false;
+#endif
+    if (curved) fitHeads(q0, q1, q2, q3, clip0, clip1, heads, part);
     return true;
   }
 `;

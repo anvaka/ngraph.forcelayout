@@ -121,7 +121,13 @@ test('a link that bends leaves each node the way it bends, and its head points t
     var tip = headed.heads[0];
     near(t, Math.hypot(tip[0] - 100, tip[1]), 5, 'the tip touches the border');
     var base = [(tip[2] + tip[4]) / 2, (tip[3] + tip[5]) / 2];
-    near(t, Math.hypot(base[0] - tip[0], base[1] - tip[1]), 10, 'about as long as asked (on a tight arc)', 0.5);
+    near(t, Math.hypot(base[0] - tip[0], base[1] - tip[1]), 10, 'as long as asked', 0.05);
+    // Where the curve bends hard near its end, pixels into t by the speed at the end is off:
+    // the head is measured and moved (fitHead(), fitHeads in the shaders)
+    var tight = m.cutLink(a, {x: 30, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25}, A.to, 10, 2, 0, loaded[2].pathOf([[0.5, 0.6]]));
+    var bent = tight.heads[0];
+    near(t, Math.hypot((bent[2] + bent[4]) / 2 - bent[0], (bent[3] + bent[5]) / 2 - bent[1]), 10, 'and on a curve that bends hard into its node', 0.1);
+    t.ok(/fitHeads/.test(m.LINK_ENDS), 'the shaders measure their heads too');
     near(t, Math.hypot(headed.x2 - base[0], headed.y2 - base[1]), 0, 'the line stops at its base');
     t.ok(base[1] < tip[1], 'it comes down onto b, as the arc does');
     t.equal(m.cutLink(a, {x: 6, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25}, 0, 10, 2, 0, path), null, 'nodes that overlap show no curve');

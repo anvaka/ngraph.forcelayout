@@ -379,7 +379,8 @@ view.setDrawing({
   uneven.
 * **Cost.** While no link bends, every link is a quad. When one does, every link is a strip of 32
   pieces (a straight link folds the rest away), and a frame of 200,000 links that all bend takes
-  2.9 ms of the GPU (3.8 ms with heads).
+  2.9 ms of the GPU (4.1 ms with heads: a head on a curve is measured on the screen, so it is as
+  long as asked where the curve bends hard into its node).
 * Anything else is an error that says what `linkPath` takes, as with the other options.
 
 `'curve'` and `'elbow'` follow the ways a link's ends face instead of points:
