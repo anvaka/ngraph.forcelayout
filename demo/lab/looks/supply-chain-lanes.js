@@ -2,7 +2,7 @@
 // port metric, a count badge, an alert chip), and curved transport lanes colored by status with
 // a dock dot at the source, a mode badge and a transit label in the middle, and live shipments
 // with a flag on a leader.
-import {shape, text, picture, around, stack, pin, textSize} from 'ngraph.forcelayout.view';
+import {shape, text, picture, around, stack, pin} from 'ngraph.forcelayout.view';
 
 export const nodes = [
   {id: 'szx', data: {type: 'supplier', name: 'Shenzhen Plant 2', country: 'CN', role: 'Supplier', coverDays: 18, targetDays: 14, safetyDays: 7}},
@@ -42,14 +42,6 @@ const MODES = {
   road: icon(11, 1.6, 'M-9,-5 H2 V5 H-9 Z M2,-1 H6 L9,2 V5 H2 M-5,7.5 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0 M5,7.5 m-1.8,0 a1.8,1.8 0 1,0 3.6,0 a1.8,1.8 0 1,0 -3.6,0')
 };
 
-// A shape that holds a text, or hangs off one (a chip, a flag, a badge, a leader, a stem), drops
-// out with that text instead of staying as an empty box: the marks module fades a text between 5
-// and 7 px of font size, and a shape by its longer side, so the shape takes those thresholds at
-// the zoom the text reaches them. `length` is the shape's longer side, `size` the text's font
-// size, both in scene units
-const TEXT_FADE = [5, 7];
-const fadesWith = (length, size) => ({minPixels: TEXT_FADE.map(px => px * length / size)});
-
 // Places a mark's left edge `left` px in from the card's left, and its baseline `down` px under the card's top
 function place(mark, card, left, down) {
   pin(mark, card, 'inside-left', {axis: 'x', gap: u(left)});
@@ -79,19 +71,18 @@ export function look(node) {
 
   if (d.count) {
     let font = {size: u(11), weight: 800, font: MONO};
-    let size = Math.max(u(26.5), textSize(String(d.count), font)[0]);
-    let badge = around(shape('disc', {size: u(26.5), color: INK, stroke: {width: u(2.5), color: BG}, name: 'count', ...fadesWith(size, font.size)}),
-      text(String(d.count), {...font, color: BG}));
+    // (a shape that holds a text, or hangs off one, drops out with it: fadeWith)
+    let count = text(String(d.count), {...font, color: BG});
+    let badge = around(shape('disc', {size: u(26.5), color: INK, stroke: {width: u(2.5), color: BG}, name: 'count', fadeWith: count}), count);
     pin(badge, tile, [1, 1]);
   }
   if (d.alert) {
     // (the amber outline of the card stays at any zoom, so the alert still shows when the chip is gone)
     let font = {size: u(11.5), weight: 700};
-    let width = u(13 + 7 + 2 * 9) + textSize(d.alert, font)[0];
-    let warning = stack('right', [shape('triangle', {size: [u(13), u(11)], color: BG, name: 'warning', ...fadesWith(u(13), font.size)}),
-      text(d.alert, {...font, color: BG})], {gap: u(7)});
-    let chip = around(shape('pill', {size: [0, u(22)], color: '#f2a33a', name: 'alert', ...fadesWith(width, font.size)}), warning, [u(9), 0]);
-    let stem = shape('rect', {size: [u(2), u(8)], color: '#f2a33a', name: 'stem', ...fadesWith(u(8), font.size)});
+    let words = text(d.alert, {...font, color: BG});
+    let warning = stack('right', [shape('triangle', {size: [u(13), u(11)], color: BG, name: 'warning', fadeWith: words}), words], {gap: u(7)});
+    let chip = around(shape('pill', {size: [0, u(22)], color: '#f2a33a', name: 'alert', fadeWith: words}), warning, [u(9), 0]);
+    let stem = shape('rect', {size: [u(2), u(8)], color: '#f2a33a', name: 'stem', fadeWith: words});
     pin(stem, card, [0, 1], {anchor: 'bottom', offset: [u(30), 0]});
     pin(chip, card, 'inside-left', {axis: 'x', gap: u(12)});
     pin(chip, stem, 'top', {axis: 'y'});
@@ -135,10 +126,10 @@ export function linkLook(link) {
     pin(stack('right', [0, 1, 2].map(i => shape('rect', {size: [u(1.2), u(6)], color: BG, name: 'rib ' + i})), {gap: u(2.8)}), box);
     let font = {size: u(11), weight: 700, font: MONO};
     let value = late ? `${ship.ref} · +${ship.lateDays} d late` : `${ship.ref} · ETA ${ship.eta}`;
-    let leader = shape('rect', {size: [u(24), u(1.2)], color: edge, name: 'leader', ...fadesWith(u(24), font.size)});
-    pin(leader, box, 'right');
     let words = text(value, {...font, color: late ? '#ffffff' : INK});
-    let flag = shape('box', {corner: u(4), color: late ? '#ff5d5d' : '#16232f', stroke: {width: u(1.2), color: edge}, name: 'flag', ...fadesWith(textSize(value, font)[0] + u(20), font.size)});
+    let leader = shape('rect', {size: [u(24), u(1.2)], color: edge, name: 'leader', fadeWith: words});
+    pin(leader, box, 'right');
+    let flag = shape('box', {corner: u(4), color: late ? '#ff5d5d' : '#16232f', stroke: {width: u(1.2), color: edge}, name: 'flag', fadeWith: words});
     pin(around(flag, words, [u(10), u(4.4)]), leader, 'right');
     items.push({mark: box, at: ship.progress});
   }

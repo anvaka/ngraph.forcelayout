@@ -914,6 +914,10 @@ Every mark also takes:
   `[from, full]`. A count that is only worth reading up close, or details that drop out of a card
   as it gets smaller. Without it texts and pictures take the module's thresholds below, and shapes
   are drawn at any size.
+* `fadeWith`: another mark of the same look, made before this one: the mark fades out and in at
+  the zoom that one does, by its thresholds (its own or the module's) scaled to this mark's size.
+  A chip, a badge, a flag or a leader drops out with its text instead of staying as an empty
+  box: `around(shape('pill', {fadeWith: words}), words)`.
 * `name`: what errors call it.
 
 A mark's `size` is its `[width, height]` in scene units. A shape that `around()` sizes has one
@@ -1073,6 +1077,11 @@ view.use(markNodes, {marks: nodeMarks(table)});
   Up to 16 shapes share a name. A [curve or an elbow](#curves) leaves an end the way it faces,
   out of its side of the port, and prefers ends that face each other.
 * **The link stops at that shape's outline,** as it does at a node's, and its head touches it.
+* **A shape that is a line is an edge to leave from anywhere.** A shape with one side 0, such
+  as `shape('rect', {size: [0, 6], color: 0, end: 'out'})` pinned to a card's right side, ends a
+  link at its point nearest the other end. Links that leave one edge for different nodes spread
+  along it in the order of those nodes, and a link to a node right beside the edge leaves
+  straight across.
 * **`null` is the node itself,** so one end may be a row and the other a whole node.
 * **A name the node doesn't have is an error** that lists the ends it has.
 

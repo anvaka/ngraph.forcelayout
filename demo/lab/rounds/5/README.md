@@ -128,3 +128,37 @@ of ends tries them all: the rounds that change one end at a time could not get f
 pair to the right one. The link goes around on the right, inside the drawing. Straight links
 keep the rounds. Tried on all pairs, the citation map's arrow ran from caption to caption, its
 head on the text, because the captions are nearer each other than the pages.
+
+## Hand tuning replaced
+
+An audit of the looks found numbers fitted to this sample data, or to one size of a mark, where
+the library had no rule yet. Each is now a rule of the library, and the looks lost the numbers:
+
+| What the look did by hand | The rule now |
+| --- | --- |
+| The flowchart's data said `loop: true`, and three looks gave the links that close a cycle -1 | The flow finds the links that close a cycle, by a walk depth first from the nodes nothing points to, and points them back (`cycles`) |
+| Ten offsets added half a mark's size to a gap (two added its width, right only while the links ran up and down) | `clear: true`: the offset is a gap from the mark's edge, and at an end the mark goes into the link |
+| The flowchart flipped the sign of 'No' to keep it above its line | `side: 'up'`: across goes toward the mark's top, whichever way the line runs |
+| The causal loop's R and B sat 40 px inside the bend, by eye | `straight: true`: on the line between the nodes' middles, between two links that bow apart |
+| The CRM card had three start points 12 px apart on each side, and a link took the nearest | An end that is a line (one side 0) ends the link at its point nearest the other end, so links that leave one edge spread along it |
+| Supply converted the text thresholds to every chip's size, so a chip dropped out with its text | `fadeWith: words`: a mark fades at the zoom another one does |
+
+The tests check each rule. In the lab's renders:
+- 'Yes' sits 20 px past its port, as 'No' does (it was 26);
+- the loop markers sit midway between their two links;
+- the CRM card's links leave from the points of the cards' sides nearest the cards they go to,
+  and on a phone they run straight down;
+- labels on the busbar, PERT, Petri and supply links move a few pixels. Their gaps are now
+  measured from the side of the label that faces the line, where the old formulas used its
+  width whichever way the line ran. PERT's 'SS +1d' chip, under a link that leaves its card
+  downward, was half its width below the card and is now 10 px, as its comment says.
+
+The supply look, rendered small enough that its texts fade, is the same pixel for pixel.
+
+What stays: each look's `springLength`. It is one number per look for how far apart linked nodes
+sit, a choice like a font size, and not fitted to these nodes. The Petri net and SBGN looks keep
+their `link()` for the flow, because it says what the notation means: an inhibitor arc and a
+side condition follow no way, and a modulator comes in from the side. The transit tick's ±3, the
+skill chevron's 5 and the table's crow's-foot distances are halves and sums of the looks' own
+symbol sizes.
+

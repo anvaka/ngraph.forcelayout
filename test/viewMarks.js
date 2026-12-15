@@ -286,7 +286,7 @@ test('marks: colors are numbers or CSS, a text takes a color instead of an ink, 
     var label = m.text('hi', {color: '#336699'});
     t.equal(label.color, 0x336699ff, 'a text in a color of its own');
     t.throws(function () { m.text('hi', {color: '#000', ink: 'dark'}); }, /a color or an ink, not both/);
-    t.throws(function () { m.text('hi', {colour: '#000'}); }, /text\(\) has no option colour. Its options: size, font, weight, color, ink, halo, layer, minPixels, name/);
+    t.throws(function () { m.text('hi', {colour: '#000'}); }, /text\(\) has no option colour. Its options: size, font, weight, color, ink, halo, layer, minPixels, fadeWith, name/);
     t.throws(function () { m.pin(m.text('a'), m.shape('disc', {size: 1}), 'top', {offest: [1, 0]}); }, /pin\(\) has no option offest/);
     t.throws(function () { m.picture('x', {tint: 'red'}); }, /For a color of your own, give color/);
     t.equal(m.picture('x', {color: '#fff'}).color, 0xffffffff, 'a picture in one color');
@@ -425,6 +425,31 @@ test('marks: a shape takes a stroke, a dash and a sweep; a text a halo and a siz
     t.throws(function () { m.shape('disc', {sweep: [90]}); }, /sweep is \[from, to\]/);
     t.throws(function () { m.layOut(m.shape('disc', {size: 1, sweep: [0, 90]})); }, /the port, which the view draws whole/);
     t.throws(function () { m.text('x', {halo: 'none'}); }, /halo is true or false/);
+    t.end();
+  });
+});
+
+test('marks: a chip fades with its text', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('disc', {size: 4});
+    var words = m.text('late', {size: 2, name: 'words'});
+    var chip = m.around(m.shape('pill', {color: '#f2a33a', name: 'chip', fadeWith: words}), words, [1, 0.5]);
+    var stem = m.shape('rect', {size: [0.5, 2], name: 'stem', fadeWith: chip});
+    var count = m.text('3', {size: 1, minPixels: 8, name: 'count'});
+    m.pin(chip, port, 'top');
+    m.pin(stem, chip, 'bottom');
+    m.pin(m.around(m.shape('disc', {name: 'badge', fadeWith: count}), count, 0.5), port, 'right');
+    var laid = m.layOut(port);
+    var c = markOf(laid, 'chip');
+    t.same(c.fadeWith, {type: 'text', minPixels: null, scale: c.width / 2}, "the chip fades as its text does, at its own size: the module's thresholds times its longer side over the font size");
+    var s = markOf(laid, 'stem');
+    t.same(s.fadeWith.type, 'text', 'a stem that fades with the chip fades with its text');
+    t.ok(Math.abs(s.fadeWith.scale - 2 / 2) < 1e-9, 'scaled by its own longer side');
+    t.same(markOf(laid, 'badge').fadeWith.minPixels, [8, 11.2], "a text's own minPixels are followed too");
+    t.equal(markOf(laid, 'words').fadeWith, null, 'a text fades by itself');
+    t.throws(function () { m.shape('rect', {size: 1, minPixels: 3, fadeWith: m.text('x')}); }, /has minPixels and fadeWith/);
+    t.throws(function () { m.shape('rect', {size: 1, fadeWith: m.group(m.text('x'))}); }, /fades with a text, a shape or a picture/);
+    t.throws(function () { m.shape('rect', {size: 1, fadeWith: 'words'}); }, /fadeWith is string words, not a mark/);
     t.end();
   });
 });

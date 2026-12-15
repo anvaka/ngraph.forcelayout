@@ -67,10 +67,10 @@ let making = null;
  *   and stops at its outline. Several shapes of a node may share a name, e.g. a row's port on
  *   its left and on its right: a link ends at the one nearest its other node. The port is where
  *   links end without one.
- * - `layer`, `minPixels`, `name`: as every mark has them (see text()).
+ * - `layer`, `minPixels`, `fadeWith`, `name`: as every mark has them (see text()).
  */
 export function shape(kind = 'disc', options) {
-  let given = optionsOf('shape()', options, ['size', 'color', 'stroke', 'sweep', 'corner', 'end', 'layer', 'minPixels', 'name']);
+  let given = optionsOf('shape()', options, ['size', 'color', 'stroke', 'sweep', 'corner', 'end', 'layer', 'minPixels', 'fadeWith', 'name']);
   if (SHAPES.indexOf(kind) < 0) throw new Error(`Unknown shape ${kind}. Expected one of ${SHAPES.join(', ')}`);
   let mark = createMark('shape', given.name || kind, given);
   mark.kind = kind;
@@ -131,9 +131,12 @@ function strokeOf(stroke, name) {
  *   times that (or [from, full]). A text's size is its font size, a picture's or a shape's its
  *   longer side, in CSS pixels. Without it: markNodes' minPixels for texts, pictureMinPixels for
  *   pictures; shapes are drawn at any size.
+ * - `fadeWith`: another mark of the same look, made before this one: this mark fades out and in
+ *   at the zoom that mark does. A chip, a badge or a leader drops out with its text instead of
+ *   staying as an empty box.
  * - `name`: what errors call it.
  */
-const TEXT_OPTIONS = ['size', 'font', 'weight', 'color', 'ink', 'halo', 'layer', 'minPixels', 'name'];
+const TEXT_OPTIONS = ['size', 'font', 'weight', 'color', 'ink', 'halo', 'layer', 'minPixels', 'fadeWith', 'name'];
 
 export function text(value, options) {
   let given = optionsOf('text()', options, TEXT_OPTIONS);
@@ -178,10 +181,10 @@ function measured(string, given, name) {
  * - `color`: draws the picture in this one color (0xRRGGBBAA or a CSS color). Without it:
  * - `tint`: null (the picture's own colors), 'auto' (one ink that reads on what it is drawn on),
  *   'dark' or 'light'.
- * - `layer`, `minPixels`, `name`: as every mark has them (see text()).
+ * - `layer`, `minPixels`, `fadeWith`, `name`: as every mark has them (see text()).
  */
 export function picture(source, options) {
-  let given = optionsOf('picture()', options, ['size', 'color', 'tint', 'layer', 'minPixels', 'name']);
+  let given = optionsOf('picture()', options, ['size', 'color', 'tint', 'layer', 'minPixels', 'fadeWith', 'name']);
   let mark = createMark('picture', given.name || 'picture', given);
   mark.source = source;
   mark.color = paintOf(given, 'tint', mark);
@@ -607,7 +610,7 @@ function lay(port, loose) {
       under = marks.length;
       continue;
     }
-    let out = {type: mark.type, name: mark.name, x, y, width, height, minPixels: mark.minPixels};
+    let out = {type: mark.type, name: mark.name, x, y, width, height, minPixels: mark.minPixels, fadeWith: fadingOf(mark)};
     if (mark.type === 'shape') Object.assign(out, {kind: mark.kind, color: mark.color, radius: radiusOf(mark), stroke: mark.stroke, sweep: mark.sweep});
     else if (mark.type === 'text') Object.assign(out, {string: mark.string, em: mark.em, font: mark.font, weight: mark.weight, color: mark.color, ink: mark.ink, halo: mark.halo, baseline: y + mark.baseline});
     else Object.assign(out, {source: mark.source, color: mark.color, tint: mark.tint});
@@ -710,6 +713,7 @@ function createMark(type, name, given = {}) {
     order: numbered++,
     layer: given.layer === undefined ? 0 : numberOf(given.layer, `${name}'s layer`, true),
     minPixels: given.minPixels === undefined ? null : fadeOf(given.minPixels, name),
+    fadeWith: given.fadeWith === undefined ? null : fadingMark(given, name),
     // [width, height], or null until a relation sizes it (`size` reads it)
     sides: null,
     sizedBy: null,
@@ -751,6 +755,30 @@ const MARK = {
     throw new Error(`${this.name} is sized by ${this.sizedBy ? this.sizedBy.name : 'a relation'}, which runs when the node is laid out: measure its content with textSize(), or place against it with a relation`);
   }
 };
+
+// The mark a new mark fades with (its option fadeWith): a text, a shape or a picture of the
+// same look, and not with minPixels of its own too
+function fadingMark(given, name) {
+  let other = checkMark(given.fadeWith, `${name}'s fadeWith`);
+  if (['text', 'shape', 'picture'].indexOf(other.type) < 0) throw new Error(`${name}'s fadeWith is ${other.name}, a ${other.type}: a mark fades with a text, a shape or a picture`);
+  if (given.minPixels !== undefined) throw new Error(`${name} has minPixels and fadeWith: it fades at its own size or with another mark, not both`);
+  return other;
+}
+
+// How a mark that fades with another (fadeWith) fades: the type and own minPixels of the mark
+// it follows in the end, and how many times larger this mark is than that one, as the view
+// measures them (a text by its font size, a shape or a picture by its longer side). Null when
+// it fades by itself
+function fadingOf(mark) {
+  if (!mark.fadeWith) return null;
+  let measure = one => (one.type === 'text' ? one.em : Math.max(...one.size));
+  let scale = 1, at = mark;
+  while (at.fadeWith) {
+    scale *= measure(at) / measure(at.fadeWith);
+    at = at.fadeWith;
+  }
+  return {type: at.type, minPixels: at.minPixels, scale};
+}
 
 // [from, full] CSS pixels from a mark's minPixels: a number fades in up to 1.4 times it
 function fadeOf(value, name) {
