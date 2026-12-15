@@ -858,10 +858,12 @@ returns its port: the shape the node's links end at. The marks are:
     without it they take a quarter of the shorter side.
   * `end: name` lets links end at this shape instead of the port: the view's `linkEnd` says
     which end of a link goes where (see [Where links end](#where-links-end)).
+  * A shape of no width or height draws nothing (a clear end at a point), and one thinner than
+    a pixel fades with its thickness instead of inking a whole pixel.
 * `text(value, {size, font, weight, color, ink, halo})`: one line. `size` is the font size in scene
   units. Its box is as wide as the text and 1.2 times as high, with the capitals in the middle: the
-  baseline is half a capital's height under it. `textSize(value, {size, font, weight})` measures a
-  text without making it. Without a `color` the text takes an `ink`: `'auto'` (the default),
+  baseline is half a capital's height under it. `textSize(value, options)` measures a text
+  without making it; it takes the options of `text()`, so one object serves both. Without a `color` the text takes an `ink`: `'auto'` (the default),
   `'dark'` or `'light'`. `halo: false`: no halo over the background. For an italic,
   `weight: 'italic 400'`.
 * `picture(source, {size, color, tint})`: what the [icons](#icons) module draws (an SVG, an image's
@@ -900,7 +902,8 @@ The relations are:
   `'right'` or `'left'`, lined up at their `'center'` (the default), `'start'` (left edges, or top
   edges in a row), `'end'`, or in a row `'baseline'`: texts of any size stand on one line, and a
   mark that is not a text stands on it with its bottom. The first stays where it is. Returns the
-  group of them. An empty list is an empty point, so a list from the data may be empty.
+  group of them. An empty list is an empty point, so a list from the data may be empty. A `gap`
+  below 0 overlaps the marks, as tight lines of text do.
 * `pin(mark, target, where, {gap, anchor, offset, axis})`: puts a mark at `where` of the target:
   * `'center'`;
   * outside one of its sides (`'top'`, `'bottom'`, `'left'`, `'right'`), `gap` from it;
@@ -944,6 +947,11 @@ around all of the node's marks, from its position: the sizes module keeps other 
 `refresh(node)` (lay it out again; all nodes without one). A mark that a look makes but doesn't
 tie to the port, or a mark made outside the look (a mark belongs to one node), is an error that
 names it and its node.
+
+The module runs every node's and link's look when it is used, and again on `update()` and
+`refresh()`, so a look that fails throws there and names the node or link it failed on. A node
+or link added later whose look fails is drawn without marks (a node as a dot), its error goes to
+the console once, and the rest are drawn.
 
 * **Part of the node.** The module gives the view the ports' sizes, shapes, colors and corners,
   and the view draws each port as it draws any node, with its ring and the links that end at it.
@@ -992,6 +1000,18 @@ Recipes:
   port as big as what it holds, for links to end at.
 * **A triangle that points down.** A diamond's lower half: `shape('diamond', {sweep: [90,
   270]})`, in the lower half of the diamond's box.
+* **A port that shows only where a link ends.** Give the node clear ends of size 0 on its border,
+  `pin(shape('rect', {size: 0, color: 0, end: column}), row, 'left', {anchor: 'center'})`, and
+  draw the port as a [mark on the link](#marks-on-links) at `at: 0` and `at: 1`:
+  `{mark: shape('disc', {size: 0.8, stroke: {width: 0.2}}), at: 0}`. An end inside the node's
+  box is hidden by it, because links are drawn under nodes: make the rows as wide as the box.
+* **A head of its own color or shape.** `linkArrow: 'none'`, and the right half of a diamond at
+  the to end, turned with the link, its tip on the border: `{mark: shape('diamond', {size: [2,
+  0.9], sweep: [0, 180], color: '#c33'}), at: 1, offset: [-1, 0], turn: true}`.
+* **Chevrons and crow's feet.** The stroke of a swept shape leaves its cut edges open, so a clear
+  half diamond with a stroke is a chevron. At a link's from end, `{mark: shape('diamond', {size:
+  [1.6, 1], color: 0, stroke: {width: 0.15}, sweep: [0, 180]}), at: 0, turn: true}` is a crow's
+  foot: its toes spread into the node, and the link is the middle one.
 
 #### Where links end
 

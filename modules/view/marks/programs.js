@@ -152,7 +152,10 @@ const shapeVertex = () => `
     vPoint = corner * quad;
     vShape = vec4(0.5 * size.xy, size.z, size.w);
     vKind = place.w;
-    float alpha = (line.w > 0.0 ? clamp((pixels - lowest.x) / max(lowest.y - lowest.x, 1e-3), 0.0, 1.0) : 1.0) * dimmed(flags);
+    // A shape thinner than a pixel fades with its thickness: its smoothed edge alone would ink a
+    // whole pixel
+    float thin = min(size.x, size.y) * scale;
+    float alpha = (line.w > 0.0 ? clamp((pixels - lowest.x) / max(lowest.y - lowest.x, 1e-3), 0.0, 1.0) : 1.0) * dimmed(flags) * min(1.0, thin / (0.5 + 0.5 * thin));
     vColor = vec4(color.rgb, color.a * alpha);
     vec4 stroke = size.w > 0.0 ? paintColor(line.xy) : vec4(0.0);
     vStroke = vec4(stroke.rgb, stroke.a * alpha);
