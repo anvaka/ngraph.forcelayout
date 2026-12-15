@@ -133,8 +133,10 @@ function strokeOf(stroke, name) {
  *   pictures; shapes are drawn at any size.
  * - `name`: what errors call it.
  */
+const TEXT_OPTIONS = ['size', 'font', 'weight', 'color', 'ink', 'halo', 'layer', 'minPixels', 'name'];
+
 export function text(value, options) {
-  let given = optionsOf('text()', options, ['size', 'font', 'weight', 'color', 'ink', 'halo', 'layer', 'minPixels', 'name']);
+  let given = optionsOf('text()', options, TEXT_OPTIONS);
   let string = value === undefined || value === null ? '' : String(value);
   let mark = createMark('text', given.name || `text "${string.length > 24 ? string.slice(0, 23) + '…' : string}"`, given);
   mark.string = string;
@@ -153,7 +155,8 @@ export function text(value, options) {
  * column's width, or a decision to make a mark at all. Takes text()'s size, font and weight.
  */
 export function textSize(value, options) {
-  let given = optionsOf('textSize()', options, ['size', 'font', 'weight']);
+  // (the options of text() that don't change its size are taken too, so one object serves both)
+  let given = optionsOf('textSize()', options, TEXT_OPTIONS);
   return measured(value === undefined || value === null ? '' : String(value), given, 'textSize()').size;
 }
 
@@ -258,7 +261,8 @@ export function stack(direction, marks, options) {
   let list = marks.flat();
   list.forEach((mark, i) => checkMark(mark, `stack()'s mark ${i + 1}`));
   let sign = direction === 'right' || direction === 'up' ? 1 : -1;
-  let gap = given.gap === undefined ? 0 : numberOf(given.gap, 'the gap of a stack');
+  // (below 0 the marks overlap, as tight lines of text do)
+  let gap = given.gap === undefined ? 0 : numberOf(given.gap, 'the gap of a stack', true);
   let align = given.align || 'center';
   if (['center', 'start', 'end', 'baseline'].indexOf(align) < 0) throw new Error(`A stack aligns its marks at their center, start, end or (in a row) baseline, not ${align}`);
   if (align === 'baseline' && main !== 0) throw new Error(`A stack ${direction} has no baseline to align on: only a row (right or left) does`);
@@ -366,12 +370,30 @@ export function pin(mark, target, where = 'center', options) {
  * corner(node) (the radius of a box port's corners as a share of its shorter side, as the
  * view's nodeCorner), end(node, name) (the shape a link ends at), room(node) (the box around all of the node's marks, from its position),
  * refresh(node) (lay the node out again; every node without one)}.
+ *
+ * of(node) throws when the node's look fails, and names the node. The answers the layout and the
+ * view take (size, shape, color, corner, end, room) don't: for that node they are a dot's, and
+ * the error goes to the console once, so one node's data can't stop the rest from being drawn.
  */
+// What the layout and the view take for a node whose look failed: a dot of the view's default
+// size, with no marks
+const DOT = Object.freeze({port: {kind: 'disc', size: [1, 1], color: null, radius: 0, stroke: null}, room: [-0.5, -0.5, 0.5, 0.5], marks: [], ends: {}, framed: 0});
+
+// Each error of a look goes to the console once, whichever of the layout and the view meets it
+const reported = new WeakSet();
+export function reportOnce(error) {
+  if (reported.has(error)) return;
+  reported.add(error);
+  console.error(error);
+}
+
 export function nodeMarks(look) {
   if (typeof look !== 'function') throw new Error('nodeMarks() needs a function look(node) that returns the port');
+  // Per node id: its laid out marks, or {error} when its look failed (until it is refreshed)
   let made = new Map();
   let of = node => {
     let laid = made.get(node.id);
+    if (laid && laid.error) throw laid.error;
     if (laid) return laid;
     let outer = making;
     let session = making = {marks: []};
@@ -383,37 +405,50 @@ export function nodeMarks(look) {
       }
       laid = result;
     } catch (error) {
-      throw new Error(`Node ${node.id}: ${error.message}`, {cause: error});
+      let failed = new Error(`Node ${node.id}: ${error.message}`, {cause: error});
+      made.set(node.id, {error: failed});
+      throw failed;
     } finally {
       making = outer;
     }
     made.set(node.id, laid);
     return laid;
   };
+  let answer = node => {
+    try {
+      return of(node);
+    } catch (error) {
+      reportOnce(error);
+      return DOT;
+    }
+  };
   return {
     look,
     of,
-    size: node => of(node).port.size,
+    size: node => answer(node).port.size,
     // A disc that has a width and a height is drawn as a pill: a circle when the two are one
-    shape: node => (of(node).port.kind === 'disc' ? 'pill' : of(node).port.kind),
+    shape: node => (answer(node).port.kind === 'disc' ? 'pill' : answer(node).port.kind),
     // (0 is the view's default color: a port of no color at all stays clear)
     color: node => {
-      let color = of(node).port.color;
+      let color = answer(node).port.color;
       return color === null ? undefined : color === 0 ? 0xffffff00 : color;
     },
     corner: node => {
-      let port = of(node).port;
+      let port = answer(node).port;
       let least = Math.min(port.size[0], port.size[1]);
       return port.kind === 'box' && least > 0 ? port.radius / least : CORNER;
     },
-    room: node => of(node).room,
+    room: node => answer(node).room,
     // The shapes a link may end at, at `node`, for the end `name`: [{x, y, width, height, kind,
     // radius}] from the port's middle (the link takes the one nearest its other node), or an
     // error that lists the node's ends
     end(node, name) {
-      let found = of(node).ends[name];
+      let laid = answer(node);
+      // (a node whose look failed is a dot: its links end at it)
+      if (laid === DOT) return [];
+      let found = laid.ends[name];
       if (found) return found;
-      let names = Object.keys(of(node).ends);
+      let names = Object.keys(laid.ends);
       throw new Error(`Node ${node.id} has no end ${name}. ${names.length ? `Its ends: ${names.join(', ')}` : 'None of its shapes has an end name (shape(kind, {end: name}))'}`);
     },
     refresh(node) {
@@ -442,9 +477,11 @@ const TURN_VALUES = [false, true, 'readable'];
  */
 export function linkMarks(look) {
   if (typeof look !== 'function') throw new Error('linkMarks() needs a function look(link) that gives the marks on the link: a mark, {mark, at, offset, turn}, or a list of them');
+  // Per link: what its look placed, or {error} when the look failed (until it is refreshed)
   let made = new Map();
   let of = link => {
     let laid = made.get(link);
+    if (laid && laid.error) throw laid.error;
     if (laid) return laid;
     let outer = making;
     let session = making = {marks: []};
@@ -463,7 +500,9 @@ export function linkMarks(look) {
         throw new Error(`${lost.map(mark => mark.name).join(', ')} ${lost.length > 1 ? 'were' : 'was'} made but not given: give the link look's mark, or place ${lost.length > 1 ? 'them' : 'it'} against it`);
       }
     } catch (error) {
-      throw new Error(`Link ${link.fromId} → ${link.toId}: ${error.message}`, {cause: error});
+      let failed = new Error(`Link ${link.fromId} → ${link.toId}: ${error.message}`, {cause: error});
+      made.set(link, {error: failed});
+      throw failed;
     } finally {
       making = outer;
     }

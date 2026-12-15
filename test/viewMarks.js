@@ -52,6 +52,13 @@ test('marks: a stack puts marks one after another, lined up as asked', function 
     var column = m.layOut(box);
     near(t, markOf(column, 'top').x - 3, markOf(column, 'under').x - 1, 'left edges line up');
     near(t, markOf(column, 'top').y - markOf(column, 'under').y, 1 + 0.5 + 1, 'the second is under the first');
+
+    // Lines closer than their boxes, as tight leading has them
+    var first = m.text('one', {size: 2, name: 'first'}), second = m.text('two', {size: 2, name: 'second'});
+    var tight = m.layOut(m.around(m.shape('box'), m.stack('down', [first, second], {gap: -0.4}), 0));
+    near(t, markOf(tight, 'first').y - markOf(tight, 'second').y, first.size[1] - 0.4, 'a gap below 0 overlaps them');
+    near(t, tight.port.size[1], 2 * first.size[1] - 0.4, 'and the box holds the two as they overlap');
+    t.throws(function () { m.stack('down', [m.text('a')], {gap: NaN}); }, /the gap of a stack is a finite number, not NaN/);
     t.end();
   });
 });
@@ -156,6 +163,49 @@ test('marks: nodeMarks() lays out each node once, and gives the layout and the v
     t.same(marks.size(node), [10, 10], 'and again after refresh()');
     t.equal(calls, 2);
     t.throws(function () { m.nodeMarks(5); }, /look\(node\)/);
+    t.end();
+  });
+});
+
+test('marks: a look that fails throws from of(), and the layout and the view get a dot for its node', function (t) {
+  return compose.then(function (m) {
+    var calls = 0;
+    var marks = m.nodeMarks(function (node) {
+      calls += 1;
+      if (node.data.bad) throw new Error('no data for it');
+      return m.shape('box', {size: [4, 2], end: 'side'});
+    });
+    var bad = {id: 'b', data: {bad: true}};
+    var logged = [];
+    var log = console.error;
+    console.error = function (error) { logged.push(error.message); };
+    try {
+      t.throws(function () { marks.of(bad); }, /^Node b: no data for it$/, 'of() names the node');
+      t.same(marks.size(bad), [1, 1], "the layout's size is a dot's");
+      t.equal(marks.shape(bad), 'pill');
+      t.same(marks.room(bad), [-0.5, -0.5, 0.5, 0.5]);
+      t.equal(marks.color(bad), undefined, "the view's color");
+      t.same(marks.end(bad, 'side'), [], 'its links end at the node itself');
+      t.throws(function () { marks.of(bad); }, /^Node b: no data for it$/, 'and of() still throws');
+    } finally {
+      console.error = log;
+    }
+    t.same(logged, ['Node b: no data for it'], 'the error goes to the console once');
+    t.equal(calls, 1, 'the look that failed is not run again');
+    bad.data.bad = false;
+    marks.refresh(bad);
+    t.same(marks.size(bad), [4, 2], 'refresh() runs it again');
+
+    var links = m.linkMarks(function (link) {
+      if (link.data.bad) throw new Error('nothing to show');
+      return m.text('ok');
+    });
+    var link = {fromId: 'a', toId: 'b', data: {bad: true}};
+    t.throws(function () { links.of(link); }, /^Link a → b: nothing to show$/);
+    link.data.bad = false;
+    t.throws(function () { links.of(link); }, /nothing to show/, 'a link look that failed stays failed');
+    links.refresh(link);
+    t.equal(links.of(link).length, 1, 'until it is refreshed');
     t.end();
   });
 });
@@ -346,6 +396,9 @@ test('marks: texts of any size stand on one baseline, and a mark can be pinned t
     near(t, r.y + r.height / 2, b.baseline - 0.2, 'the rule hangs from it');
     t.ok(b.baseline < b.y, 'a baseline is under the middle of its text');
     t.same(m.textSize('Big', {size: 3}), [b.width, b.height], 'textSize() measures what text() makes');
+    var style = {size: 3, color: '#123456', halo: false, layer: 1, minPixels: 4};
+    t.same(m.textSize('Big', style), [b.width, b.height], 'with the same options as text(), paint and all');
+    t.throws(function () { m.textSize('Big', {colour: 'red'}); }, /textSize\(\) has no option colour/);
     t.throws(function () { m.stack('down', [m.text('a')], {align: 'baseline'}); }, /only a row/);
     t.end();
   });

@@ -56,7 +56,7 @@ import {createIconAtlas} from '../icons/atlas.js';
 import {cellFor, powerOfTwo} from '../icons/layout.js';
 import {createPictureProgram, createShapeProgram, PICTURE_STRIDE, SHAPE_STRIDE} from '../marks/programs.js';
 import {ANCHOR_STRIDE, TURNS} from '../marks/anchor.js';
-import {readColor} from '../marks/compose.js';
+import {readColor, reportOnce} from '../marks/compose.js';
 import {kindOf, shapeDistance} from '../shapes.js';
 import {themeValues} from '../theme.js';
 
@@ -92,6 +92,7 @@ export default {
     let settings = {...DEFAULTS, ...options};
     checkMarks(settings.marks);
     checkLinks(settings.links);
+    layOutAll();
     let gl = ctx.gl;
     let shapes = createShapeProgram(gl, ctx.instancing);
     let pictures = createPictureProgram(gl, ctx.instancing);
@@ -180,6 +181,7 @@ export default {
           api.refresh();
           return;
         }
+        if (newOptions.links) layOutAll();
         // (inks, halos and how small a mark may be: the marks stay where they are)
         readLook();
         version = -1;
@@ -188,6 +190,7 @@ export default {
       refresh() {
         settings.marks.refresh();
         if (settings.links) settings.links.refresh();
+        layOutAll();
         version = -1;
         // The ports may have changed too
         ctx.view.setDrawing({nodeSize: settings.marks.size});
@@ -222,6 +225,25 @@ export default {
         let own = marks.color(node);
         return own === undefined ? colorOf(node) : own;
       });
+    }
+
+    // Every node's and link's look runs when the module is used, so a look that fails throws
+    // here and names its node or link, before anything is drawn
+    function layOutAll() {
+      ctx.graph.forEachNode(node => { settings.marks.of(node); });
+      if (settings.links) ctx.graph.forEachLink(link => { settings.links.of(link); });
+    }
+
+    // The marks of a node or link (`look` is what nodeMarks() or linkMarks() returns). One that
+    // came later, inside a frame, and whose look fails is drawn without marks, and its error goes
+    // to the console once: the rest are drawn
+    function laidOut(look, item) {
+      try {
+        return look.of(item);
+      } catch (error) {
+        reportOnce(error);
+        return null;
+      }
     }
 
     function drawSlots(frame, from, to, pass) {
@@ -273,8 +295,9 @@ export default {
       for (let row = 0; row < count; ++row) {
         let node = nodes.nodes[row];
         if (!node) continue;
-        let marks = settings.marks.of(node);
+        let marks = laidOut(settings.marks, node);
         laid[row] = marks;
+        if (!marks) continue;
         let [x0, y0, x1, y1] = marks.room;
         reachX = Math.max(reachX, -x0, x1);
         reachY = Math.max(reachY, -y0, y1);
@@ -291,7 +314,8 @@ export default {
           while (list.length <= layer[g]) list.push({shapes: [], pictures: [], texts: new Map()});
           let bucket = list[layer[g]];
           if (mark.type === 'shape') {
-            bucket.shapes.push({row, mark, color: nodes.colors[row]});
+            // (a shape of no width or height shows nothing, not even its stroke)
+            if (mark.width > 0 && mark.height > 0) bucket.shapes.push({row, mark, color: nodes.colors[row]});
           } else if (mark.type === 'text') {
             if (!mark.string) return;
             let key = mark.weight + ' ' + mark.font;
@@ -395,8 +419,8 @@ export default {
       let marked = 0;
       let list = links.links;
       for (let k = 0; k < list.length; ++k) {
-        let placed = settings.links.of(list[k]);
-        if (!placed.length) continue;
+        let placed = laidOut(settings.links, list[k]);
+        if (!placed || !placed.length) continue;
         marked += 1;
         let from = links.ends[2 * k], to = links.ends[2 * k + 1];
         let color = links.colors[k];
@@ -417,7 +441,7 @@ export default {
             while (layers.length <= layer) layers.push({shapes: [], pictures: [], texts: new Map()});
             let bucket = layers[layer];
             if (mark.type === 'shape') {
-              bucket.shapes.push({row: from, mark, color, anchor});
+              if (mark.width > 0 && mark.height > 0) bucket.shapes.push({row: from, mark, color, anchor});
             } else if (mark.type === 'text') {
               if (!mark.string) return;
               let key = mark.weight + ' ' + mark.font;
