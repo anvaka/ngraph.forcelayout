@@ -120,6 +120,11 @@ where the curve bends hard near the node. The head is now measured on the screen
 twice, in the shaders and in pictures: on tight arcs heads were 8.7 px long instead of 10, and
 are now 9.96 to 10. A frame of 200,000 curves with heads costs 4.1 ms of the GPU instead of 3.7.
 
-On the phone, the link between users and orders leaves the screen. The tables are one above
+On the phone, the link between users and orders left the screen. The tables are one above
 the other, so every pair of row ends has one end that faces away, and the two C-shaped pairs
-cost the same. The link took the one that bows out of the drawing.
+cost the same. The link took the one that bows out of the drawing. Now a pair costs more by how
+far its curve would reach past the box of the nodes, and a curve or an elbow with up to 16 pairs
+of ends tries them all: the rounds that change one end at a time could not get from the left
+pair to the right one. The link goes around on the right, inside the drawing. Straight links
+keep the rounds. Tried on all pairs, the citation map's arrow ran from caption to caption, its
+head on the text, because the captions are nearer each other than the pages.

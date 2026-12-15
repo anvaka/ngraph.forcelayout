@@ -248,6 +248,10 @@ test('a link is cut at the borders of the nodes it points at', function (t) {
     t.equal(m.cutLink(disc, {x: 12, y: 0, kind: K.rect, hx: 10, hy: 4, corner: 0}, A.both, 10, 2), null, 'nodes that overlap leave nothing of the link');
     t.equal(m.cutLink(disc, disc, A.to, 10, 2), null, 'and so do two nodes on one spot');
     t.ok(/linkEnds/.test(m.LINK_ENDS), 'the shader has the same rules');
+    // Which of a node's ends a link takes is up to the shaders (pictures join nodes): a few pairs
+    // are all tried, and a link that goes around its nodes stays inside the drawing's box
+    t.ok(/pairs <= 16\.0/.test(m.LINK_SPAN), 'up to 16 pairs of ends are all tried');
+    t.ok(/pastDrawing\(at\.xy/.test(m.LINK_SPAN) && /uniform vec4 drawing/.test(m.LINK_SPAN), 'a pair that reaches past the drawing costs more');
     t.end();
   });
 });

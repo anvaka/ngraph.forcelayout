@@ -187,7 +187,10 @@ export default function createView(scene, options = {}) {
     selectedColor: new Float32Array(4), selectedSize: new Float32Array(2),
     pointedRing: new Float32Array(4), selectedRing: new Float32Array(4), focusedRing: new Float32Array(4), ringHalo: new Float32Array(4),
     ringSize: new Float32Array(2),
-    litAlpha: 1, litColor: new Float32Array(4), dimAlpha: 1, minSize: 0, corner: 0.25, fog: new Float32Array([0, 1, 1])
+    litAlpha: 1, litColor: new Float32Array(4), dimAlpha: 1, minSize: 0, corner: 0.25, fog: new Float32Array([0, 1, 1]),
+    // 2D: the box of the drawing out to its nodes' sides (left, bottom, right, top), which a link
+    // that goes around its nodes stays inside when it can (endCost() of arrows.js). Empty in 3D
+    drawing: new Float32Array([0, 0, -1, -1])
   };
 
   let nodeProgram = createNodeProgram(gl, instancing);
@@ -1197,6 +1200,24 @@ export default function createView(scene, options = {}) {
     };
   }
 
+  // The box a link that goes around its nodes stays inside when it can (style.drawing)
+  function updateDrawingBox() {
+    let box = style.drawing;
+    // (only links that choose among ends read it)
+    let choose = edges.places && !positions.hasDepth;
+    if (choose && layout && nodes.count && packed && bounds.at !== packed) updateBounds();
+    if (!choose || !bounds.found) {
+      box[0] = box[1] = 0;
+      box[2] = box[3] = -1;
+      return;
+    }
+    let parts = reachOfNodes(), b = bounds.box;
+    box[0] = b[0] - parts.x;
+    box[1] = b[1] - parts.y;
+    box[2] = b[3] + parts.x;
+    box[3] = b[4] + parts.y;
+  }
+
   // Fog runs from the nearest to the farthest point of the drawing's box, as the camera sees it
   function updateFog() {
     let fog = style.fog;
@@ -1428,6 +1449,7 @@ export default function createView(scene, options = {}) {
     style.ringSize[0] = (styles.ringGap || 0) * ratio;
     style.ringSize[1] = (styles.ringWidth || 0) * ratio;
     updateFog();
+    updateDrawingBox();
     style.dimAlpha = flags.count(SELECTED) ? styles.dimAlpha : 1;
   }
 

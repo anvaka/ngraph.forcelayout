@@ -14,7 +14,7 @@ export const ANCHOR_STRIDE = 13;
 export const TURNS = {level: 0, along: 1, readable: 2};
 
 export const ANCHOR_ATTRIBUTES = ['onLink', 'linkPlaces', 'linkPath', 'linkTurn'];
-export const ANCHOR_UNIFORMS = ['outlines', 'endShapes', 'endShapesSize', 'pointedSize', 'selectedSize', 'minSize', 'baseSize'];
+export const ANCHOR_UNIFORMS = ['outlines', 'endShapes', 'endShapesSize', 'drawing', 'pointedSize', 'selectedSize', 'minSize', 'baseSize'];
 
 // GLSL, after the shader's `modelViewProjection`, `resolution`, `upright` and `pixelRatio`, and
 // positionOf().
@@ -93,6 +93,7 @@ export function bindAnchors(gl, instancing, info, frame, anchors, first) {
   gl.uniform1i(u.outlines, 2);
   gl.uniform1i(u.endShapes, 3);
   gl.uniform2f(u.endShapesSize, links.endShapes ? links.endShapes.width : 1, links.endShapes ? links.endShapes.rows : 1);
+  gl.uniform4fv(u.drawing, style.drawing);
   gl.uniform2fv(u.pointedSize, style.pointedSize);
   gl.uniform2fv(u.selectedSize, style.selectedSize);
   gl.uniform1f(u.minSize, style.minSize || 0);

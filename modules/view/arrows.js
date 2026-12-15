@@ -24,6 +24,8 @@ export const ARROWS = {none: 0, to: 1, from: 2, both: 3};
 export const HEAD_WIDTH = 0.75;
 // How many shapes of a node one end of a link may choose from (linkEnd names them)
 export const MOST_ENDS = 16;
+// Up to how many pairs of ends a link whose ends face a way tries them all (endPair())
+const ALL_PAIRS = 16;
 // How far, in CSS pixels, an elbow goes out from a node before it turns back past it, at least
 const STUB = 12;
 
@@ -326,8 +328,8 @@ function reach(node, ux, uy) {
  * room); and `endShapes`, the shapes links end at when not at their nodes, two texels each (x, y
  * from the node's middle, width, height; the outline as nodes have it, and the way the shape
  * faces, y up), of which a link's `places` say the first and how many there are at its from
- * node, then at its to node (0 shapes: the node). Of those the link takes the two nearest each
- * other (endPair()).
+ * node, then at its to node (0 shapes: the node). Of those the link takes the pair that costs
+ * least (endPair()).
  *
  * A link runs along a cubic Bézier from its from end to its to end (the middle of a node, or a
  * shape of it), whose inner control points its `path` gives in the link's own terms (see
@@ -365,16 +367,31 @@ export const LINK_SPAN = `
   vec3 endPoint(vec3 middle, vec4 end) {
     return end.z < 0.0 ? middle : inNodePlane(middle, vec2(end.x, end.y * upright));
   }
+  // 2D: the drawing's box out to its nodes' sides (left, bottom, right, top; empty in 3D)
+  uniform vec4 drawing;
+  // How far the point \`at\` (scene units) is past the drawing's box, across and up: 0 inside it
+  float pastDrawing(vec2 at) {
+    if (drawing.z < drawing.x) return 0.0;
+    vec2 past = max(drawing.xy - at, 0.0) + max(at - drawing.zw, 0.0);
+    return past.x + past.y;
+  }
   // What an end at \`at\` that faces \`face\` costs against one at \`other\` that faces
   // \`otherFace\` (ways in the marks' terms, y up; 0: none): the way between them, and when
-  // \`facing\` as much again for each that faces away from the other
+  // \`facing\`:
+  // - as much again for each that faces away from the other;
+  // - how far the link's curve would reach past the drawing where it leaves its ends (as far
+  //   as linkRoute() reaches out, half the way). Two ends one above the other have a pair on
+  //   their left and one on their right that cost the same, and the link goes around on the
+  //   side that stays in the drawing, not out of the screen.
   float endCost(vec3 at, vec2 face, vec3 other, vec2 otherFace, bool facing) {
     vec3 way = other - at;
     float cost = length(way);
     if (!facing) return cost;
     vec2 run = vec2(dot(way, sideOf()), dot(way, topOf()) * upright);
     float least = -1e-4 * cost;
-    return cost * (1.0 + (dot(face, run) < least ? 1.0 : 0.0) + (dot(otherFace, -run) < least ? 1.0 : 0.0));
+    float out0 = pastDrawing(at.xy + 0.5 * cost * vec2(face.x, face.y * upright));
+    float out1 = pastDrawing(other.xy + 0.5 * cost * vec2(otherFace.x, otherFace.y * upright));
+    return cost * (1.0 + (dot(face, run) < least ? 1.0 : 0.0) + (dot(otherFace, -run) < least ? 1.0 : 0.0)) + out0 + out1;
   }
   // Of the \`count\` shapes from \`first\` that a link may end at, at the node at \`at\`, the one
   // that costs least against the end at \`other\` (endCost()): x, y, width, height (a width below
@@ -397,14 +414,38 @@ export const LINK_SPAN = `
     }
     return best;
   }
-  // Where a link ends at its two nodes (\`places\`: see above), as endAgainst() gives them: the
-  // pair that costs least, found in three rounds (its to end against its from node's middle, its
-  // from end against that, and its to end again)
+  // Where a link ends at its two nodes (\`places\`: see above): the pair that costs least
+  // (endCost()), found in three rounds as endAgainst() gives them (its to end against its from
+  // node's middle, its from end against that, and its to end again). The rounds change one end
+  // at a time. When the ends face a way (\`facing\`), what a pair costs depends on both ends
+  // together, and two tables one above the other could be left with the pair on their left when
+  // the pair on their right costs less: up to ${ALL_PAIRS} pairs, those links try them all
   void endPair(vec4 places, vec3 from, vec3 to, bool facing, out vec4 end0, out vec4 end1, out vec4 more0, out vec4 more1) {
     end0 = vec4(0.0, 0.0, -1.0, -1.0);
     end1 = end0;
     more0 = vec4(0.0);
     more1 = more0;
+    float pairs = places.y * places.w;
+    if (facing && pairs > 0.0 && pairs <= ${ALL_PAIRS}.0) {
+      float least = -1.0;
+      for (int k = 0; k < ${ALL_PAIRS}; ++k) {
+        if (float(k) >= pairs) break;
+        float i = floor((float(k) + 0.5) / places.w);
+        float j = float(k) - i * places.w;
+        float texel0 = 2.0 * (places.x + i), texel1 = 2.0 * (places.z + j);
+        vec4 shape0 = endTexel(texel0), extra0 = endTexel(texel0 + 1.0);
+        vec4 shape1 = endTexel(texel1), extra1 = endTexel(texel1 + 1.0);
+        float cost = endCost(endPoint(from, shape0), extra0.yz, endPoint(to, shape1), extra1.yz, facing);
+        if (least < 0.0 || cost < least) {
+          least = cost;
+          end0 = shape0;
+          more0 = extra0;
+          end1 = shape1;
+          more1 = extra1;
+        }
+      }
+      return;
+    }
     if (places.w > 0.0) end1 = endAgainst(places.z, places.w, to, from, vec2(0.0), facing, more1);
     if (places.y > 0.0) end0 = endAgainst(places.x, places.y, from, endPoint(to, end1), more1.yz, facing, more0);
     if (places.y > 0.0 && places.w > 1.0) end1 = endAgainst(places.z, places.w, to, endPoint(from, end0), more0.yz, facing, more1);

@@ -404,7 +404,10 @@ view.setDrawing({linkPath: link => (link.data && link.data.extra ? 'curve' : 'el
   `at` on an elbow is a share of its length.
 * **Ends are chosen as a pair.** Of the shapes of a name, a link takes the two nearest each
   other, and for a curve or an elbow, an end that faces away from the other costs as much again,
-  so two tables one above the other are joined on one side.
+  so two tables one above the other are joined on one side. Of the two sides, it takes the one
+  that keeps the link inside the drawing: in 2D, a pair costs more by how far the curve would
+  reach past the box of the nodes. A curve or an elbow with up to 16 pairs tries them all; with
+  more, and for other links, the pair is found in three rounds that change one end at a time.
 * **Cost.** The shaders have the code for these paths only while some link takes one, so other
   links cost what they did. 200,000 elbows take 3.8 ms of the GPU a frame (5 ms with heads).
 * Pictures draw them too: an elbow as lines and quadratic corners in the SVG.
