@@ -1020,6 +1020,9 @@ whole: half of its characters or more reach `fullPixels`, so the names and rows 
 not a badge's digits; texts with `minPixels` of their own are left out).
 Give it to the fit, and a drawing opens no smaller than its texts read:
 `view.use(fitLayout, {leastScale: () => drawn.readableScale()})`.
+`mostTextSize(laidOuts)` (exported) is the font size it reads, in scene units, from the nodes'
+`marks.of(node)`: before there is a view, a layout can space its nodes by it (a spring of six
+times the size of the text, say), so no look has to set a spring length.
 
 Recipes:
 
@@ -1332,6 +1335,11 @@ Options, with their defaults:
   rest is a pan away: three tables side by side on a phone open at a size their rows read at,
   where fitting them whole made their texts fade out. markNodes' `readableScale()` gives it.
   Leave it out for a large graph, whose overview is what the fit is for.
+* `focus` (null): where a drawing that `leastScale` keeps larger than the frame is framed, instead
+  of its middle: a node's id, `[x, y]`, or a function that gives one. The frame shows it as near
+  its middle as the drawing's edges allow, so no part of the screen past them is empty: a tree of
+  dependencies opens with its package at the top. (Only while the camera looks straight down
+  without a roll.)
 * `ease` (0.08): the share of the way to the target the camera goes each frame when it moves in.
   Moving out is immediate, so the drawing is never cut off.
 * `bulk` (0.01) and `bulkSlack` (2): frame the box that leaves out `bulk` of the nodes at each

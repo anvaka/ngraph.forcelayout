@@ -21,7 +21,9 @@
 // - A new layout is a new drawing: while following, it is fitted at once.
 // - With `leastScale` it moves no farther out than that: a drawing that would show smaller (three
 //   tables side by side on a phone, too small to read) is framed at its middle at that zoom, and
-//   the rest is a pan away.
+//   the rest is a pan away. With `focus` it is framed at that node instead (the package a tree of
+//   dependencies grows from, the paper whose citations these are), as near the middle as the
+//   drawing's edges allow: no screen past them is empty.
 // - It frames the bulk of the nodes: a few far pieces don't shrink the rest to a dot (`bulk`).
 // - With labels on, it leaves room for them beside the outermost nodes (`labelRoom`).
 // - What shows of the canvas changes (a panel opens or closes): it refits into the new free area,
@@ -62,6 +64,9 @@ const DEFAULTS = {
   // that would show smaller is framed at its middle at this zoom, and the rest is a pan away.
   // markNodes' readableScale() is the zoom at which the marks' texts show whole
   leastScale: 0,
+  // where a drawing that leastScale keeps larger than the frame is framed: a node's id, [x, y],
+  // or a function that gives one of them (null: its middle)
+  focus: null,
   // share of the way to the target per frame when the camera moves in
   ease: 0.08,
   // frame the box that holds all but `bulk` of the nodes on each side of each axis...
@@ -614,6 +619,7 @@ export default {
         place(center, r);
         if (done) break;
       }
+      if (least > 0 && r >= maxR * (1 - 1e-9)) center = towardFocus(center, r, bounds, target, ppu, view);
       easing = false;
       if (!instant && r < from.r * 0.995 && !(reduced && reduced.matches)) {
         // moving in: ease. Moving out happens at once, so the drawing is never cut off
@@ -626,6 +632,35 @@ export default {
       mine = cameraState();
       // the frame being drawn used the camera from before: draw once more
       ctx.animate();
+    }
+
+    // A drawing larger than the frame shows its focus, as near the middle of the frame as its
+    // edges allow. The camera looks straight down without a roll (boxes keep it level); else the
+    // middle stays
+    function towardFocus(center, r, bounds, target, ppu, view) {
+      let focus = typeof settings.focus === 'function' ? settings.focus() : settings.focus;
+      if (focus === null || focus === undefined) return center;
+      let m = view.cameraWorld;
+      if (Math.abs(m[1]) > 1e-6 || Math.abs(m[4]) > 1e-6 || Math.abs(m[8]) > 1e-6 || Math.abs(m[9]) > 1e-6) return center;
+      let point = Array.isArray(focus) ? focus : null;
+      if (!point) {
+        let at = ctx.layout.getNodePosition && ctx.graph.getNode(focus) ? ctx.layout.getNodePosition(focus) : null;
+        if (!at) return center;
+        point = [at.x, at.y];
+      }
+      let k = ppu(r);
+      let half = [target.width / 2 / k, target.height / 2 / k];
+      let low = [bounds.minX, bounds.minY], high = [bounds.maxX, bounds.maxY];
+      let framed = center.slice();
+      for (let axis = 0; axis < 2; ++axis) {
+        let middle = (low[axis] + high[axis]) / 2;
+        if (high[axis] - low[axis] <= 2 * half[axis]) continue;
+        let to = Math.min(Math.max(point[axis], low[axis] + half[axis]), high[axis] - half[axis]);
+        // (the frame showed the box's middle)
+        framed[axis] += to - middle;
+      }
+      place(framed, r);
+      return framed;
     }
 
     // The screen box (CSS pixels) of what is drawn: in 2D the layout's box; in 3D the nodes

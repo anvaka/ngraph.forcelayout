@@ -549,6 +549,73 @@ test('turn() stands a drawing up in a frame of its shape', function (t) {
   });
 });
 
+test('pack() brings the parts of a graph together, each whole', function (t) {
+  return sizes.then(function (addSizes) {
+    // A chain, a pair and two lone nodes, a long way apart, as a force layout leaves them
+    var graph = createGraph();
+    graph.addLink(1, 2);
+    graph.addLink(2, 3);
+    graph.addLink(4, 5);
+    graph.addNode(6);
+    graph.addNode(7);
+    var layout = createLayout(graph, { springLength: 10 });
+    var s = addSizes(layout, { size: function () { return [8, 4]; }, margin: 1, separate: false });
+    var start = { 1: [0, 0], 2: [20, 0], 3: [40, 0], 4: [500, 300], 5: [500, 320], 6: [-400, 900], 7: [800, -700] };
+    Object.keys(start).forEach(function (id) { layout.setNodePosition(Number(id), start[id][0], start[id][1]); });
+    var parts = [[1, 2, 3], [4, 5], [6], [7]];
+    var at = function (id) { var p = layout.getNodePosition(id); return [p.x, p.y]; };
+    var boxOf = function (part) {
+      var box = [Infinity, Infinity, -Infinity, -Infinity];
+      part.forEach(function (id) {
+        var p = at(id);
+        box = [Math.min(box[0], p[0] - 4), Math.min(box[1], p[1] - 2), Math.max(box[2], p[0] + 4), Math.max(box[3], p[1] + 2)];
+      });
+      return box;
+    };
+    var all = function () { return boxOf([1, 2, 3, 4, 5, 6, 7]); };
+
+    t.equal(s.pack([900, 640]), 4, 'four parts');
+    var box = all();
+    t.ok(box[2] - box[0] < 120 && box[3] - box[1] < 80, 'they are close now: ' + (box[2] - box[0]).toFixed(0) + ' by ' + (box[3] - box[1]).toFixed(0));
+    t.ok((box[2] - box[0]) / (box[3] - box[1]) > 1, 'and wider than tall, as the frame is');
+    parts.forEach(function (part) {
+      var dx = at(part[0])[0] - start[part[0]][0], dy = at(part[0])[1] - start[part[0]][1];
+      t.ok(part.every(function (id) { return Math.abs(at(id)[0] - start[id][0] - dx) < 1e-9 && Math.abs(at(id)[1] - start[id][1] - dy) < 1e-9; }), 'part ' + part.join('-') + ' moved whole');
+    });
+    var apart = true;
+    for (var i = 0; i < parts.length; i++) {
+      for (var j = i + 1; j < parts.length; j++) {
+        var a = boxOf(parts[i]), b = boxOf(parts[j]);
+        var gapX = Math.max(b[0] - a[2], a[0] - b[2]), gapY = Math.max(b[1] - a[3], a[1] - b[3]);
+        if (Math.max(gapX, gapY) < 10 - 1e-9) apart = false;
+      }
+    }
+    t.ok(apart, 'every two parts are at least the spring length apart');
+    t.equal(s.overlaps(), 0, 'nothing overlaps');
+    var tall = s.pack([390, 792]);
+    box = all();
+    t.ok(tall === 4 && (box[3] - box[1]) > (box[2] - box[0]), 'for a phone held upright they stand in a column');
+    t.equal(s.pack(1, { gap: 2 }), 4, 'a gap of its own');
+
+    graph.removeNode(6);
+    graph.removeNode(7);
+    graph.addLink(3, 4);
+    // (the layout reads a change of the graph when it steps)
+    layout.step();
+    t.equal(s.pack(), 0, 'one part: nothing moves');
+    graph.addNode(8);
+    layout.step();
+    layout.pinNode(graph.getNode(1), true);
+    t.equal(s.pack(), 0, 'a pinned node holds the parts where they are');
+    t.throws(function () { s.pack(0); }, /shape of the frame/);
+    t.throws(function () { s.pack(1, { gap: -1 }); }, /gap between the parts/);
+    var deep = createGraph();
+    deep.addNode(1);
+    deep.addNode(2);
+    t.equal(addSizes(createLayout(deep, { dimensions: 3 }), { size: function () { return 2; } }).pack(), 0, 'not in 3D');
+  });
+});
+
 test('sizes are checked', function (t) {
   return sizes.then(function (addSizes) {
     var layoutOf = function () {

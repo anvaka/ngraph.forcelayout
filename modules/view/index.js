@@ -1534,7 +1534,7 @@ export {default as nameNodes} from './modules/names.js';
 export {default as iconNodes} from './modules/icons.js';
 export {nameBox} from './names/text.js';
 export {default as markNodes} from './modules/marks.js';
-export {shape, text, textSize, picture, group, around, stack, pin, layOut, nodeMarks, linkMarks} from './marks/compose.js';
+export {shape, text, textSize, picture, group, around, stack, pin, layOut, nodeMarks, linkMarks, mostTextSize} from './marks/compose.js';
 export {default as pulseNodes} from './modules/pulse.js';
 export {default as styleNodes, PALETTE, OTHER, colorsOf, sizeByLinks, linkCrowding, readable, parseColor} from './modules/style.js';
 export {default as fitLayout, layoutBounds} from './modules/fit.js';

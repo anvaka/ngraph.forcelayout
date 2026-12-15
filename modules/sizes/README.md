@@ -107,6 +107,19 @@ It returns an object with these methods:
   while (!layout.step());
   sizes.turn([canvas.clientWidth, canvas.clientHeight]);
   ```
+* `pack(frame, { gap })`: brings together the parts of the graph that no link joins (its
+  connected components). A force layout pushes them apart without end, so the files of a code
+  base whose folders don't import each other settle as islands a screen apart. Each part moves as
+  a whole and keeps its shape. They go in rows, the tallest first, left to right and top to
+  bottom, `gap` apart (the layout's spring length), in the row width that shows them largest in a
+  frame of that shape (`width / height`, or `[width, height]`; 1 without it). Not in 3D or with
+  pinned nodes. Returns the number of parts it packed, 0 when it moved nothing.
+
+  ``` js
+  while (!layout.step());
+  sizes.turn([canvas.clientWidth, canvas.clientHeight]);
+  sizes.pack([canvas.clientWidth, canvas.clientHeight]);
+  ```
 * `pairs()`: `'grid'` or `'levels'`, the form of the push now.
 * `dispose()`: takes the module out of the layout.
 

@@ -162,6 +162,17 @@ export default function addSizes(layout, options = {}) {
      */
     turn,
 
+    /**
+     * Brings together the parts of the graph that no link joins (its connected components). A
+     * force layout pushes them apart without end: a file of a code base whose folders don't
+     * import each other settles as islands a screen apart. Each part moves as a whole, so it
+     * keeps its shape, and they go in rows, the tallest first, left to right and top to bottom,
+     * `gap` apart (the layout's spring length), in the row width that shows them largest in a
+     * frame of the given shape (`width / height`, or `[width, height]`; 1 without it). Not in 3D
+     * or with pinned nodes. Returns the number of parts it packed (0 when it moved nothing).
+     */
+    pack,
+
     /** 'grid' or 'levels': how the CPU finds the close pairs of the push now; null when there is no push */
     pairs: () => pushes,
 
@@ -438,6 +449,100 @@ export default function addSizes(layout, options = {}) {
     store.changed('pos');
     separate();
     return angle;
+  }
+
+  function pack(frame = 1, { gap } = {}) {
+    const ratio = Array.isArray(frame) ? frame[0] / frame[1] : frame;
+    if (!(ratio > 0 && ratio < Infinity)) throw new Error('pack() takes the shape of the frame: width / height, or [width, height]');
+    const space = gap === undefined ? simulator.settings.springLength : gap;
+    if (!(space >= 0 && space < Infinity)) throw new Error('The gap between the parts should be a finite number that is not negative');
+    const n = store.n;
+    if (D !== 2 || n < 2) return 0;
+    const pinned = store.pinned;
+    for (let row = 0; row < n; row++) if (pinned[row]) return 0;
+    const bodies = simulator.bodies;
+    const rowOf = new Map();
+    for (let row = 0; row < n; row++) rowOf.set(bodies[row].id, row);
+    // The parts: rows joined by links, each named by one of its rows
+    const parent = new Int32Array(n);
+    for (let row = 0; row < n; row++) parent[row] = row;
+    const find = row => {
+      while (parent[row] !== row) row = parent[row] = parent[parent[row]];
+      return row;
+    };
+    graph.forEachLink(link => {
+      const a = rowOf.get(link.fromId), b = rowOf.get(link.toId);
+      if (a !== undefined && b !== undefined) parent[find(a)] = find(b);
+    });
+    const byRoot = new Map();
+    const pos = store.pos;
+    const { half, shift } = apart();
+    for (let row = 0; row < n; row++) {
+      const root = find(row);
+      let part = byRoot.get(root);
+      if (!part) byRoot.set(root, part = { rows: [], left: Infinity, right: -Infinity, low: Infinity, high: -Infinity });
+      part.rows.push(row);
+      const x = pos[row * 2] + (shift ? shift[row * 2] : 0), y = pos[row * 2 + 1] + (shift ? shift[row * 2 + 1] : 0);
+      part.left = Math.min(part.left, x - half[row * 2]);
+      part.right = Math.max(part.right, x + half[row * 2]);
+      part.low = Math.min(part.low, y - half[row * 2 + 1]);
+      part.high = Math.max(part.high, y + half[row * 2 + 1]);
+    }
+    if (byRoot.size < 2) return 0;
+    // The tallest first, then the widest (next fit by decreasing height)
+    const parts = [...byRoot.values()];
+    parts.forEach(part => {
+      part.width = part.right - part.left + space;
+      part.height = part.high - part.low + space;
+    });
+    parts.sort((a, b) => b.height - a.height || b.width - a.width);
+    // Where each part goes in rows no wider than `width`: the left of its box, and its top
+    // below the top of the first row (y grows up)
+    const place = width => {
+      const at = [];
+      let x = 0, top = 0, rowHeight = 0, widest = 0;
+      for (const part of parts) {
+        if (x > 0 && x + part.width > width) {
+          top += rowHeight;
+          x = 0;
+          rowHeight = 0;
+        }
+        at.push([x, top]);
+        x += part.width;
+        widest = Math.max(widest, x);
+        rowHeight = Math.max(rowHeight, part.height);
+      }
+      // (without the gap after the last part of a row and under the last row)
+      return { at, width: widest - space, height: top + rowHeight - space };
+    };
+    // The row width that shows them largest in the frame: from the widest part to all in a row
+    let total = 0, widest = 0;
+    parts.forEach(part => {
+      total += part.width;
+      widest = Math.max(widest, part.width);
+    });
+    let best = null, largest = -Infinity;
+    for (let i = 0; i <= 40; i++) {
+      const tried = place(widest * Math.pow(total / widest, i / 40) * (1 + 1e-9));
+      const scale = Math.min(ratio / tried.width, 1 / tried.height);
+      if (scale > largest * (1 + 1e-9)) {
+        largest = scale;
+        best = tried;
+      }
+    }
+    // They stay about the middle of the largest part
+    const first = parts[0];
+    const left0 = (first.left + first.right) / 2 - best.width / 2, top0 = (first.low + first.high) / 2 + best.height / 2;
+    parts.forEach((part, i) => {
+      const dx = left0 + best.at[i][0] - part.left;
+      const dy = top0 - best.at[i][1] - part.high;
+      for (const row of part.rows) {
+        pos[row * 2] += dx;
+        pos[row * 2 + 1] += dy;
+      }
+    });
+    store.changed('pos');
+    return parts.length;
   }
 
   function onStable(isStable) {
