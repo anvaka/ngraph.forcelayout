@@ -111,6 +111,9 @@ export const options = {
   background: BACKGROUND,
   linkColor: 0x7aa2ffff,
   linkArrow: 'none',
+  // A reference runs from the table it points at to the table that holds it, left to right, as
+  // the links leave the rows' sides
+  flow: 'right',
   springLength: 14,
   margin: 3,
   view: {

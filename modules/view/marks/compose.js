@@ -780,6 +780,30 @@ function fadingOf(mark) {
   return {type: at.type, minPixels: at.minPixels, scale};
 }
 
+/**
+ * The font size (scene units) that most of the text of laid out nodes (layOut()) has or beats:
+ * half of its characters or more are in texts at least this large. Texts with minPixels of their
+ * own are left out (a detail for up close). 0 without texts. markNodes' readableScale() is the
+ * zoom at which texts of this size show whole
+ */
+export function mostTextSize(laidOuts) {
+  let texts = [], characters = 0;
+  for (let laidOut of laidOuts) {
+    for (let mark of laidOut.marks) {
+      if (mark.type !== 'text' || mark.minPixels !== null || !mark.string || !(mark.em > 0)) continue;
+      texts.push(mark);
+      characters += mark.string.length;
+    }
+  }
+  texts.sort((a, b) => b.em - a.em);
+  let counted = 0;
+  for (let mark of texts) {
+    counted += mark.string.length;
+    if (2 * counted >= characters) return mark.em;
+  }
+  return 0;
+}
+
 // [from, full] CSS pixels from a mark's minPixels: a number fades in up to 1.4 times it
 function fadeOf(value, name) {
   let pair = Array.isArray(value) ? value : [value, 1.4 * value];

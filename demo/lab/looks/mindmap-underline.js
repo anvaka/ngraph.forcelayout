@@ -95,6 +95,8 @@ export const options = {
   background: BACKGROUND,
   linkArrow: 'none',
   linkColor: link => parseInt(lineOf(byId[link.toId]).color.slice(1) + 'ff', 16) >>> 0,
+  // A topic's subtopics grow to its right, as the links leave the underlines' ends
+  flow: 'right',
   springLength: 16,
   margin: 2,
   view: {

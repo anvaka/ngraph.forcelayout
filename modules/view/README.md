@@ -1014,7 +1014,12 @@ the console once, and the rest are drawn.
   carry their code.
 
 API: `update(options)`, `refresh()`, `has(node)` (it has a text), `at(x, y)` (the node whose mark
-is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`).
+is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`),
+`readableScale()` (the zoom, in pixels per layout unit, at which most of the marks' text shows
+whole: half of its characters or more reach `fullPixels`, so the names and rows decide it and
+not a badge's digits; texts with `minPixels` of their own are left out).
+Give it to the fit, and a drawing opens no smaller than its texts read:
+`view.use(fitLayout, {leastScale: () => drawn.readableScale()})`.
 
 Recipes:
 
@@ -1322,6 +1327,11 @@ Options, with their defaults:
   labels are on.
 * `maxScale` (12): the closest the fit comes, in pixels per layout unit, so a graph of a few
   nodes isn't blown up.
+* `leastScale` (0: none): the farthest the fit goes, in pixels per layout unit, or a function
+  that gives it. A drawing that would show smaller is framed at its middle at this zoom, and the
+  rest is a pan away: three tables side by side on a phone open at a size their rows read at,
+  where fitting them whole made their texts fade out. markNodes' `readableScale()` gives it.
+  Leave it out for a large graph, whose overview is what the fit is for.
 * `ease` (0.08): the share of the way to the target the camera goes each frame when it moves in.
   Moving out is immediate, so the drawing is never cut off.
 * `bulk` (0.01) and `bulkSlack` (2): frame the box that leaves out `bulk` of the nodes at each

@@ -19,6 +19,9 @@
 // - A 3D layout that is seen from straight above gets `tilt` once, so its depth shows, whether
 //   the fit follows it or not. (The camera turns back by itself when the drawing is flat again.)
 // - A new layout is a new drawing: while following, it is fitted at once.
+// - With `leastScale` it moves no farther out than that: a drawing that would show smaller (three
+//   tables side by side on a phone, too small to read) is framed at its middle at that zoom, and
+//   the rest is a pan away.
 // - It frames the bulk of the nodes: a few far pieces don't shrink the rest to a dot (`bulk`).
 // - With labels on, it leaves room for them beside the outermost nodes (`labelRoom`).
 // - What shows of the canvas changes (a panel opens or closes): it refits into the new free area,
@@ -55,6 +58,10 @@ const DEFAULTS = {
   labelRoom: {x: 60, y: 12},
   // closest zoom, in pixels per layout unit, so a graph of a few nodes isn't blown up
   maxScale: 12,
+  // farthest zoom, in pixels per layout unit, or a function that gives it (0: none): a drawing
+  // that would show smaller is framed at its middle at this zoom, and the rest is a pan away.
+  // markNodes' readableScale() is the zoom at which the marks' texts show whole
+  leastScale: 0,
   // share of the way to the target per frame when the camera moves in
   ease: 0.08,
   // frame the box that holds all but `bulk` of the nodes on each side of each axis...
@@ -574,9 +581,11 @@ export default {
       // pixels per layout unit at the plane through the centre, facing the camera
       let ppu = r => (rect.height / 2) / (r * Math.tan(fov / 2));
       let minR = (rect.height / 2) / (settings.maxScale * Math.tan(fov / 2));
+      let least = typeof settings.leastScale === 'function' ? settings.leastScale() : settings.leastScale;
+      let maxR = least > 0 ? Math.max(minR, (rect.height / 2) / (least * Math.tan(fov / 2))) : Infinity;
 
       let center = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2, (bounds.minZ + bounds.maxZ) / 2];
-      let r = Math.max(from.r, minR);
+      let r = Math.min(Math.max(from.r, minR), maxR);
       place(center, r);
       // The box's corners on the screen decide the distance and where the camera looks. With a
       // camera from straight above this is exact at once; leaning, it converges in a few rounds.
@@ -588,7 +597,7 @@ export default {
           continue;
         }
         let f = Math.max(screen.width / target.width, screen.height / target.height, 1e-3);
-        let newR = Math.max(r * f, minR);
+        let newR = Math.min(Math.max(r * f, minR), maxR);
         let k = ppu(r), kNew = ppu(newR);
         let canvasX = rect.width / 2, canvasY = rect.height / 2;
         let dx = (screen.x + screen.width / 2 - canvasX) / k - (target.x + target.width / 2 - canvasX) / kNew;

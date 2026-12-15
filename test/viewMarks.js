@@ -454,6 +454,20 @@ test('marks: a chip fades with its text', function (t) {
   });
 });
 
+test('marks: the font size most of the text has', function (t) {
+  return compose.then(function (m) {
+    var card = m.shape('rect', {size: [20, 6]});
+    m.pin(m.text('public.orders', {size: 2, name: 'title'}), card, 'inside-top');
+    m.pin(m.text('user_id uuid status', {size: 1, name: 'rows'}), card, 'center');
+    m.pin(m.text('98.1k', {size: 0.5, name: 'badge'}), card, 'inside-right');
+    m.pin(m.text('only up close, a long footnote', {size: 0.2, minPixels: 20, name: 'note'}), card, 'bottom');
+    var laid = m.layOut(card);
+    t.equal(m.mostTextSize([laid]), 1, "half of the characters are in texts this large or larger: the rows, not the badge's digits");
+    t.equal(m.mostTextSize([m.layOut(m.shape('disc', {size: 2}))]), 0, 'none without texts');
+    t.end();
+  });
+});
+
 test('marks: a shape that nothing sizes is named', function (t) {
   return compose.then(function (m) {
     var port = m.shape('disc', {size: 2});

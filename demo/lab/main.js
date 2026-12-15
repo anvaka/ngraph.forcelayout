@@ -14,7 +14,8 @@
 //     springLength, margin, view: {...} (more options of createView(), as given),
 //     flow: the way links run, as ngraph.forcelayout.flow takes it: 'down', 'right', ... or
 //       {direction, link, lean, strength}. On a screen held upright a flow to the right runs
-//       down (and one to the left runs up), so the drawing takes the screen's long side,
+//       down (and one to the left runs up), so the drawing takes the screen's long side, unless
+//       the links leave their nodes sideways (every end of the nodes faces left or right),
 //     marks: {...} (options of markNodes; its background is the page's unless they say)}
 import {createScene} from 'w-gl';
 import createGraph from 'ngraph.graph';
@@ -71,7 +72,7 @@ async function run() {
 
   const layout = createLayout(graph, {springLength: options.springLength || 10});
   const sizes = addSizes(layout, {size: marks.size, room: marks.room, margin: options.margin === undefined ? 2 : options.margin, separate: false});
-  if (options.flow) addFlow(layout, flowFor(options.flow));
+  if (options.flow) addFlow(layout, flowFor(options.flow, graph, marks));
   let steps = 0;
   while (steps < 4000 && !layout.step()) steps += 1;
   sizes.separate();
@@ -95,7 +96,9 @@ async function run() {
   if (mod.linkLook !== undefined && typeof mod.linkLook !== 'function') throw new Error(`looks/${name}.js exports a linkLook that is not a function of a link`);
   const links = mod.linkLook ? linkMarks(mod.linkLook) : null;
   const drawn = view.use(markNodes, {background, ...options.marks, marks, links});
-  const fit = view.use(fitLayout);
+  // (no smaller than the marks' texts read: on a phone a drawing wider than the screen opens at
+  // its middle, and the rest is a pan away)
+  const fit = view.use(fitLayout, {leastScale: () => drawn.readableScale()});
   Object.assign(window, {view, layout, sizes, marks, graph, fit});
   fit.fit();
 
@@ -203,11 +206,20 @@ function element(tag, attributes, ...children) {
 }
 
 // The flow a look asks for, turned to the screen's long side: a flow across a screen that is
-// taller than wide runs down it instead (left to right becomes top to bottom)
-function flowFor(flow) {
+// taller than wide runs down it instead (left to right becomes top to bottom). Not when the
+// links leave their nodes sideways, at ends that all face left or right (the rows of a table,
+// the ends of an underline): a link that left sideways for a node below would turn down and
+// curl back into its end
+function flowFor(flow, graph, marks) {
   const given = typeof flow === 'string' ? {direction: flow} : {...flow};
   const upright = innerHeight > innerWidth;
   const turned = {right: 'down', left: 'up'};
-  if (upright && turned[given.direction]) given.direction = turned[given.direction];
+  const faces = [];
+  graph.forEachNode(node => {
+    const ends = marks.of(node).ends;
+    for (const name in ends) ends[name].forEach(end => faces.push(end.facing));
+  });
+  const sideways = faces.length > 0 && faces.every(([x, y]) => x !== 0 && y === 0);
+  if (upright && !sideways && turned[given.direction]) given.direction = turned[given.direction];
   return given;
 }

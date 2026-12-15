@@ -56,7 +56,7 @@ import {createIconAtlas} from '../icons/atlas.js';
 import {cellFor, powerOfTwo} from '../icons/layout.js';
 import {createPictureProgram, createShapeProgram, PICTURE_STRIDE, SHAPE_STRIDE} from '../marks/programs.js';
 import {ANCHOR_STRIDE, TURNS, SIDES} from '../marks/anchor.js';
-import {readColor, reportOnce} from '../marks/compose.js';
+import {readColor, reportOnce, mostTextSize} from '../marks/compose.js';
 import {kindOf, shapeDistance} from '../shapes.js';
 import {themeValues} from '../theme.js';
 
@@ -199,6 +199,22 @@ export default {
       },
       has: node => !!node && named.has(node.id),
       at: (x, y) => markAt(x, y),
+      /**
+       * The zoom, in CSS pixels per layout unit, at which most of the text of the nodes' marks
+       * shows whole: half of its characters or more are in texts that reach fullPixels there
+       * (the names and rows, not a badge's digits). Texts with minPixels of their own are left
+       * out (a detail for up close fades when its look says). 0 without texts. For fitLayout's
+       * leastScale: a drawing that opens no smaller than its texts read
+       */
+      readableScale() {
+        let laidOuts = [];
+        ctx.graph.forEachNode(node => {
+          let one = settings.marks.of(node);
+          if (!one.error) laidOuts.push(one);
+        });
+        let em = mostTextSize(laidOuts);
+        return em > 0 ? settings.fullPixels / em : 0;
+      },
       stats: () => ({...stats, atlas: pictureAtlas.stats()}),
       dispose() {
         let had = named.size;

@@ -195,7 +195,11 @@ test('a curve or an elbow leaves and enters its nodes along the way the link mos
     var curve = m.cutLink(a, b, 0, 10, 2, 0, L.pathOf('curve'));
     t.same([curve.x1, curve.y1, curve.x2, curve.y2], [10, 0, 90, 40], 'a curve leaves and enters at the same points');
     t.same([curve.curve[1], curve.curve[3]], [0, 40], 'level, the way the ends face');
-    t.ok(curve.curve[0] > 10 && curve.curve[2] < 90);
+    t.same([curve.curve[0], curve.curve[2]], [50, 50], 'half as far as the other end lies along that way: an S that never overshoots its ends');
+    var close = m.cutLink(a, {x: 30, y: 0, kind: K.rect, hx: 10, hy: 5, corner: 0.25}, 0, 10, 2, 0, L.pathOf('curve'));
+    t.same([close.curve[0], close.curve[2]], [22, 8], 'and at least 12 pixels, so the way it leaves shows');
+    t.ok(/q1 = q0 \+ way0 \* curveReach\(gone, face0, least\)/.test(m.LINK_SPAN) && /q2 = q3 \+ way1 \* curveReach\(-gone, face1, least\)/.test(m.LINK_SPAN), 'the shaders reach out the same way');
+    t.ok(/pastDrawing\(at\.xy \+ curveReach\(run, face, stub\)/.test(m.LINK_SPAN), 'and the choice of ends measures that reach');
     t.end();
   });
 });

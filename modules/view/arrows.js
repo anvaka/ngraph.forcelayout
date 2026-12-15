@@ -183,7 +183,8 @@ function cutRoute(from, to, arrow, size, linkWidth, gap, path, corner) {
   let apart = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]);
   if (!(apart > 0)) return null;
   if (path[0] === ROUTES.curve) {
-    let out = apart / 2;
+    // (as curveReach() of the shaders: half as far as the other end lies along the way an end faces)
+    let out = Math.max(Math.abs((b1[0] - b0[0]) * face0[0] + (b1[1] - b0[1]) * face0[1]) / 2, STUB);
     return cutCubic([b0, [b0[0] + face0[0] * out, b0[1] + face0[1] * out], [b1[0] + face1[0] * out, b1[1] + face1[1] * out], b1], arrow, size, linkWidth, gap);
   }
   let route = elbowRoute([b1[0] - b0[0], b1[1] - b0[1]], face0, face0, corner, Math.max(2 * corner, STUB));
@@ -375,22 +376,31 @@ export const LINK_SPAN = `
     vec2 past = max(drawing.xy - at, 0.0) + max(at - drawing.zw, 0.0);
     return past.x + past.y;
   }
+  // How far a curve that leaves an end the way \`face\` goes on that way before it turns to the
+  // other end, \`toward\` from it (both in the plane's terms): half as far as the other end lies
+  // along that way, ahead or behind, and at least \`least\`. Two ends that face each other give
+  // the S of a tree drawn left to right, as steep as the ends are far apart across it: a curve
+  // that went on for half the whole way overshot the other end and swung back to it
+  float curveReach(vec2 toward, vec2 face, float least) {
+    return max(0.5 * abs(dot(toward, face)), least);
+  }
   // What an end at \`at\` that faces \`face\` costs against one at \`other\` that faces
   // \`otherFace\` (ways in the marks' terms, y up; 0: none): the way between them, and when
   // \`facing\`:
   // - as much again for each that faces away from the other;
   // - how far the link's curve would reach past the drawing where it leaves its ends (as far
-  //   as linkRoute() reaches out, half the way). Two ends one above the other have a pair on
-  //   their left and one on their right that cost the same, and the link goes around on the
-  //   side that stays in the drawing, not out of the screen.
+  //   as curveReach() reaches out). Two ends one above the other have a pair on their left and
+  //   one on their right that cost the same, and the link goes around on the side that stays in
+  //   the drawing, not out of the screen.
   float endCost(vec3 at, vec2 face, vec3 other, vec2 otherFace, bool facing) {
     vec3 way = other - at;
     float cost = length(way);
     if (!facing) return cost;
     vec2 run = vec2(dot(way, sideOf()), dot(way, topOf()) * upright);
     float least = -1e-4 * cost;
-    float out0 = pastDrawing(at.xy + 0.5 * cost * vec2(face.x, face.y * upright));
-    float out1 = pastDrawing(other.xy + 0.5 * cost * vec2(otherFace.x, otherFace.y * upright));
+    float stub = ${STUB.toFixed(1)} * pixelRatio / pixelsPerUnit((modelViewProjection * vec4(at, 1.0)).w);
+    float out0 = pastDrawing(at.xy + curveReach(run, face, stub) * vec2(face.x, face.y * upright));
+    float out1 = pastDrawing(other.xy + curveReach(-run, otherFace, stub) * vec2(otherFace.x, otherFace.y * upright));
     return cost * (1.0 + (dot(face, run) < least ? 1.0 : 0.0) + (dot(otherFace, -run) < least ? 1.0 : 0.0)) + out0 + out1;
   }
   // Of the \`count\` shapes from \`first\` that a link may end at, at the node at \`at\`, the one
@@ -612,8 +622,8 @@ export const LINK_SPAN = `
   // A link whose path follows the ways its ends face (path.x below 0: ROUTES of links.js). An end
   // faces out of the side of its node it is on (a shape's way, in \`more\`), or when it faces no
   // way, toward the other end along the way the link mostly runs. A curve (-1) leaves and enters
-  // along them, as far out as half the way between its ends; an elbow (-2) runs in right angles,
-  // with round corners of path.y (a length as linkLook() writes them)
+  // along them (curveReach()); an elbow (-2) runs in right angles, with round corners of path.y
+  // (a length as linkLook() writes them)
   bool linkRoute(vec4 from, vec4 to, vec2 rows, vec4 path, vec3 start, vec3 finish, vec4 end0, vec4 end1, vec4 more0, vec4 more1, out vec3 q0, out vec3 q1, out vec3 q2, out vec3 q3) {
     vec3 side = sideOf(), top = topOf();
     vec3 line = finish - start;
@@ -629,17 +639,15 @@ export const LINK_SPAN = `
     vec2 gone = vec2(dot(span, side), dot(span, top));
     float apart = length(gone);
     if (apart <= 1e-6 * length(line)) return false;
+    float scale = pixelsPerUnit((modelViewProjection * vec4(q0, 1.0)).w);
     if (path.x > -1.5) {
-      // (as far as half the way between its ends, depth and all: a curve that leaves its ends
-      // slowly would put a head's few pixels far along it)
-      float reachOut = 0.5 * length(span);
-      q1 = q0 + way0 * reachOut;
-      q2 = q3 + way1 * reachOut;
+      float least = ${STUB.toFixed(1)} * pixelRatio / scale;
+      q1 = q0 + way0 * curveReach(gone, face0, least);
+      q2 = q3 + way1 * curveReach(-gone, face1, least);
       return true;
     }
     q1 = mix(q0, q3, 1.0 / 3.0);
     q2 = mix(q0, q3, 2.0 / 3.0);
-    float scale = pixelsPerUnit((modelViewProjection * vec4(q0, 1.0)).w);
     float radius = path.y < 0.0 ? -path.y : path.y * pixelRatio / scale;
     elbowRoute(q0, span - side * gone.x - top * gone.y, gone, face0, -face1, radius, max(2.0 * radius, ${STUB.toFixed(1)} * pixelRatio / scale));
     return true;

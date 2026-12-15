@@ -162,3 +162,26 @@ side condition follow no way, and a modulator comes in from the side. The transi
 skill chevron's 5 and the table's crow's-foot distances are halves and sums of the looks' own
 symbol sizes.
 
+## Links that leave sideways
+
+The database and mindmap looks put their link ends on the sides of rows and underlines, as the
+designs do, but the layout knew nothing of that. It stacked the tables and topics in a
+staircase, and `turn()` stood the staircase up on a phone. Each link then left sideways and
+climbed, and the curve reached out half the whole way between its ends, so it overshot the other
+end and swung back. The database read as a letter S, and the mindmap swung around its topics.
+
+- A curve now leaves each end by half as far as the other end lies along the way that end faces,
+  and at least 12 px. Two ends that face each other give the S of a tree drawn left to right,
+  which never overshoots. The choice between pairs of ends measures the same reach.
+- Both looks say `flow: 'right'`: a reference runs from the table it points at to the one that
+  holds it, and a topic's subtopics grow to its right. On desktop the tables now sit side by side
+  and the mindmap grows right from its root, as in the mockups.
+- The lab turns a flow down a tall screen only when the links can leave that way. When every end
+  of the nodes faces left or right, the flow keeps running across.
+- On a phone three tables side by side are too small to read whole. The fit takes `leastScale`:
+  it opens no farther out than the zoom at which most of the marks' text shows whole
+  (markNodes' `readableScale()`), at the drawing's middle, and the rest is a pan away. The
+  database, the knowledge graph, SBGN, the org chart and the busbar open larger on a phone. The
+  org chart's outer cards and the busbar's left names now run a few pixels past the screen's
+  edges.
+
