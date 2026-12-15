@@ -490,6 +490,10 @@ test('marks: shapes that links end at, by their end name, and several of one nam
       [['left', -5, 0, 1, 1, 'disc'], ['right', 5, 0, 1, 1, 'disc']], 'both shapes of the name, from the middle of the port');
     var tab = marks.end(node, 'out')[0];
     t.same([tab.x, tab.y, tab.radius], [0, -1.5, 0.25], 'under the row (y points up), and a box has its corner radius');
+    t.same(ids.map(function (end) { return end.facing; }), [[-1, 0], [1, 0]], 'an end faces out of the side of the port it is on');
+    t.same(tab.facing, [0, -1], 'one under it faces down');
+    t.same(m.facingOf(0, 0, 5, 1), [0, 0], 'one in the middle faces no way');
+    t.same(m.facingOf(4, 0.9, 5, 1), [0, 1], 'one near a corner faces out of the side it is nearer');
     t.throws(function () { marks.end(node, 'name'); }, /Node t has no end name. Its ends: id, out/, 'a name it does not have lists those it has');
     t.throws(function () { marks.end({id: 'p', data: {plain: true}}, 'id'); }, /Node p has no end id. None of its shapes has an end name \(shape\(kind, \{end: name\}\)\)/);
     t.throws(function () { m.shape('disc', {end: 3}); }, /end is the name links know this shape by, a string, not 3/);

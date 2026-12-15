@@ -43,8 +43,9 @@
 //   'ellipse', 'diamond', 'hexagon', 'triangle') and `nodeCorner` (0.25, how round a box's
 //   corners are, or `node => that`), as in the view. `linkArrow` (true, 'to', 'from', 'both', or `link => one of
 //   those`), `linkWidth` (the style's without it), `linkDash`, `linkArrowSize`, `linkGap` and
-//   `linkPath`, as in the view too (a length in scene units is as many pixels as a unit is in the
-//   link's middle; a link that bends has its inner control points in `curve`).
+//   `linkPath` and `linkCorner`, as in the view too (a length in scene units is as many pixels as
+//   a unit is in the link's middle; a link that bends has its inner control points in `curve`,
+//   and an elbow its pieces in `route`).
 // - `names` (true): the names in the boxes, as the names module writes them; or its options
 //   (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). false: boxes without names.
 // - `background`: false leaves the picture see-through (the colors still suit the style's
@@ -89,6 +90,7 @@ const DEFAULTS = {
   linkDash: null,
   linkGap: 0,
   linkPath: null,
+  linkCorner: null,
   names: true,
   background: undefined,
   labels: false,
@@ -323,7 +325,7 @@ export function createPicture(graph, layout, options = {}) {
     // as it is in the middle of the link
     let look = linkLook({linkWidth: settings.linkWidth === undefined ? style.linkWidth : settings.linkWidth, linkArrowSize: settings.linkArrowSize, linkDash: settings.linkDash});
     let gap = gapOf(settings.linkGap);
-    let paths = linkPaths(settings.linkPath);
+    let paths = linkPaths(settings.linkPath, settings.linkCorner);
     let own = new Float32Array(4), bend = new Float32Array(4);
     for (let i = 0; i < links.length; ++i) {
       let a = from[i], b = to[i];
@@ -340,7 +342,7 @@ export function createPicture(graph, layout, options = {}) {
       let code = arrow ? arrow(links[i]) : 0;
       // From border to border, and nothing when the two nodes leave no room between them
       let path = paths.constant || (paths.of(links[i], bend, 0), bend);
-      let cut = cutLink(outlineOf(a), outlineOf(b), code, headPixels(values[1], lineWidth, unit), lineWidth, pixelsOf(gap, unit), path);
+      let cut = cutLink(outlineOf(a), outlineOf(b), code, headPixels(values[1], lineWidth, unit), lineWidth, pixelsOf(gap, unit), path, pixelsOf(path[1], unit));
       if (!cut) continue;
       Object.assign(item, cut);
       picture.links.push(item);

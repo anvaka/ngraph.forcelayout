@@ -610,10 +610,20 @@ function lay(port, loose) {
     framed = under + inside.length;
   }
   if (loose) return {result: {marks, room}, marks: all};
+  for (let name in ends) ends[name].forEach(end => { end.facing = facingOf(end.x, end.y, port.sides[0] / 2, port.sides[1] / 2); });
   return {
     result: {port: {kind: port.kind, size: port.sides.slice(), color: port.color, radius: radiusOf(port), stroke: port.stroke}, marks, under, framed, room, ends},
     marks: all
   };
+}
+
+// The way an end at x, y from the port's middle faces, y up: out of the side of the port's box it
+// is nearest (half `hx` wide, `hy` high), or [0, 0] at the middle, where it faces no way
+export function facingOf(x, y, hx, hy) {
+  let sx = Math.sign(x), sy = Math.sign(y);
+  if (!sx && !sy) return [0, 0];
+  if (!sy || (sx && hx - Math.abs(x) <= hy - Math.abs(y))) return [sx, 0];
+  return [0, sy];
 }
 
 // The middle of the box around `marks` (leaves whose relations have run)

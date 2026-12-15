@@ -75,18 +75,28 @@ export function linkLook(settings) {
 // A straight link's path: the control points of a cubic that runs along the link evenly
 export const STRAIGHT = [1 / 3, 0, 2 / 3, 0];
 
+// Paths that follow the ways a link's ends face (see linkRoute() of arrows.js), by the code in
+// the first of their four floats. (A path of points has 1/3 there, so the two never mix.)
+export const ROUTES = {curve: -1, elbow: -2};
+// The radius of an elbow's corners in CSS pixels, without linkCorner
+export const CORNER = 6;
+
 /**
  * The path of a link as the GPU takes it: the two inner control points of a cubic Bézier from its
  * from end (0, 0) to its to end (1, 0), each as a share along the way between them and a share of
  * that length to the left. `points` are where the link runs through, in the same terms: none
- * (null, [], a straight link), one or two. `what` names the value in an error.
+ * (null, [], a straight link), one or two. Or `'curve'` and `'elbow'`, which follow the ways the
+ * link's ends face: [ROUTES.curve, 0, 0, 0], and [ROUTES.elbow, corner, 0, 0], where `corner` is
+ * the radius of its corners as lengthOf() gives it. `what` names the value in an error.
  */
-export function pathOf(points, what = 'linkPath') {
+export function pathOf(points, what = 'linkPath', corner = CORNER) {
   if (points === undefined || points === null) return STRAIGHT.slice();
+  if (points === 'curve') return [ROUTES.curve, 0, 0, 0];
+  if (points === 'elbow') return [ROUTES.elbow, corner, 0, 0];
   let ok = Array.isArray(points) && points.length <= 2 &&
     points.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) && point[0] > 0 && point[0] < 1);
   if (ok && points.length === 2 && !(points[0][0] < points[1][0])) ok = false;
-  if (!ok) throw new Error(`${what} is null (straight) or one or two points the link runs through, [along, across]: along a share of the way from its from end to its to end, between 0 and 1 (and in order); across a share of that length to the left. Not ${show(points)}`);
+  if (!ok) throw new Error(`${what} is null (straight), 'curve', 'elbow', or one or two points the link runs through, [along, across]: along a share of the way from its from end to its to end, between 0 and 1 (and in order); across a share of that length to the left. Not ${show(points)}`);
   if (!points.length) return STRAIGHT.slice();
   if (points.length === 1) {
     // A quadratic through the point where its parameter is the point's share, raised to a cubic
@@ -107,25 +117,35 @@ export function pathOf(points, what = 'linkPath') {
 
 /**
  * linkPath as the view reads it: `constant`, the path of every link (four floats), or `of(link,
- * out, at)`, which writes each link's. `curved`: whether some link may bend
+ * out, at)`, which writes each link's. `curved`: whether some link may bend; `routed`: whether
+ * some link follows the ways its ends face (null: look at the paths, see isRouted()). `corner` is the
+ * linkCorner option, the radius of an elbow's corners: CSS pixels or {scene: n}
  */
-export function linkPaths(value) {
+export function linkPaths(value, corner) {
+  let round = corner === undefined || corner === null ? CORNER : lengthOf(corner, 'linkCorner');
   if (typeof value !== 'function') {
-    let constant = new Float32Array(pathOf(value));
-    return {constant, of: null, curved: !isStraight(constant, 0)};
+    let constant = new Float32Array(pathOf(value, 'linkPath', round));
+    return {constant, of: null, curved: !isStraight(constant, 0), routed: constant[0] < 0};
   }
   return {
     constant: null,
     curved: true,
+    routed: null,
     of(link, out, at) {
-      out.set(pathOf(value(link), `linkPath of link ${link.fromId} → ${link.toId}`), at);
+      out.set(pathOf(value(link), `linkPath of link ${link.fromId} → ${link.toId}`, round), at);
     }
   };
 }
 
+/** Whether some path of `paths` (four floats each) is a curve or an elbow */
+export function isRouted(paths) {
+  for (let at = 0; at < paths.length; at += 4) if (paths[at] < 0) return true;
+  return false;
+}
+
 /** Whether the path at `at` of `paths` runs straight (along the link, with no turn) */
 export function isStraight(paths, at) {
-  return paths[at + 1] === 0 && paths[at + 3] === 0;
+  return paths[at] >= 0 && paths[at + 1] === 0 && paths[at + 3] === 0;
 }
 
 /** The gap between links and their nodes as the GPU takes it (0: none) */

@@ -63,7 +63,7 @@ test('a link runs through the points of its path', function (t) {
     var p1 = cubicAt(two, 0.25), p2 = cubicAt(two, 0.75);
     t.ok(Math.abs(p1[0] - 0.25) + Math.abs(p1[1] - 0.1) + Math.abs(p2[0] - 0.75) + Math.abs(p2[1] + 0.1) < 1e-9, 'an S through two points');
     t.ok(m.isStraight(new Float32Array(m.pathOf([[0.4, 0]])), 0), 'a point on the line keeps it straight');
-    t.throws(function () { m.pathOf([[1.2, 0]]); }, /linkPath is null \(straight\) or one or two points the link runs through/, 'along is inside the link');
+    t.throws(function () { m.pathOf([[1.2, 0]]); }, /linkPath is null \(straight\), 'curve', 'elbow', or one or two points the link runs through/, 'along is inside the link');
     t.throws(function () { m.pathOf([[0.7, 0], [0.3, 0.1]]); }, /in order/, 'two points in order');
     t.throws(function () { m.pathOf([[0.2, 0], [0.4, 0], [0.6, 0]]); }, /one or two points/, 'no more than two');
     t.throws(function () { m.pathOf(0.3); }, /not number 0.3|Not 0.3/);
@@ -78,6 +78,22 @@ test('a link runs through the points of its path', function (t) {
     t.same(Array.from(out.subarray(0, 4)), Array.from(new Float32Array(m.STRAIGHT)), 'a straight link');
     t.ok(out[5] > 0, 'and one that bends');
     t.throws(function () { each.of({fromId: 'c', toId: 'd', data: [[2, 0]]}, out, 0); }, /linkPath of link c → d is null/, 'the error names the link');
+
+    // Paths that follow the ways the ends face: a code where a path of points has 1/3
+    t.same(m.pathOf('curve'), [m.ROUTES.curve, 0, 0, 0], 'a curve');
+    t.same(m.pathOf('elbow'), [m.ROUTES.elbow, m.CORNER, 0, 0], 'an elbow, with corners of 6 pixels');
+    t.ok(m.ROUTES.curve < 0 && m.ROUTES.elbow < 0 && m.pathOf([[0.3, 0.1], [0.6, 0.2]])[0] > 0, 'never a path of points');
+    t.notOk(m.isStraight(new Float32Array(m.pathOf('curve')), 0), 'neither is straight');
+    t.notOk(m.isStraight(new Float32Array(m.pathOf('elbow')), 0));
+    var elbows = m.linkPaths('elbow', {scene: 2});
+    t.ok(elbows.curved, 'links that bend');
+    t.same(Array.from(elbows.constant), [m.ROUTES.elbow, -2, 0, 0], 'linkCorner in scene units, as lengths are');
+    t.same(Array.from(m.linkPaths('elbow', 0).constant), [m.ROUTES.elbow, 0, 0, 0], 'or 0: sharp');
+    var some = m.linkPaths(function (link) { return link.data; }, 3);
+    some.of({fromId: 'a', toId: 'b', data: 'elbow'}, out, 0);
+    t.same(Array.from(out.subarray(0, 4)), [m.ROUTES.elbow, 3, 0, 0], 'per link too');
+    t.throws(function () { m.linkPaths('elbow', -1); }, /linkCorner is a number of CSS pixels or \{scene: n\}/);
+    t.throws(function () { m.pathOf('arc'); }, /'curve', 'elbow'/);
     t.end();
   });
 });

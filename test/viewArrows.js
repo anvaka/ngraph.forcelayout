@@ -129,6 +129,71 @@ test('a link that bends leaves each node the way it bends, and its head points t
   });
 });
 
+test('an elbow runs in right angles from the way its start faces to the way it comes in', function (t) {
+  return arrows.then(function (m) {
+    // Its points, and that each piece runs along an axis
+    var check = function (route, message) {
+      var p = route.points;
+      for (var i = 1; i < p.length; ++i) {
+        t.ok(Math.abs(p[i][0] - p[i - 1][0]) < 1e-9 || Math.abs(p[i][1] - p[i - 1][1]) < 1e-9, message + ': piece ' + i + ' runs along an axis');
+      }
+      near(t, route.at(0)[0], 0, message + ': it starts where it leaves');
+      var end = route.at(route.long);
+      near(t, Math.hypot(end[0] - p[p.length - 1][0], end[1] - p[p.length - 1][1]), 0, message + ': and ends at its end');
+      return p;
+    };
+    var across = check(m.elbowRoute([10, 4], [1, 0], [1, 0], 1, 2), 'across');
+    t.same(across, [[0, 0], [5, 0], [5, 4], [10, 4]], 'out halfway, over, and on: links between the same two rows share the bend');
+    var around = check(m.elbowRoute([2, 6], [1, 0], [-1, 0], 1, 3), 'around');
+    t.same(around, [[0, 0], [5, 0], [5, 6], [2, 6]], 'two ends that face the same way: out past both, and back in');
+    var behind = check(m.elbowRoute([-10, 6], [1, 0], [1, 0], 1, 2), 'behind');
+    t.same(behind, [[0, 0], [2, 0], [2, 3], [-12, 3], [-12, 6], [-10, 6]], 'an end behind the start: out, over halfway, back past it, and in');
+    var turn = check(m.elbowRoute([5, 5], [1, 0], [0, 1], 1, 2), 'turn');
+    t.same(turn, [[0, 0], [5, 0], [5, 5]], 'one corner when the ways allow it');
+    var under = check(m.elbowRoute([5, -5], [1, 0], [0, 1], 1, 2), 'under');
+    t.same(under, [[0, 0], [2.5, 0], [2.5, -7], [5, -7], [5, -5]], 'or it goes past the end to come in the way it faces');
+    var down = check(m.elbowRoute([4, 10], [0, 1], [0, 1], 1, 2), 'down');
+    t.same(down, [[0, 0], [0, 5], [4, 5], [4, 10]], 'the same when it leaves along y');
+
+    // Round corners: a quadratic in the corner of each right angle, no rounder than the pieces allow
+    t.equal(across.length, 4);
+    var bus = m.elbowRoute([10, 4], [1, 0], [1, 0], 1, 2);
+    t.equal(bus.corners.length, 2);
+    near(t, bus.long, 5 - 1 + 4 - 2 + 5 - 1 + 2 * 1.6232, 'as long as its pieces and its corners', 1e-3);
+    var mid = bus.at(bus.corners[0].from + (bus.corners[0].to - bus.corners[0].from) / 2);
+    near(t, Math.hypot(mid[0] - 4.75, mid[1] - 0.25), 0, 'the middle of a corner is halfway from its point to the middle of its ends', 1e-9);
+    var tight = m.elbowRoute([10, 1], [1, 0], [1, 0], 5, 2);
+    near(t, tight.corners[0].to - tight.corners[0].from, 0.5 * 1.6232, 'a corner no bigger than half the piece between two corners', 1e-3);
+    var sharp = m.elbowRoute([10, 4], [1, 0], [1, 0], 0, 2);
+    near(t, sharp.long, 14, 'a radius of 0: sharp corners');
+    t.end();
+  });
+});
+
+test('a curve or an elbow leaves and enters its nodes along the way the link mostly runs', function (t) {
+  return Promise.all([arrows, shapes, links]).then(function (loaded) {
+    var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS, L = loaded[2];
+    // Two boxes, the second right of the first and lower in the picture (y down)
+    var a = {x: 0, y: 0, kind: K.rect, hx: 10, hy: 5, corner: 0.25};
+    var b = {x: 100, y: 40, kind: K.rect, hx: 10, hy: 5, corner: 0.25};
+    var elbow = m.cutLink(a, b, 0, 10, 2, 0, L.pathOf('elbow'), 4);
+    t.same([elbow.x1, elbow.y1, elbow.x2, elbow.y2], [10, 0, 90, 40], 'from the middle of the side of one to that of the other');
+    t.ok(elbow.route.some(function (piece) { return piece[0] === 'Q'; }), 'with round corners');
+    near(t, elbow.route[0][1], 46, 'the first corner starts its radius before the bend halfway');
+    var headed = m.cutLink(a, b, A.to, 10, 2, 0, L.pathOf('elbow'), 4);
+    t.same([headed.heads[0][0], headed.heads[0][1]], [90, 40], 'a head touches the border');
+    near(t, headed.heads[0][3] + headed.heads[0][5], 80, 'and comes in level, as the last piece runs');
+    near(t, headed.x2, 80, 'the line stops at its base');
+    var tall = m.cutLink(a, {x: 30, y: 100, kind: K.rect, hx: 10, hy: 5, corner: 0.25}, 0, 10, 2, 0, L.pathOf('elbow'), 4);
+    t.same([tall.x1, tall.y1, tall.x2, tall.y2], [0, 5, 30, 95], 'a link that runs mostly down leaves the bottom and comes in at the top');
+    var curve = m.cutLink(a, b, 0, 10, 2, 0, L.pathOf('curve'));
+    t.same([curve.x1, curve.y1, curve.x2, curve.y2], [10, 0, 90, 40], 'a curve leaves and enters at the same points');
+    t.same([curve.curve[1], curve.curve[3]], [0, 40], 'level, the way the ends face');
+    t.ok(curve.curve[0] > 10 && curve.curve[2] < 90);
+    t.end();
+  });
+});
+
 test('a link is cut at the borders of the nodes it points at', function (t) {
   return Promise.all([arrows, shapes]).then(function (loaded) {
     var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS;
@@ -231,6 +296,9 @@ test('a picture has the heads, and the SVG draws them', function (t) {
     t.ok(bent.links[0].curve && !bent.links[1].curve, 'a link that bends has a curve, a straight one has none');
     t.ok(/<path d="M[^"]*C[^"]*"\/>/.test(m.pictureToSVG(bent)) && /<path d="M[^"]*L[^"]*"\/>/.test(m.pictureToSVG(bent)), 'the SVG draws a cubic and a line');
     t.notOk(/polygon/.test(m.pictureToSVG(plain)));
+    var aside = function (node) { return node.id === 'c' ? {x: 160, y: 100} : place[node.id]; };
+    var elbows = m.createPicture(graph, aside, Object.assign({linkPath: 'elbow', linkCorner: 8}, options));
+    t.ok(elbows.links[1].route && /<path d="M[^"]*Q[^"]*"\/>/.test(m.pictureToSVG(elbows)), 'an elbow is lines and corners');
 
     var drawn = m.createPicture(graph, positionOf, Object.assign({linkArrow: true}, options));
     var first = drawn.links[0], second = drawn.links[1];
