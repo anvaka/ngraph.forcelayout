@@ -67,10 +67,10 @@ let making = null;
  *   and stops at its outline. Several shapes of a node may share a name, e.g. a row's port on
  *   its left and on its right: a link ends at the one nearest its other node. The port is where
  *   links end without one.
- * - `layer`, `minPixels`, `name`: as every mark has them (see text()).
+ * - `layer`, `minPixels`, `fadeWith`, `name`: as every mark has them (see text()).
  */
 export function shape(kind = 'disc', options) {
-  let given = optionsOf('shape()', options, ['size', 'color', 'stroke', 'sweep', 'corner', 'end', 'layer', 'minPixels', 'name']);
+  let given = optionsOf('shape()', options, ['size', 'color', 'stroke', 'sweep', 'corner', 'end', 'layer', 'minPixels', 'fadeWith', 'name']);
   if (SHAPES.indexOf(kind) < 0) throw new Error(`Unknown shape ${kind}. Expected one of ${SHAPES.join(', ')}`);
   let mark = createMark('shape', given.name || kind, given);
   mark.kind = kind;
@@ -131,9 +131,12 @@ function strokeOf(stroke, name) {
  *   times that (or [from, full]). A text's size is its font size, a picture's or a shape's its
  *   longer side, in CSS pixels. Without it: markNodes' minPixels for texts, pictureMinPixels for
  *   pictures; shapes are drawn at any size.
+ * - `fadeWith`: another mark of the same look, made before this one: this mark fades out and in
+ *   at the zoom that mark does. A chip, a badge or a leader drops out with its text instead of
+ *   staying as an empty box.
  * - `name`: what errors call it.
  */
-const TEXT_OPTIONS = ['size', 'font', 'weight', 'color', 'ink', 'halo', 'layer', 'minPixels', 'name'];
+const TEXT_OPTIONS = ['size', 'font', 'weight', 'color', 'ink', 'halo', 'layer', 'minPixels', 'fadeWith', 'name'];
 
 export function text(value, options) {
   let given = optionsOf('text()', options, TEXT_OPTIONS);
@@ -178,10 +181,10 @@ function measured(string, given, name) {
  * - `color`: draws the picture in this one color (0xRRGGBBAA or a CSS color). Without it:
  * - `tint`: null (the picture's own colors), 'auto' (one ink that reads on what it is drawn on),
  *   'dark' or 'light'.
- * - `layer`, `minPixels`, `name`: as every mark has them (see text()).
+ * - `layer`, `minPixels`, `fadeWith`, `name`: as every mark has them (see text()).
  */
 export function picture(source, options) {
-  let given = optionsOf('picture()', options, ['size', 'color', 'tint', 'layer', 'minPixels', 'name']);
+  let given = optionsOf('picture()', options, ['size', 'color', 'tint', 'layer', 'minPixels', 'fadeWith', 'name']);
   let mark = createMark('picture', given.name || 'picture', given);
   mark.source = source;
   mark.color = paintOf(given, 'tint', mark);
@@ -459,6 +462,7 @@ export function nodeMarks(look) {
 }
 
 const TURN_VALUES = [false, true, 'readable'];
+const SIDE_VALUES = ['left', 'up'];
 
 /**
  * Marks on links: `look(link)` makes them as a node's look does, and gives where they go on the
@@ -471,6 +475,15 @@ const TURN_VALUES = [false, true, 'readable'];
  *   link, its x along it; 'readable' turns it along the link as it reads, left to right on the
  *   screen, so a text is never upside down (`offset` then goes along that way, and across it
  *   up).
+ * - `clear` (false): true makes `offset` a gap from the mark's edge, not from its middle: the
+ *   mark goes the way the offset goes, as far again as its box reaches back, and at an end of
+ *   the link (`at` 0 or 1) it goes into the link. A text just past a port, or a head whose tip
+ *   touches the node, whatever its size.
+ * - `side` ('left'): where across goes, 'left' of the way the link runs or 'up', toward the
+ *   mark's top (to the right of a line that runs straight up or down): a word above a line
+ *   whichever way the line runs.
+ * - `straight` (false): true puts the mark on the straight line between the link's nodes'
+ *   middles, not on its path: between two curves that bow apart, as a loop's name is.
  * The marks are laid out from the middle of the mark given (of the box around a group's marks).
  * Returns {look, of(link) (a list of {at, offset, turn, marks, room}, as layOut() gives marks
  * and room), refresh(link)}: the marks module's `links` option.
@@ -493,7 +506,7 @@ export function linkMarks(look) {
         let placed = placement(item, list.length > 1 ? `The link look's item ${i + 1}` : 'What the link look gave');
         let {result, marks} = lay(placed.mark, true);
         marks.forEach(mark => tied.add(mark));
-        return {at: placed.at, offset: placed.offset, turn: placed.turn, marks: result.marks, room: result.room};
+        return {at: placed.at, offset: placed.offset, turn: placed.turn, clear: placed.clear, side: placed.side, straight: placed.straight, marks: result.marks, room: result.room};
       });
       let lost = session.marks.filter(mark => !mark.members && mark.type !== 'space' && !tied.has(mark));
       if (lost.length) {
@@ -519,11 +532,11 @@ export function linkMarks(look) {
   };
 }
 
-// {mark, at, offset, turn} of what a link look gave for one place on the link
+// {mark, at, offset, turn, clear, side, straight} of what a link look gave for one place on the link
 function placement(item, what) {
-  if (item && item.type && item.relations) return {mark: item, at: 0.5, offset: [0, 0], turn: false};
-  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`${what} is ${describe(item)}: a mark, or {mark, at, offset, turn}`);
-  let given = optionsOf(what, item, ['mark', 'at', 'offset', 'turn']);
+  if (item && item.type && item.relations) return {mark: item, at: 0.5, offset: [0, 0], turn: false, clear: false, side: 'left', straight: false};
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`${what} is ${describe(item)}: a mark, or {mark, at, offset, turn, clear, side, straight}`);
+  let given = optionsOf(what, item, ['mark', 'at', 'offset', 'turn', 'clear', 'side', 'straight']);
   checkMark(given.mark, `${what}'s mark`);
   let at = given.at === undefined ? 0.5 : given.at;
   if (typeof at !== 'number' || !(at >= 0 && at <= 1)) throw new Error(`${what}: at is a share of the link, from 0 (its from node) to 1 (its to node), not ${describe(given.at)}`);
@@ -531,7 +544,13 @@ function placement(item, what) {
   if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite)) throw new Error(`${what}: offset is [along, across], scene units, not ${describe(given.offset)}`);
   let turn = given.turn === undefined ? false : given.turn;
   if (TURN_VALUES.indexOf(turn) < 0) throw new Error(`${what}: turn is false, true or 'readable', not ${describe(given.turn)}`);
-  return {mark: given.mark, at, offset: offset.slice(), turn};
+  let clear = given.clear === undefined ? false : given.clear;
+  if (typeof clear !== 'boolean') throw new Error(`${what}: clear is true (the offset is a gap from the mark's edge) or false (from its middle), not ${describe(given.clear)}`);
+  let side = given.side === undefined ? 'left' : given.side;
+  if (SIDE_VALUES.indexOf(side) < 0) throw new Error(`${what}: side is 'left' (of the way the link runs) or 'up', where the offset's across goes, not ${describe(given.side)}`);
+  let straight = given.straight === undefined ? false : given.straight;
+  if (typeof straight !== 'boolean') throw new Error(`${what}: straight is true (on the straight line between the link's nodes) or false (on its path), not ${describe(given.straight)}`);
+  return {mark: given.mark, at, offset: offset.slice(), turn, clear, side, straight};
 }
 
 /**
@@ -591,7 +610,7 @@ function lay(port, loose) {
       under = marks.length;
       continue;
     }
-    let out = {type: mark.type, name: mark.name, x, y, width, height, minPixels: mark.minPixels};
+    let out = {type: mark.type, name: mark.name, x, y, width, height, minPixels: mark.minPixels, fadeWith: fadingOf(mark)};
     if (mark.type === 'shape') Object.assign(out, {kind: mark.kind, color: mark.color, radius: radiusOf(mark), stroke: mark.stroke, sweep: mark.sweep});
     else if (mark.type === 'text') Object.assign(out, {string: mark.string, em: mark.em, font: mark.font, weight: mark.weight, color: mark.color, ink: mark.ink, halo: mark.halo, baseline: y + mark.baseline});
     else Object.assign(out, {source: mark.source, color: mark.color, tint: mark.tint});
@@ -694,6 +713,7 @@ function createMark(type, name, given = {}) {
     order: numbered++,
     layer: given.layer === undefined ? 0 : numberOf(given.layer, `${name}'s layer`, true),
     minPixels: given.minPixels === undefined ? null : fadeOf(given.minPixels, name),
+    fadeWith: given.fadeWith === undefined ? null : fadingMark(given, name),
     // [width, height], or null until a relation sizes it (`size` reads it)
     sides: null,
     sizedBy: null,
@@ -735,6 +755,54 @@ const MARK = {
     throw new Error(`${this.name} is sized by ${this.sizedBy ? this.sizedBy.name : 'a relation'}, which runs when the node is laid out: measure its content with textSize(), or place against it with a relation`);
   }
 };
+
+// The mark a new mark fades with (its option fadeWith): a text, a shape or a picture of the
+// same look, and not with minPixels of its own too
+function fadingMark(given, name) {
+  let other = checkMark(given.fadeWith, `${name}'s fadeWith`);
+  if (['text', 'shape', 'picture'].indexOf(other.type) < 0) throw new Error(`${name}'s fadeWith is ${other.name}, a ${other.type}: a mark fades with a text, a shape or a picture`);
+  if (given.minPixels !== undefined) throw new Error(`${name} has minPixels and fadeWith: it fades at its own size or with another mark, not both`);
+  return other;
+}
+
+// How a mark that fades with another (fadeWith) fades: the type and own minPixels of the mark
+// it follows in the end, and how many times larger this mark is than that one, as the view
+// measures them (a text by its font size, a shape or a picture by its longer side). Null when
+// it fades by itself
+function fadingOf(mark) {
+  if (!mark.fadeWith) return null;
+  let measure = one => (one.type === 'text' ? one.em : Math.max(...one.size));
+  let scale = 1, at = mark;
+  while (at.fadeWith) {
+    scale *= measure(at) / measure(at.fadeWith);
+    at = at.fadeWith;
+  }
+  return {type: at.type, minPixels: at.minPixels, scale};
+}
+
+/**
+ * The font size (scene units) that most of the text of laid out nodes (layOut()) has or beats:
+ * half of its characters or more are in texts at least this large. Texts with minPixels of their
+ * own are left out (a detail for up close). 0 without texts. markNodes' readableScale() is the
+ * zoom at which texts of this size show whole
+ */
+export function mostTextSize(laidOuts) {
+  let texts = [], characters = 0;
+  for (let laidOut of laidOuts) {
+    for (let mark of laidOut.marks) {
+      if (mark.type !== 'text' || mark.minPixels !== null || !mark.string || !(mark.em > 0)) continue;
+      texts.push(mark);
+      characters += mark.string.length;
+    }
+  }
+  texts.sort((a, b) => b.em - a.em);
+  let counted = 0;
+  for (let mark of texts) {
+    counted += mark.string.length;
+    if (2 * counted >= characters) return mark.em;
+  }
+  return 0;
+}
 
 // [from, full] CSS pixels from a mark's minPixels: a number fades in up to 1.4 times it
 function fadeOf(value, name) {

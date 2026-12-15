@@ -11,6 +11,7 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "dotparser": "^1.1.1",
     "miserables": "^2.0.0",
     "ngraph.events": "^1.0.0",
     "ngraph.fromdot": "^6.0.0",

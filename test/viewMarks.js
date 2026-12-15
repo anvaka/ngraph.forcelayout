@@ -286,7 +286,7 @@ test('marks: colors are numbers or CSS, a text takes a color instead of an ink, 
     var label = m.text('hi', {color: '#336699'});
     t.equal(label.color, 0x336699ff, 'a text in a color of its own');
     t.throws(function () { m.text('hi', {color: '#000', ink: 'dark'}); }, /a color or an ink, not both/);
-    t.throws(function () { m.text('hi', {colour: '#000'}); }, /text\(\) has no option colour. Its options: size, font, weight, color, ink, halo, layer, minPixels, name/);
+    t.throws(function () { m.text('hi', {colour: '#000'}); }, /text\(\) has no option colour. Its options: size, font, weight, color, ink, halo, layer, minPixels, fadeWith, name/);
     t.throws(function () { m.pin(m.text('a'), m.shape('disc', {size: 1}), 'top', {offest: [1, 0]}); }, /pin\(\) has no option offest/);
     t.throws(function () { m.picture('x', {tint: 'red'}); }, /For a color of your own, give color/);
     t.equal(m.picture('x', {color: '#fff'}).color, 0xffffffff, 'a picture in one color');
@@ -429,6 +429,45 @@ test('marks: a shape takes a stroke, a dash and a sweep; a text a halo and a siz
   });
 });
 
+test('marks: a chip fades with its text', function (t) {
+  return compose.then(function (m) {
+    var port = m.shape('disc', {size: 4});
+    var words = m.text('late', {size: 2, name: 'words'});
+    var chip = m.around(m.shape('pill', {color: '#f2a33a', name: 'chip', fadeWith: words}), words, [1, 0.5]);
+    var stem = m.shape('rect', {size: [0.5, 2], name: 'stem', fadeWith: chip});
+    var count = m.text('3', {size: 1, minPixels: 8, name: 'count'});
+    m.pin(chip, port, 'top');
+    m.pin(stem, chip, 'bottom');
+    m.pin(m.around(m.shape('disc', {name: 'badge', fadeWith: count}), count, 0.5), port, 'right');
+    var laid = m.layOut(port);
+    var c = markOf(laid, 'chip');
+    t.same(c.fadeWith, {type: 'text', minPixels: null, scale: c.width / 2}, "the chip fades as its text does, at its own size: the module's thresholds times its longer side over the font size");
+    var s = markOf(laid, 'stem');
+    t.same(s.fadeWith.type, 'text', 'a stem that fades with the chip fades with its text');
+    t.ok(Math.abs(s.fadeWith.scale - 2 / 2) < 1e-9, 'scaled by its own longer side');
+    t.same(markOf(laid, 'badge').fadeWith.minPixels, [8, 11.2], "a text's own minPixels are followed too");
+    t.equal(markOf(laid, 'words').fadeWith, null, 'a text fades by itself');
+    t.throws(function () { m.shape('rect', {size: 1, minPixels: 3, fadeWith: m.text('x')}); }, /has minPixels and fadeWith/);
+    t.throws(function () { m.shape('rect', {size: 1, fadeWith: m.group(m.text('x'))}); }, /fades with a text, a shape or a picture/);
+    t.throws(function () { m.shape('rect', {size: 1, fadeWith: 'words'}); }, /fadeWith is string words, not a mark/);
+    t.end();
+  });
+});
+
+test('marks: the font size most of the text has', function (t) {
+  return compose.then(function (m) {
+    var card = m.shape('rect', {size: [20, 6]});
+    m.pin(m.text('public.orders', {size: 2, name: 'title'}), card, 'inside-top');
+    m.pin(m.text('user_id uuid status', {size: 1, name: 'rows'}), card, 'center');
+    m.pin(m.text('98.1k', {size: 0.5, name: 'badge'}), card, 'inside-right');
+    m.pin(m.text('only up close, a long footnote', {size: 0.2, minPixels: 20, name: 'note'}), card, 'bottom');
+    var laid = m.layOut(card);
+    t.equal(m.mostTextSize([laid]), 1, "half of the characters are in texts this large or larger: the rows, not the badge's digits");
+    t.equal(m.mostTextSize([m.layOut(m.shape('disc', {size: 2}))]), 0, 'none without texts');
+    t.end();
+  });
+});
+
 test('marks: a shape that nothing sizes is named', function (t) {
   return compose.then(function (m) {
     var port = m.shape('disc', {size: 2});
@@ -521,6 +560,12 @@ test('marks: marks on links are laid out from the middle of the mark given, and 
     t.equal(placed[0].marks[0].y, 0);
     t.ok(placed[0].marks[2].x > placed[0].marks[0].width / 2, 'the badge to its right');
     t.same([placed[1].at, placed[1].offset, placed[1].turn], [0, [1, 0.8], 'readable']);
+    t.same([placed[0].clear, placed[0].side, placed[0].straight], [false, 'left', false], 'offsets from the middle, across to the left, on the path');
+    var placedOther = m.linkMarks(function () {
+      return {mark: m.text('Yes', {name: 'yes'}), at: 0, offset: [2, 0.4], clear: true, side: 'up', straight: true};
+    }).of(link)[0];
+    t.same([placedOther.clear, placedOther.side, placedOther.straight], [true, 'up', true], 'or from its edge, up, on the line between the nodes');
+    t.equal(placedOther.room.length, 4, 'the box the shaders clear the gap by');
     links.of(link);
     t.equal(calls, 1, 'laid out once per link');
     links.refresh(link);
@@ -540,8 +585,11 @@ test('marks: marks on links are laid out from the middle of the mark given, and 
     t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), at: 2}; }).of(link); }, /Link a → b: What the link look gave: at is a share of the link, from 0 \(its from node\) to 1/);
     t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), turn: 'up'}; }).of(link); }, /turn is false, true or 'readable'/);
     t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), offset: 1}; }).of(link); }, /offset is \[along, across\]/);
-    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), size: 1}; }).of(link); }, /has no option size. Its options: mark, at, offset, turn/);
-    t.throws(function () { m.linkMarks(function () { return [m.text('x'), 5]; }).of(link); }, /The link look's item 2 is number 5: a mark, or \{mark, at, offset, turn\}/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), size: 1}; }).of(link); }, /has no option size. Its options: mark, at, offset, turn, clear, side, straight/);
+    t.throws(function () { m.linkMarks(function () { return [m.text('x'), 5]; }).of(link); }, /The link look's item 2 is number 5: a mark, or \{mark, at, offset, turn, clear, side, straight\}/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), clear: 1}; }).of(link); }, /clear is true \(the offset is a gap from the mark's edge\) or false/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), side: 'right'}; }).of(link); }, /side is 'left' \(of the way the link runs\) or 'up'/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), straight: 'yes'}; }).of(link); }, /straight is true \(on the straight line between the link's nodes\) or false/);
     t.throws(function () { m.linkMarks(function () { m.text('lost', {name: 'lost'}); return m.text('kept'); }).of(link); }, /lost was made but not given/);
     t.throws(function () { m.linkMarks(function () { return m.shape('disc', {size: 1, end: 'x'}); }).of(link); }, /is on a link: an end name is for the shapes of a node/);
     t.throws(function () { m.linkMarks(5); }, /linkMarks\(\) needs a function look\(link\)/);

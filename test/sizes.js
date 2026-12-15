@@ -506,6 +506,116 @@ test('a layout with rooms settles without overlaps, and nodes without a room kee
 // What the WebGPU planner says about these stages is in modules/gpu/test/sizes.js: loading the
 // GPU module here would count its files in the coverage of this run.
 
+test('turn() stands a drawing up in a frame of its shape', function (t) {
+  return sizes.then(function (addSizes) {
+    // Three tables in a row: wide boxes, each with its name above it (a room off its middle)
+    var graph = createGraph();
+    graph.addLink(1, 2);
+    graph.addLink(2, 3);
+    var layout = createLayout(graph, { springLength: 10 });
+    var s = addSizes(layout, { size: function () { return [18, 10]; }, room: function () { return [-9, -5, 9, 9]; }, margin: 2 });
+    [[-40, -10], [0, 0], [40, 10]].forEach(function (p, i) { layout.setNodePosition(i + 1, p[0], p[1]); });
+    settle(layout);
+    // How many pixels a unit takes when the boxes are fitted into a frame
+    var scaleIn = function (width, height) {
+      var left = Infinity, right = -Infinity, low = Infinity, high = -Infinity;
+      graph.forEachNode(function (node) {
+        var p = layout.getNodePosition(node.id);
+        left = Math.min(left, p.x - 9); right = Math.max(right, p.x + 9);
+        low = Math.min(low, p.y - 5); high = Math.max(high, p.y + 9);
+      });
+      return Math.min(width / (right - left), height / (high - low));
+    };
+    // First it lies down along a wide screen, then it stands up on a phone
+    s.turn(900 / 640);
+    t.equal(s.turn([900, 640]), 0, 'a drawing that was turned to a frame stays in it');
+    var before = scaleIn(390, 792);
+    var angle = s.turn([390, 792]);
+    t.ok(Math.abs(angle) > 0.3, 'on a phone held upright it turns: ' + (angle * 180 / Math.PI).toFixed(0) + ' degrees');
+    t.ok(scaleIn(390, 792) > 1.5 * before, 'and shows larger: ' + before.toFixed(1) + ' to ' + scaleIn(390, 792).toFixed(1) + ' px a unit');
+    t.equal(s.overlaps(), 0, 'no boxes overlap after it');
+    t.equal(s.turn([390, 792]), 0, 'turned once, it stays');
+    t.ok(layout.step(), 'the springs and the repulsion did not change: the layout is still settled');
+
+    layout.pinNode(graph.getNode(1), true);
+    t.equal(s.turn([792, 390]), 0, 'a pinned node holds it');
+    t.throws(function () { s.turn(0); }, /shape of the frame/);
+    t.throws(function () { s.turn([390]); }, /shape of the frame/);
+
+    var deep = createGraph();
+    deep.addLink(1, 2);
+    var layout3 = createLayout(deep, { dimensions: 3 });
+    t.equal(addSizes(layout3, { size: function () { return 2; } }).turn(0.5), 0, 'in 3D the camera turns, not the layout');
+  });
+});
+
+test('pack() brings the parts of a graph together, each whole', function (t) {
+  return sizes.then(function (addSizes) {
+    // A chain, a pair and two lone nodes, a long way apart, as a force layout leaves them
+    var graph = createGraph();
+    graph.addLink(1, 2);
+    graph.addLink(2, 3);
+    graph.addLink(4, 5);
+    graph.addNode(6);
+    graph.addNode(7);
+    var layout = createLayout(graph, { springLength: 10 });
+    var s = addSizes(layout, { size: function () { return [8, 4]; }, margin: 1, separate: false });
+    var start = { 1: [0, 0], 2: [20, 0], 3: [40, 0], 4: [500, 300], 5: [500, 320], 6: [-400, 900], 7: [800, -700] };
+    Object.keys(start).forEach(function (id) { layout.setNodePosition(Number(id), start[id][0], start[id][1]); });
+    var parts = [[1, 2, 3], [4, 5], [6], [7]];
+    var at = function (id) { var p = layout.getNodePosition(id); return [p.x, p.y]; };
+    var boxOf = function (part) {
+      var box = [Infinity, Infinity, -Infinity, -Infinity];
+      part.forEach(function (id) {
+        var p = at(id);
+        box = [Math.min(box[0], p[0] - 4), Math.min(box[1], p[1] - 2), Math.max(box[2], p[0] + 4), Math.max(box[3], p[1] + 2)];
+      });
+      return box;
+    };
+    var all = function () { return boxOf([1, 2, 3, 4, 5, 6, 7]); };
+
+    t.equal(s.pack([900, 640]), 4, 'four parts');
+    var box = all();
+    t.ok(box[2] - box[0] < 120 && box[3] - box[1] < 80, 'they are close now: ' + (box[2] - box[0]).toFixed(0) + ' by ' + (box[3] - box[1]).toFixed(0));
+    t.ok((box[2] - box[0]) / (box[3] - box[1]) > 1, 'and wider than tall, as the frame is');
+    parts.forEach(function (part) {
+      var dx = at(part[0])[0] - start[part[0]][0], dy = at(part[0])[1] - start[part[0]][1];
+      t.ok(part.every(function (id) { return Math.abs(at(id)[0] - start[id][0] - dx) < 1e-9 && Math.abs(at(id)[1] - start[id][1] - dy) < 1e-9; }), 'part ' + part.join('-') + ' moved whole');
+    });
+    var apart = true;
+    for (var i = 0; i < parts.length; i++) {
+      for (var j = i + 1; j < parts.length; j++) {
+        var a = boxOf(parts[i]), b = boxOf(parts[j]);
+        var gapX = Math.max(b[0] - a[2], a[0] - b[2]), gapY = Math.max(b[1] - a[3], a[1] - b[3]);
+        if (Math.max(gapX, gapY) < 10 - 1e-9) apart = false;
+      }
+    }
+    t.ok(apart, 'every two parts are at least the spring length apart');
+    t.equal(s.overlaps(), 0, 'nothing overlaps');
+    var tall = s.pack([390, 792]);
+    box = all();
+    t.ok(tall === 4 && (box[3] - box[1]) > (box[2] - box[0]), 'for a phone held upright they stand in a column');
+    t.equal(s.pack(1, { gap: 2 }), 4, 'a gap of its own');
+
+    graph.removeNode(6);
+    graph.removeNode(7);
+    graph.addLink(3, 4);
+    // (the layout reads a change of the graph when it steps)
+    layout.step();
+    t.equal(s.pack(), 0, 'one part: nothing moves');
+    graph.addNode(8);
+    layout.step();
+    layout.pinNode(graph.getNode(1), true);
+    t.equal(s.pack(), 0, 'a pinned node holds the parts where they are');
+    t.throws(function () { s.pack(0); }, /shape of the frame/);
+    t.throws(function () { s.pack(1, { gap: -1 }); }, /gap between the parts/);
+    var deep = createGraph();
+    deep.addNode(1);
+    deep.addNode(2);
+    t.equal(addSizes(createLayout(deep, { dimensions: 3 }), { size: function () { return 2; } }).pack(), 0, 'not in 3D');
+  });
+});
+
 test('sizes are checked', function (t) {
   return sizes.then(function (addSizes) {
     var layoutOf = function () {

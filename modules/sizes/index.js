@@ -50,6 +50,11 @@
  *  - springs of a node as long as the ring that its neighbors need to stand side by side: a
  *    tenth fewer overlaps on a graph with hubs, and a larger drawing that is no better.
  */
+// The angles turn() tries: every degree of a half turn, the smallest first (a turn by 180
+// degrees takes the same room, and turns the drawing upside down)
+const ANGLES = [0];
+for (let d = 1; d <= 90; d++) ANGLES.push(d, -d);
+
 export default function addSizes(layout, options = {}) {
   const simulator = layout.simulator;
   const graph = layout.graph;
@@ -144,6 +149,29 @@ export default function addSizes(layout, options = {}) {
      * when the module is added, unless it was added with `spread: false`.
      */
     spread,
+
+    /**
+     * Turns the drawing about its middle to the angle at which it shows largest in a frame of
+     * the given shape: `width / height`, or `[width, height]`. A force layout has no up, so on a
+     * phone held upright a drawing that settled wide stands up, and on a wide screen a tall one
+     * lies down. Only the positions turn: boxes and rooms stay level, so names still read, and
+     * the nodes are separated again afterwards. The springs and the repulsion don't change with a
+     * turn, so a settled layout stays settled. It turns only when that shows the drawing at least
+     * `gain` (1.1) times larger, and not in 3D or with pinned nodes. Returns the angle it turned,
+     * in radians (counterclockwise).
+     */
+    turn,
+
+    /**
+     * Brings together the parts of the graph that no link joins (its connected components). A
+     * force layout pushes them apart without end: a file of a code base whose folders don't
+     * import each other settles as islands a screen apart. Each part moves as a whole, so it
+     * keeps its shape, and they go in rows, the tallest first, left to right and top to bottom,
+     * `gap` apart (the layout's spring length), in the row width that shows them largest in a
+     * frame of the given shape (`width / height`, or `[width, height]`; 1 without it). Not in 3D
+     * or with pinned nodes. Returns the number of parts it packed (0 when it moved nothing).
+     */
+    pack,
 
     /** 'grid' or 'levels': how the CPU finds the close pairs of the push now; null when there is no push */
     pairs: () => pushes,
@@ -368,6 +396,153 @@ export default function addSizes(layout, options = {}) {
     putBack(pos, shift);
     store.changed('pos');
     return factor;
+  }
+
+  function turn(frame, { gain = 1.1 } = {}) {
+    const ratio = Array.isArray(frame) ? frame[0] / frame[1] : frame;
+    if (!(ratio > 0 && ratio < Infinity)) throw new Error('turn() takes the shape of the frame: width / height, or [width, height]');
+    const n = store.n;
+    if (D !== 2 || n < 2) return 0;
+    const pinned = store.pinned;
+    for (let row = 0; row < n; row++) if (pinned[row]) return 0;
+    const pos = store.pos;
+    const { half, shift } = apart();
+    let cx = 0, cy = 0;
+    for (let row = 0; row < n; row++) {
+      cx += pos[row * 2] / n;
+      cy += pos[row * 2 + 1] / n;
+    }
+    // How large the drawing shows in the frame when its positions are turned by `angle`: the
+    // box around the rooms, each at its turned position and as level as it was
+    const scaleAt = angle => {
+      const cos = Math.cos(angle), sin = Math.sin(angle);
+      let left = Infinity, right = -Infinity, low = Infinity, high = -Infinity;
+      for (let row = 0; row < n; row++) {
+        const dx = pos[row * 2] - cx, dy = pos[row * 2 + 1] - cy;
+        const x = cx + dx * cos - dy * sin + (shift ? shift[row * 2] : 0);
+        const y = cy + dx * sin + dy * cos + (shift ? shift[row * 2 + 1] : 0);
+        left = Math.min(left, x - half[row * 2]);
+        right = Math.max(right, x + half[row * 2]);
+        low = Math.min(low, y - half[row * 2 + 1]);
+        high = Math.max(high, y + half[row * 2 + 1]);
+      }
+      return Math.min(ratio / Math.max(right - left, 1e-9), 1 / Math.max(high - low, 1e-9));
+    };
+    const now = scaleAt(0);
+    let best = 0, largest = now;
+    // (a degree that shows it barely larger than a smaller turn does is not worth taking)
+    for (const degrees of ANGLES) {
+      const scale = scaleAt(degrees * Math.PI / 180);
+      if (scale > largest * 1.01) {
+        largest = scale;
+        best = degrees;
+      }
+    }
+    if (largest < gain * now) return 0;
+    const angle = best * Math.PI / 180;
+    const cos = Math.cos(angle), sin = Math.sin(angle);
+    for (let row = 0; row < n; row++) {
+      const dx = pos[row * 2] - cx, dy = pos[row * 2 + 1] - cy;
+      pos[row * 2] = cx + dx * cos - dy * sin;
+      pos[row * 2 + 1] = cy + dx * sin + dy * cos;
+    }
+    store.changed('pos');
+    separate();
+    return angle;
+  }
+
+  function pack(frame = 1, { gap } = {}) {
+    const ratio = Array.isArray(frame) ? frame[0] / frame[1] : frame;
+    if (!(ratio > 0 && ratio < Infinity)) throw new Error('pack() takes the shape of the frame: width / height, or [width, height]');
+    const space = gap === undefined ? simulator.settings.springLength : gap;
+    if (!(space >= 0 && space < Infinity)) throw new Error('The gap between the parts should be a finite number that is not negative');
+    const n = store.n;
+    if (D !== 2 || n < 2) return 0;
+    const pinned = store.pinned;
+    for (let row = 0; row < n; row++) if (pinned[row]) return 0;
+    const bodies = simulator.bodies;
+    const rowOf = new Map();
+    for (let row = 0; row < n; row++) rowOf.set(bodies[row].id, row);
+    // The parts: rows joined by links, each named by one of its rows
+    const parent = new Int32Array(n);
+    for (let row = 0; row < n; row++) parent[row] = row;
+    const find = row => {
+      while (parent[row] !== row) row = parent[row] = parent[parent[row]];
+      return row;
+    };
+    graph.forEachLink(link => {
+      const a = rowOf.get(link.fromId), b = rowOf.get(link.toId);
+      if (a !== undefined && b !== undefined) parent[find(a)] = find(b);
+    });
+    const byRoot = new Map();
+    const pos = store.pos;
+    const { half, shift } = apart();
+    for (let row = 0; row < n; row++) {
+      const root = find(row);
+      let part = byRoot.get(root);
+      if (!part) byRoot.set(root, part = { rows: [], left: Infinity, right: -Infinity, low: Infinity, high: -Infinity });
+      part.rows.push(row);
+      const x = pos[row * 2] + (shift ? shift[row * 2] : 0), y = pos[row * 2 + 1] + (shift ? shift[row * 2 + 1] : 0);
+      part.left = Math.min(part.left, x - half[row * 2]);
+      part.right = Math.max(part.right, x + half[row * 2]);
+      part.low = Math.min(part.low, y - half[row * 2 + 1]);
+      part.high = Math.max(part.high, y + half[row * 2 + 1]);
+    }
+    if (byRoot.size < 2) return 0;
+    // The tallest first, then the widest (next fit by decreasing height)
+    const parts = [...byRoot.values()];
+    parts.forEach(part => {
+      part.width = part.right - part.left + space;
+      part.height = part.high - part.low + space;
+    });
+    parts.sort((a, b) => b.height - a.height || b.width - a.width);
+    // Where each part goes in rows no wider than `width`: the left of its box, and its top
+    // below the top of the first row (y grows up)
+    const place = width => {
+      const at = [];
+      let x = 0, top = 0, rowHeight = 0, widest = 0;
+      for (const part of parts) {
+        if (x > 0 && x + part.width > width) {
+          top += rowHeight;
+          x = 0;
+          rowHeight = 0;
+        }
+        at.push([x, top]);
+        x += part.width;
+        widest = Math.max(widest, x);
+        rowHeight = Math.max(rowHeight, part.height);
+      }
+      // (without the gap after the last part of a row and under the last row)
+      return { at, width: widest - space, height: top + rowHeight - space };
+    };
+    // The row width that shows them largest in the frame: from the widest part to all in a row
+    let total = 0, widest = 0;
+    parts.forEach(part => {
+      total += part.width;
+      widest = Math.max(widest, part.width);
+    });
+    let best = null, largest = -Infinity;
+    for (let i = 0; i <= 40; i++) {
+      const tried = place(widest * Math.pow(total / widest, i / 40) * (1 + 1e-9));
+      const scale = Math.min(ratio / tried.width, 1 / tried.height);
+      if (scale > largest * (1 + 1e-9)) {
+        largest = scale;
+        best = tried;
+      }
+    }
+    // They stay about the middle of the largest part
+    const first = parts[0];
+    const left0 = (first.left + first.right) / 2 - best.width / 2, top0 = (first.low + first.high) / 2 + best.height / 2;
+    parts.forEach((part, i) => {
+      const dx = left0 + best.at[i][0] - part.left;
+      const dy = top0 - best.at[i][1] - part.high;
+      for (const row of part.rows) {
+        pos[row * 2] += dx;
+        pos[row * 2 + 1] += dy;
+      }
+    });
+    store.changed('pos');
+    return parts.length;
   }
 
   function onStable(isStable) {

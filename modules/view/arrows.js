@@ -24,6 +24,8 @@ export const ARROWS = {none: 0, to: 1, from: 2, both: 3};
 export const HEAD_WIDTH = 0.75;
 // How many shapes of a node one end of a link may choose from (linkEnd names them)
 export const MOST_ENDS = 16;
+// Up to how many pairs of ends a link whose ends face a way tries them all (endPair())
+const ALL_PAIRS = 16;
 // How far, in CSS pixels, an elbow goes out from a node before it turns back past it, at least
 const STUB = 12;
 
@@ -127,9 +129,12 @@ function cutCubic(q, arrow, size, linkWidth, gap) {
   if (!(visible > 0)) return null;
   let head = arrow ? headLength(size, visible, linkWidth) : 0;
   let atFrom = head > 0 && (arrow === ARROWS.from || arrow === ARROWS.both), atTo = head > 0 && (arrow === ARROWS.to || arrow === ARROWS.both);
-  // (pixels into t by how fast the curve runs at each end)
+  // (pixels into t by how fast the curve runs at each end, and the heads measured: see
+  // fitHead())
   let speed0 = Math.hypot(...slopeAt(q, 0)), speed1 = Math.hypot(...slopeAt(q, 1));
   let t0 = (gap + (atFrom ? head : 0)) / speed0, t1 = 1 - (gap + (atTo ? head : 0)) / speed1;
+  if (atFrom) t0 = fitHead(q, gap / speed0, t0, head);
+  if (atTo) t1 = fitHead(q, 1 - gap / speed1, t1, head);
   let heads = [];
   // A head runs from where the line stops to its tip, past the gap
   let headAt = (tipAt, baseAt) => {
@@ -148,6 +153,21 @@ function cutCubic(q, arrow, size, linkWidth, gap) {
   return {x1: p0[0], y1: p0[1], x2: p3[0], y2: p3[1], heads, curve: [p1[0], p1[1], p2[0], p2[1]]};
 }
 
+// Where a head of `head` pixels that ends at t = tipAt begins: from a first guess baseAt, moved
+// twice by how far off the head's length is there. Pixels into t by the curve's speed at its end
+// is a good guess while the curve runs on evenly, and far off where it bends hard near the end:
+// the head then reached as far as that wrong t, several times its size. (fitHeads in the shaders)
+function fitHead(q, tipAt, baseAt, head) {
+  let tip = bezierAt(q, tipAt);
+  for (let i = 0; i < 2; ++i) {
+    let base = bezierAt(q, baseAt);
+    let long = Math.hypot(base[0] - tip[0], base[1] - tip[1]);
+    if (!(long > 1e-9)) break;
+    baseAt = tipAt + (baseAt - tipAt) * head / long;
+  }
+  return Math.min(1, Math.max(0, baseAt));
+}
+
 // A link whose path follows the ways its ends face (linkRoute() of the shaders). In a picture its
 // ends are its nodes, which face each other along the way the link mostly runs. `corner`: the
 // radius of an elbow's corners in pixels
@@ -163,7 +183,8 @@ function cutRoute(from, to, arrow, size, linkWidth, gap, path, corner) {
   let apart = Math.hypot(b1[0] - b0[0], b1[1] - b0[1]);
   if (!(apart > 0)) return null;
   if (path[0] === ROUTES.curve) {
-    let out = apart / 2;
+    // (as curveReach() of the shaders: half as far as the other end lies along the way an end faces)
+    let out = Math.max(Math.abs((b1[0] - b0[0]) * face0[0] + (b1[1] - b0[1]) * face0[1]) / 2, STUB);
     return cutCubic([b0, [b0[0] + face0[0] * out, b0[1] + face0[1] * out], [b1[0] + face1[0] * out, b1[1] + face1[1] * out], b1], arrow, size, linkWidth, gap);
   }
   let route = elbowRoute([b1[0] - b0[0], b1[1] - b0[1]], face0, face0, corner, Math.max(2 * corner, STUB));
@@ -308,8 +329,8 @@ function reach(node, ux, uy) {
  * room); and `endShapes`, the shapes links end at when not at their nodes, two texels each (x, y
  * from the node's middle, width, height; the outline as nodes have it, and the way the shape
  * faces, y up), of which a link's `places` say the first and how many there are at its from
- * node, then at its to node (0 shapes: the node). Of those the link takes the two nearest each
- * other (endPair()).
+ * node, then at its to node (0 shapes: the node). Of those the link takes the pair that costs
+ * least (endPair()).
  *
  * A link runs along a cubic Bézier from its from end to its to end (the middle of a node, or a
  * shape of it), whose inner control points its `path` gives in the link's own terms (see
@@ -347,16 +368,40 @@ export const LINK_SPAN = `
   vec3 endPoint(vec3 middle, vec4 end) {
     return end.z < 0.0 ? middle : inNodePlane(middle, vec2(end.x, end.y * upright));
   }
+  // 2D: the drawing's box out to its nodes' sides (left, bottom, right, top; empty in 3D)
+  uniform vec4 drawing;
+  // How far the point \`at\` (scene units) is past the drawing's box, across and up: 0 inside it
+  float pastDrawing(vec2 at) {
+    if (drawing.z < drawing.x) return 0.0;
+    vec2 past = max(drawing.xy - at, 0.0) + max(at - drawing.zw, 0.0);
+    return past.x + past.y;
+  }
+  // How far a curve that leaves an end the way \`face\` goes on that way before it turns to the
+  // other end, \`toward\` from it (both in the plane's terms): half as far as the other end lies
+  // along that way, ahead or behind, and at least \`least\`. Two ends that face each other give
+  // the S of a tree drawn left to right, as steep as the ends are far apart across it: a curve
+  // that went on for half the whole way overshot the other end and swung back to it
+  float curveReach(vec2 toward, vec2 face, float least) {
+    return max(0.5 * abs(dot(toward, face)), least);
+  }
   // What an end at \`at\` that faces \`face\` costs against one at \`other\` that faces
   // \`otherFace\` (ways in the marks' terms, y up; 0: none): the way between them, and when
-  // \`facing\` as much again for each that faces away from the other
+  // \`facing\`:
+  // - as much again for each that faces away from the other;
+  // - how far the link's curve would reach past the drawing where it leaves its ends (as far
+  //   as curveReach() reaches out). Two ends one above the other have a pair on their left and
+  //   one on their right that cost the same, and the link goes around on the side that stays in
+  //   the drawing, not out of the screen.
   float endCost(vec3 at, vec2 face, vec3 other, vec2 otherFace, bool facing) {
     vec3 way = other - at;
     float cost = length(way);
     if (!facing) return cost;
     vec2 run = vec2(dot(way, sideOf()), dot(way, topOf()) * upright);
     float least = -1e-4 * cost;
-    return cost * (1.0 + (dot(face, run) < least ? 1.0 : 0.0) + (dot(otherFace, -run) < least ? 1.0 : 0.0));
+    float stub = ${STUB.toFixed(1)} * pixelRatio / pixelsPerUnit((modelViewProjection * vec4(at, 1.0)).w);
+    float out0 = pastDrawing(at.xy + curveReach(run, face, stub) * vec2(face.x, face.y * upright));
+    float out1 = pastDrawing(other.xy + curveReach(-run, otherFace, stub) * vec2(otherFace.x, otherFace.y * upright));
+    return cost * (1.0 + (dot(face, run) < least ? 1.0 : 0.0) + (dot(otherFace, -run) < least ? 1.0 : 0.0)) + out0 + out1;
   }
   // Of the \`count\` shapes from \`first\` that a link may end at, at the node at \`at\`, the one
   // that costs least against the end at \`other\` (endCost()): x, y, width, height (a width below
@@ -379,17 +424,53 @@ export const LINK_SPAN = `
     }
     return best;
   }
-  // Where a link ends at its two nodes (\`places\`: see above), as endAgainst() gives them: the
-  // pair that costs least, found in three rounds (its to end against its from node's middle, its
-  // from end against that, and its to end again)
+  // Where a link ends at its two nodes (\`places\`: see above): the pair that costs least
+  // (endCost()), found in three rounds as endAgainst() gives them (its to end against its from
+  // node's middle, its from end against that, and its to end again). The rounds change one end
+  // at a time. When the ends face a way (\`facing\`), what a pair costs depends on both ends
+  // together, and two tables one above the other could be left with the pair on their left when
+  // the pair on their right costs less: up to ${ALL_PAIRS} pairs, those links try them all
   void endPair(vec4 places, vec3 from, vec3 to, bool facing, out vec4 end0, out vec4 end1, out vec4 more0, out vec4 more1) {
     end0 = vec4(0.0, 0.0, -1.0, -1.0);
     end1 = end0;
     more0 = vec4(0.0);
     more1 = more0;
+    float pairs = places.y * places.w;
+    if (facing && pairs > 0.0 && pairs <= ${ALL_PAIRS}.0) {
+      float least = -1.0;
+      for (int k = 0; k < ${ALL_PAIRS}; ++k) {
+        if (float(k) >= pairs) break;
+        float i = floor((float(k) + 0.5) / places.w);
+        float j = float(k) - i * places.w;
+        float texel0 = 2.0 * (places.x + i), texel1 = 2.0 * (places.z + j);
+        vec4 shape0 = endTexel(texel0), extra0 = endTexel(texel0 + 1.0);
+        vec4 shape1 = endTexel(texel1), extra1 = endTexel(texel1 + 1.0);
+        float cost = endCost(endPoint(from, shape0), extra0.yz, endPoint(to, shape1), extra1.yz, facing);
+        if (least < 0.0 || cost < least) {
+          least = cost;
+          end0 = shape0;
+          more0 = extra0;
+          end1 = shape1;
+          more1 = extra1;
+        }
+      }
+      return;
+    }
     if (places.w > 0.0) end1 = endAgainst(places.z, places.w, to, from, vec2(0.0), facing, more1);
     if (places.y > 0.0) end0 = endAgainst(places.x, places.y, from, endPoint(to, end1), more1.yz, facing, more0);
     if (places.y > 0.0 && places.w > 1.0) end1 = endAgainst(places.z, places.w, to, endPoint(from, end0), more0.yz, facing, more1);
+  }
+  // An end that is a line (a shape with one side 0: a card's whole edge) is where the link ends
+  // at the point of it nearest \`other\`, so the links that leave one edge for different nodes
+  // spread along it, in the order of the nodes they go to. That point is the end then (size 0).
+  // Any other end is as it was
+  vec4 onEndLine(vec3 middle, vec4 end, vec3 other) {
+    bool across = end.z > 0.0 && end.w == 0.0, up = end.w > 0.0 && end.z == 0.0;
+    if (!across && !up) return end;
+    vec3 way = other - middle;
+    vec2 to = vec2(dot(way, sideOf()), dot(way, topOf()) * upright);
+    if (across) return vec4(clamp(to.x, end.x - 0.5 * end.z, end.x + 0.5 * end.z), end.y, 0.0, 0.0);
+    return vec4(end.x, clamp(to.y, end.y - 0.5 * end.w, end.y + 0.5 * end.w), 0.0, 0.0);
   }
   // How far from where the link ends at a node (its middle, or a shape of its own) it meets the
   // border there, in scene units
@@ -541,8 +622,8 @@ export const LINK_SPAN = `
   // A link whose path follows the ways its ends face (path.x below 0: ROUTES of links.js). An end
   // faces out of the side of its node it is on (a shape's way, in \`more\`), or when it faces no
   // way, toward the other end along the way the link mostly runs. A curve (-1) leaves and enters
-  // along them, as far out as half the way between its ends; an elbow (-2) runs in right angles,
-  // with round corners of path.y (a length as linkLook() writes them)
+  // along them (curveReach()); an elbow (-2) runs in right angles, with round corners of path.y
+  // (a length as linkLook() writes them)
   bool linkRoute(vec4 from, vec4 to, vec2 rows, vec4 path, vec3 start, vec3 finish, vec4 end0, vec4 end1, vec4 more0, vec4 more1, out vec3 q0, out vec3 q1, out vec3 q2, out vec3 q3) {
     vec3 side = sideOf(), top = topOf();
     vec3 line = finish - start;
@@ -558,17 +639,15 @@ export const LINK_SPAN = `
     vec2 gone = vec2(dot(span, side), dot(span, top));
     float apart = length(gone);
     if (apart <= 1e-6 * length(line)) return false;
+    float scale = pixelsPerUnit((modelViewProjection * vec4(q0, 1.0)).w);
     if (path.x > -1.5) {
-      // (as far as half the way between its ends, depth and all: a curve that leaves its ends
-      // slowly would put a head's few pixels far along it)
-      float reachOut = 0.5 * length(span);
-      q1 = q0 + way0 * reachOut;
-      q2 = q3 + way1 * reachOut;
+      float least = ${STUB.toFixed(1)} * pixelRatio / scale;
+      q1 = q0 + way0 * curveReach(gone, face0, least);
+      q2 = q3 + way1 * curveReach(-gone, face1, least);
       return true;
     }
     q1 = mix(q0, q3, 1.0 / 3.0);
     q2 = mix(q0, q3, 2.0 / 3.0);
-    float scale = pixelsPerUnit((modelViewProjection * vec4(q0, 1.0)).w);
     float radius = path.y < 0.0 ? -path.y : path.y * pixelRatio / scale;
     elbowRoute(q0, span - side * gone.x - top * gone.y, gone, face0, -face1, radius, max(2.0 * radius, ${STUB.toFixed(1)} * pixelRatio / scale));
     return true;
@@ -583,6 +662,8 @@ export const LINK_SPAN = `
     elbowed = false;
 #endif
     endPair(places, from.xyz, to.xyz, path.x < 0.0, end0, end1, more0, more1);
+    end0 = onEndLine(from.xyz, end0, endPoint(to.xyz, end1));
+    end1 = onEndLine(to.xyz, end1, endPoint(from.xyz, end0));
     vec3 start = endPoint(from.xyz, end0);
     vec3 finish = endPoint(to.xyz, end1);
     vec3 line = finish - start;
@@ -722,6 +803,26 @@ export const LINK_ENDS = `
     if (isStraight()) return mix(clip0, clip1, t * clip0.w / mix(clip1.w, clip0.w, t));
     return modelViewProjection * vec4(linkPoint(q0, q1, q2, q3, t), 1.0);
   }
+  // A head is as long on the screen as it should be. Pixels into t by the curve's speed at its
+  // end (part) is a good guess while the curve runs on evenly, and far off where it bends hard
+  // near the end: the head then reached as far as that wrong t, several times its size. So the
+  // head's base is moved twice by how far off its length is (fitHead() in JS)
+  void fitHeads(vec3 q0, vec3 q1, vec3 q2, vec3 q3, vec4 clip0, vec4 clip1, vec2 heads, inout vec4 part) {
+    if (heads.x > 0.0) {
+      vec2 tip = onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.z));
+      for (int i = 0; i < 2; i++) {
+        float measured = length(onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.x)) - tip);
+        if (measured > 1e-3) part.x = clamp(part.z + (part.x - part.z) * heads.x / measured, part.z, 1.0);
+      }
+    }
+    if (heads.y > 0.0) {
+      vec2 tip = onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.w));
+      for (int i = 0; i < 2; i++) {
+        float measured = length(onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.y)) - tip);
+        if (measured > 1e-3) part.y = clamp(part.w + (part.y - part.w) * heads.y / measured, 0.0, part.w);
+      }
+    }
+  }
   bool linkEnds(vec4 from, vec4 to, out vec3 q0, out vec3 q1, out vec3 q2, out vec3 q3, out vec4 clip0, out vec4 clip1, out float pixels, out vec4 part, out vec2 heads, out vec2 wide) {
     if (!linkCurve(from, to, ends, places, path, q0, q1, q2, q3)) return false;
     clip0 = modelViewProjection * vec4(q0, 1.0);
@@ -758,6 +859,11 @@ export const LINK_ENDS = `
     speed1 = max(speed1, 1e-6);
     // (held to the curve: where it bends hard at an end, pixels into t is only a guess)
     part = clamp(vec4((gap0 + heads.x) / speed0, 1.0 - (gap1 + heads.y) / speed1, gap0 / speed0, 1.0 - gap1 / speed1), 0.0, 1.0);
+    bool curved = !isStraight();
+#ifdef LINK_ROUTES
+    if (elbowed) curved = false;
+#endif
+    if (curved) fitHeads(q0, q1, q2, q3, clip0, clip1, heads, part);
     return true;
   }
 `;

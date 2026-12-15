@@ -379,7 +379,8 @@ view.setDrawing({
   uneven.
 * **Cost.** While no link bends, every link is a quad. When one does, every link is a strip of 32
   pieces (a straight link folds the rest away), and a frame of 200,000 links that all bend takes
-  2.9 ms of the GPU (3.8 ms with heads).
+  2.9 ms of the GPU (4.1 ms with heads: a head on a curve is measured on the screen, so it is as
+  long as asked where the curve bends hard into its node).
 * Anything else is an error that says what `linkPath` takes, as with the other options.
 
 `'curve'` and `'elbow'` follow the ways a link's ends face instead of points:
@@ -403,7 +404,10 @@ view.setDrawing({linkPath: link => (link.data && link.data.extra ? 'curve' : 'el
   `at` on an elbow is a share of its length.
 * **Ends are chosen as a pair.** Of the shapes of a name, a link takes the two nearest each
   other, and for a curve or an elbow, an end that faces away from the other costs as much again,
-  so two tables one above the other are joined on one side.
+  so two tables one above the other are joined on one side. Of the two sides, it takes the one
+  that keeps the link inside the drawing: in 2D, a pair costs more by how far the curve would
+  reach past the box of the nodes. A curve or an elbow with up to 16 pairs tries them all; with
+  more, and for other links, the pair is found in three rounds that change one end at a time.
 * **Cost.** The shaders have the code for these paths only while some link takes one, so other
   links cost what they did. 200,000 elbows take 3.8 ms of the GPU a frame (5 ms with heads).
 * Pictures draw them too: an elbow as lines and quadratic corners in the SVG.
@@ -910,6 +914,10 @@ Every mark also takes:
   `[from, full]`. A count that is only worth reading up close, or details that drop out of a card
   as it gets smaller. Without it texts and pictures take the module's thresholds below, and shapes
   are drawn at any size.
+* `fadeWith`: another mark of the same look, made before this one: the mark fades out and in at
+  the zoom that one does, by its thresholds (its own or the module's) scaled to this mark's size.
+  A chip, a badge, a flag or a leader drops out with its text instead of staying as an empty
+  box: `around(shape('pill', {fadeWith: words}), words)`.
 * `name`: what errors call it.
 
 A mark's `size` is its `[width, height]` in scene units. A shape that `around()` sizes has one
@@ -1006,7 +1014,15 @@ the console once, and the rest are drawn.
   carry their code.
 
 API: `update(options)`, `refresh()`, `has(node)` (it has a text), `at(x, y)` (the node whose mark
-is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`).
+is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`),
+`readableScale()` (the zoom, in pixels per layout unit, at which most of the marks' text shows
+whole: half of its characters or more reach `fullPixels`, so the names and rows decide it and
+not a badge's digits; texts with `minPixels` of their own are left out).
+Give it to the fit, and a drawing opens no smaller than its texts read:
+`view.use(fitLayout, {leastScale: () => drawn.readableScale()})`.
+`mostTextSize(laidOuts)` (exported) is the font size it reads, in scene units, from the nodes'
+`marks.of(node)`: before there is a view, a layout can space its nodes by it (a spring of six
+times the size of the text, say), so no look has to set a spring length.
 
 Recipes:
 
@@ -1069,24 +1085,29 @@ view.use(markNodes, {marks: nodeMarks(table)});
   Up to 16 shapes share a name. A [curve or an elbow](#curves) leaves an end the way it faces,
   out of its side of the port, and prefers ends that face each other.
 * **The link stops at that shape's outline,** as it does at a node's, and its head touches it.
+* **A shape that is a line is an edge to leave from anywhere.** A shape with one side 0, such
+  as `shape('rect', {size: [0, 6], color: 0, end: 'out'})` pinned to a card's right side, ends a
+  link at its point nearest the other end. Links that leave one edge for different nodes spread
+  along it in the order of those nodes, and a link to a node right beside the edge leaves
+  straight across.
 * **`null` is the node itself,** so one end may be a row and the other a whole node.
 * **A name the node doesn't have is an error** that lists the ends it has.
 
 #### Marks on links
 
 `links: linkMarks(look)` puts marks on links. The look is a function of a link: it makes marks
-as a node's look does, and gives where they go, a mark or `{mark, at, offset, turn}`, or a list
-of them (nothing, `null` or `[]`: no marks on that link):
+as a node's look does, and gives where they go, a mark or `{mark, at, offset, turn, clear, side,
+straight}`, or a list of them (nothing, `null` or `[]`: no marks on that link):
 
 ``` js
 const links = linkMarks(link => [
   // a name in the middle, along the link, never upside down
   {mark: around(shape('box', {color: '#fff'}), text(link.data.name, {size: 1.1}), 0.3), turn: 'readable'},
-  // how many, just off the border at each end
-  {mark: text('N', {size: 1.2}), at: 0, offset: [1.2, 1]},
-  {mark: text('1', {size: 1.2}), at: 1, offset: [-2, 1]},
+  // how many, just off the border at each end, above the line whichever way it runs
+  {mark: text('N', {size: 1.2}), at: 0, offset: [0.6, 0.3], clear: true, side: 'up'},
+  {mark: text('1', {size: 1.2}), at: 1, offset: [-0.6, 0.3], clear: true, side: 'up'},
   // a diamond that touches the from node, turned with the link
-  {mark: shape('diamond', {size: [1.6, 1]}), at: 0, offset: [0.8, 0], turn: true}
+  {mark: shape('diamond', {size: [1.6, 1]}), at: 0, clear: true, turn: true}
 ]);
 view.use(markNodes, {marks: nodeMarks(look), links});
 ```
@@ -1102,6 +1123,18 @@ view.use(markNodes, {marks: nodeMarks(look), links});
   link, x along it from its from node to its to node. `'readable'` turns them along the link as
   it reads, left to right on the screen, so a text is never upside down; its `offset` goes along
   that way, and across it up.
+* **`clear`** (false): `true` makes `offset` a gap from the mark's edge, not from its middle. The
+  mark goes the way the offset goes, and as far again as its box reaches back toward the point;
+  at an end (`at` 0 or 1) with no offset along, it goes into the link. So a word starts 20 px
+  past a port, a label keeps 9 px off a line of any direction, and a head's tip touches its node,
+  whatever their size. Its box is the box around the mark's group, so a disc on a slanted link
+  is cleared by its corner: turn it with the link (`turn: true`) to clear it by its radius.
+* **`side`** (`'left'`): where `offset`'s across goes: `'left'` of the way the link runs, or
+  `'up'`, toward the mark's top (to the right of a line that runs straight up or down). A level
+  word above a line, whichever way the line runs.
+* **`straight`** (false): `true` puts the mark on the straight line between the link's nodes'
+  middles, not on its path. Two links that bow apart (a loop of two nodes) have their middle
+  there, where a loop's name goes.
 * **They follow the link.** The shaders find where the link shows, as they do for the line, so
   the marks move with the layout at no cost to the CPU. They are drawn over the nodes' marks,
   as heads are, dim with their link when something is selected, and come to the top with it.
@@ -1297,6 +1330,16 @@ Options, with their defaults:
   labels are on.
 * `maxScale` (12): the closest the fit comes, in pixels per layout unit, so a graph of a few
   nodes isn't blown up.
+* `leastScale` (0: none): the farthest the fit goes, in pixels per layout unit, or a function
+  that gives it. A drawing that would show smaller is framed at its middle at this zoom, and the
+  rest is a pan away: three tables side by side on a phone open at a size their rows read at,
+  where fitting them whole made their texts fade out. markNodes' `readableScale()` gives it.
+  Leave it out for a large graph, whose overview is what the fit is for.
+* `focus` (null): where a drawing that `leastScale` keeps larger than the frame is framed, instead
+  of its middle: a node's id, `[x, y]`, or a function that gives one. The frame shows it as near
+  its middle as the drawing's edges allow, so no part of the screen past them is empty: a tree of
+  dependencies opens with its package at the top. (Only while the camera looks straight down
+  without a roll.)
 * `ease` (0.08): the share of the way to the target the camera goes each frame when it moves in.
   Moving out is immediate, so the drawing is never cut off.
 * `bulk` (0.01) and `bulkSlack` (2): frame the box that leaves out `bulk` of the nodes at each
@@ -1305,7 +1348,9 @@ Options, with their defaults:
 * `tilt` (`{theta: 0.6, phi: 0.5}`): how the camera leans the first time it fits a 3D layout,
   in radians from straight above and around the vertical axis. `null` keeps it as it is.
 * `orient` (1.25) and `orientTime` (400 ms): a settled 2D drawing turns to the long side of what
-  shows when that makes it at least this much larger by area. `false` never turns.
+  shows when that makes it at least this much larger by area. `false` never turns. While nodes
+  are boxes the view stays level, so their names read level: turn the layout itself with
+  [`sizes.turn()`](../sizes#usage) instead.
 * `minRoom` (120): pixels the free area needs each way before the fit moves into it.
 * `key` (`'0'`): the key on the canvas that fits again. `null`: none.
 * `follow` (true): whether the fit follows the drawing from the start.

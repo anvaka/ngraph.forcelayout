@@ -537,7 +537,7 @@ export function createNodeProgram(gl, instancing) {
 export function createLinkProgram(gl, instancing) {
   let attributes = ['point', 'ends', 'arrow', 'look', 'color', 'places', 'path'];
   let uniforms = POSITION_UNIFORMS.concat(['resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog', 'segments',
-    'outlines', 'endShapes', 'endShapesSize', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'pixelRatio', 'gap']);
+    'outlines', 'endShapes', 'endShapesSize', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'pixelRatio', 'gap', 'drawing']);
   // The programs for links of points ([0]), and for when some link follows the ways its ends face
   // ([1], made when one does: their code makes every link's shaders slower)
   let made = [null, null];
@@ -611,6 +611,7 @@ export function createLinkProgram(gl, instancing) {
     gl.uniform1i(u.outlines, 1);
     gl.uniform1i(u.endShapes, 2);
     gl.uniform2f(u.endShapesSize, shapes ? shapes.width : 1, shapes ? shapes.rows : 1);
+    gl.uniform4fv(u.drawing, style.drawing);
     gl.uniform1f(u.upright, uprightOf(modelViewProjection, positions.hasDepth));
     gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);
     gl.uniform2fv(u.pointedSize, style.pointedSize);
