@@ -195,11 +195,9 @@ export function look(node) {
 // reading beside it
 export function linkLook(link) {
   let d = link.data;
-  let mw = `${d.flow_mw} MW`;
-  let width = textSize(mw, {size: u(9.5), font: MONO})[0];
   return [
     {mark: chevron(lighter(VOLT[d.kv])), at: 0.5, turn: true},
-    {mark: text(mw, {size: u(9.5), font: MONO, weight: 400, color: '#8b98a5'}), at: 0.5, offset: [0, u(9) + width / 2]}
+    {mark: text(`${d.flow_mw} MW`, {size: u(9.5), font: MONO, weight: 400, color: '#8b98a5'}), at: 0.5, offset: [0, u(9)], clear: true}
   ];
 }
 

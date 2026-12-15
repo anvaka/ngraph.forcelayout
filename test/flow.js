@@ -87,6 +87,41 @@ test('a link may point the other way or not follow the flow', function (t) {
   });
 });
 
+test('a link that closes a cycle points back by itself', function (t) {
+  return flow.then(function (addFlow) {
+    // The same loop from a leaf to the root, with nothing said about it
+    var layout = treeLayout(function (graph) { graph.addLink(11, 1); });
+    var f = addFlow(layout, { direction: 'down' });
+    var closing = f.closing();
+    t.equal(closing.length, 1, 'one link closes a cycle');
+    t.equal(closing[0].fromId + '>' + closing[0].toId, '11>1', 'the loop back to the root');
+    settle(layout);
+    var back = function (link) { return closing.indexOf(link) >= 0 ? -1 : 1; };
+    var all = cosines(layout, [0, -1], back);
+    t.ok(mean(all) > 0.6, 'the tree points down, its loop up: ' + mean(all).toFixed(2));
+
+    // A link added later is found when the graph changes (the next step tells the simulator)
+    layout.graph.addLink(10, 2);
+    layout.step();
+    t.same(f.closing().map(function (link) { return link.fromId + '>' + link.toId; }).sort(), ['10>2', '11>1'], 'and so is a link added later');
+
+    // 'free' lets such a link run any way, 'keep' leaves it pulling against its cycle
+    var weights = function (cycles) {
+      var other = treeLayout(function (graph) { graph.addLink(11, 1); });
+      addFlow(other, { cycles: cycles });
+      var store = other.simulator.springStore, row = -1;
+      other.graph.forEachLink(function (link) { if (link.fromId === 11) row = other.getSpring(link).index; });
+      return store.flowWeight[row];
+    };
+    t.equal(weights('back'), -1);
+    t.equal(weights('free'), 0);
+    t.equal(weights('keep'), 1);
+
+    // Without a cycle nothing closes one, though a node is reached two ways
+    t.same(addFlow(treeLayout(function (graph) { graph.addLink(2, 7); })).closing(), [], 'two ways to a node are not a cycle');
+  });
+});
+
 test('the flow works with sizes', function (t) {
   return Promise.all([flow, sizes]).then(function (modules) {
     var layout = treeLayout();
@@ -117,5 +152,6 @@ test('wrong options say what they take', function (t) {
     t.throws(function () { addFlow(treeLayout(), { strength: -1 }); }, /strength is a number/);
     t.throws(function () { addFlow(treeLayout(), { link: 1 }); }, /link is a function/);
     t.throws(function () { addFlow(treeLayout(), { link: function () { return 2; } }); }, /gives 1, 0 or -1/);
+    t.throws(function () { addFlow(treeLayout(), { cycles: 'up' }); }, /cycles is 'back', 'free' or 'keep'/);
   });
 });

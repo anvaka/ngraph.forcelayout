@@ -18,7 +18,7 @@ export const links = [
   ['start', 'validate', {fromPort: 'S', toPort: 'N'}],
   ['validate', 'ok', {fromPort: 'S', toPort: 'N'}],
   ['ok', 'receipt', {fromPort: 'E', toPort: 'W', label: 'Yes'}],
-  ['ok', 'validate', {fromPort: 'W', toPort: 'W', label: 'No', loop: true}]
+  ['ok', 'validate', {fromPort: 'W', toPort: 'W', label: 'No'}]
 ];
 
 const KINDS = {
@@ -75,19 +75,18 @@ export function look(node) {
   return port;
 }
 
-// 'Yes' and 'No' just after the source port, above the link's first run (its halo keeps it
-// clear of anything under it)
+// 'Yes' and 'No' 20 px past the source port and 3 px above the link's first run, whichever way
+// it runs and however long the word (its halo keeps it clear of anything under it)
 export function linkLook(link) {
   let d = link.data;
   if (!d.label) return null;
-  let yes = d.label === 'Yes';
-  let word = text(d.label, {size: P(11), weight: 700, color: yes ? '#2e7d32' : '#c62828'});
-  return {mark: word, at: 0, offset: [P(yes ? 36 : 28), P(yes ? 9.5 : -9.5)]};
+  let word = text(d.label, {size: P(11), weight: 700, color: d.label === 'Yes' ? '#2e7d32' : '#c62828'});
+  return {mark: word, at: 0, offset: [P(20), P(3)], clear: true, side: 'up'};
 }
 
 export const options = {
-  // Steps follow one another down the page; the loop back to an earlier step points up
-  flow: {direction: 'down', link: link => (link.data.loop ? -1 : 1)},
+  // Steps follow one another down the page (the flow points the loop back to an earlier step up)
+  flow: 'down',
   theme: 'light',
   background: '#ffffff',
   linkColor: 0x607d8bff,

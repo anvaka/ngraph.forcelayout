@@ -1079,18 +1079,18 @@ view.use(markNodes, {marks: nodeMarks(table)});
 #### Marks on links
 
 `links: linkMarks(look)` puts marks on links. The look is a function of a link: it makes marks
-as a node's look does, and gives where they go, a mark or `{mark, at, offset, turn}`, or a list
-of them (nothing, `null` or `[]`: no marks on that link):
+as a node's look does, and gives where they go, a mark or `{mark, at, offset, turn, clear, side,
+straight}`, or a list of them (nothing, `null` or `[]`: no marks on that link):
 
 ``` js
 const links = linkMarks(link => [
   // a name in the middle, along the link, never upside down
   {mark: around(shape('box', {color: '#fff'}), text(link.data.name, {size: 1.1}), 0.3), turn: 'readable'},
-  // how many, just off the border at each end
-  {mark: text('N', {size: 1.2}), at: 0, offset: [1.2, 1]},
-  {mark: text('1', {size: 1.2}), at: 1, offset: [-2, 1]},
+  // how many, just off the border at each end, above the line whichever way it runs
+  {mark: text('N', {size: 1.2}), at: 0, offset: [0.6, 0.3], clear: true, side: 'up'},
+  {mark: text('1', {size: 1.2}), at: 1, offset: [-0.6, 0.3], clear: true, side: 'up'},
   // a diamond that touches the from node, turned with the link
-  {mark: shape('diamond', {size: [1.6, 1]}), at: 0, offset: [0.8, 0], turn: true}
+  {mark: shape('diamond', {size: [1.6, 1]}), at: 0, clear: true, turn: true}
 ]);
 view.use(markNodes, {marks: nodeMarks(look), links});
 ```
@@ -1106,6 +1106,18 @@ view.use(markNodes, {marks: nodeMarks(look), links});
   link, x along it from its from node to its to node. `'readable'` turns them along the link as
   it reads, left to right on the screen, so a text is never upside down; its `offset` goes along
   that way, and across it up.
+* **`clear`** (false): `true` makes `offset` a gap from the mark's edge, not from its middle. The
+  mark goes the way the offset goes, and as far again as its box reaches back toward the point;
+  at an end (`at` 0 or 1) with no offset along, it goes into the link. So a word starts 20 px
+  past a port, a label keeps 9 px off a line of any direction, and a head's tip touches its node,
+  whatever their size. Its box is the box around the mark's group, so a disc on a slanted link
+  is cleared by its corner: turn it with the link (`turn: true`) to clear it by its radius.
+* **`side`** (`'left'`): where `offset`'s across goes: `'left'` of the way the link runs, or
+  `'up'`, toward the mark's top (to the right of a line that runs straight up or down). A level
+  word above a line, whichever way the line runs.
+* **`straight`** (false): `true` puts the mark on the straight line between the link's nodes'
+  middles, not on its path. Two links that bow apart (a loop of two nodes) have their middle
+  there, where a loop's name goes.
 * **They follow the link.** The shaders find where the link shows, as they do for the line, so
   the marks move with the layout at no cost to the CPU. They are drawn over the nodes' marks,
   as heads are, dim with their link when something is selected, and come to the top with it.

@@ -78,7 +78,7 @@ export function linkLook(link) {
   let head = shape('diamond', {size: [u(18), u(7)], sweep: [0, 180], color: bad ? '#c4524e' : '#5b7a99', name: 'head'});
   return [
     pill,
-    {mark: head, at: 1, offset: [-u(9), 0], turn: true}
+    {mark: head, at: 1, clear: true, turn: true}
   ];
 }
 

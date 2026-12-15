@@ -101,14 +101,14 @@ export function linkLook(link) {
   if (d.kind === 'inhibitor') {
     // A hollow circle that touches the transition
     let circle = shape('disc', {size: u(10), color: BG, stroke: {width: u(1.8), color}});
-    marks.push({mark: circle, at: 1, offset: [-u(5), 0]});
+    marks.push({mark: circle, at: 1, clear: true, turn: true});
   }
   if (d.weight !== 1) {
-    // The weight, upright, 12 px off the arc to its left (the outer side of a bow, and above a
+    // The weight, upright, 4 px off the arc to its left (the outer side of a bow, and above a
     // straight arc that runs left to right), a little toward its place: an arc joins a place and
     // a transition, and the transition has its name and rate stacked over it
     let fromPlace = kindOf(link.fromId) === 'place';
-    marks.push({mark: text(d.weight, {size: u(13), weight: 600, color}), at: fromPlace ? 0.35 : 0.65, offset: [0, u(12)]});
+    marks.push({mark: text(d.weight, {size: u(13), weight: 600, color}), at: fromPlace ? 0.35 : 0.65, offset: [0, u(4)], clear: true});
   }
   return marks;
 }

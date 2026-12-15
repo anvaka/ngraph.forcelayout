@@ -102,8 +102,10 @@ export function linkLook(link) {
   let d = link.data;
   let side = d.bend < 0 ? -1 : 1;
   let sign = text(d.polarity === '-' ? '−' : '+', {size: P(16), weight: 700, color: d.polarity === '-' ? '#c0392b' : '#2563a8', halo: false});
-  let items = [{mark: sign, at: 1, offset: [-P(14), side * P(10)]}];
-  if (d.marker) items.push({mark: loopMarker(d.marker), at: 0.5, offset: [0, -side * P(40)]});
+  // The sign beside the head, on the outer side of the bow; the loop's marker between its two
+  // links, which bow apart
+  let items = [{mark: sign, at: 1, offset: [-P(9), side * P(1)], clear: true}];
+  if (d.marker) items.push({mark: loopMarker(d.marker), straight: true});
   return items;
 }
 

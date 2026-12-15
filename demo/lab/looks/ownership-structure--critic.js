@@ -176,18 +176,17 @@ function stake(d, color) {
 export function linkLook(link) {
   let d = link.data;
   if (d.kind === 'shares') return {mark: stake(d, d.circular ? CIRCULAR : INK), at: 0.5};
-  // The role along the link, 9 px off it: a level label beside a link of any direction would
-  // need its offset from its near edge, not its middle
+  // The role along the link, its near edge 9 px off it
   let role = label(d.role, 12, {weight: 'italic 500', color: CONTROL});
-  return {mark: role, at: 0.5, offset: [0, u(9) + role.size[1] / 2], turn: 'readable'};
+  return {mark: role, at: 0.5, offset: [0, u(9)], clear: true, turn: 'readable'};
 }
 
 const rgba = hex => parseInt(hex.slice(1) + 'ff', 16) >>> 0;
 const width = d => (d.kind === 'control' ? 1.6 : 1 + 3 * d.shares);
 
 export const options = {
-  // Owners above what they own; a circular holding points back up
-  flow: {direction: 'down', link: link => (link.data.circular ? -1 : 1)},
+  // Owners above what they own (the flow points the circular holding, which closes a cycle, up)
+  flow: 'down',
   theme: 'light',
   background: BG,
   linkArrow: 'to',

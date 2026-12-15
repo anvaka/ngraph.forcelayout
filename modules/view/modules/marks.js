@@ -55,7 +55,7 @@ import {measureFor, graphemes, RASTER} from '../names/text.js';
 import {createIconAtlas} from '../icons/atlas.js';
 import {cellFor, powerOfTwo} from '../icons/layout.js';
 import {createPictureProgram, createShapeProgram, PICTURE_STRIDE, SHAPE_STRIDE} from '../marks/programs.js';
-import {ANCHOR_STRIDE, TURNS} from '../marks/anchor.js';
+import {ANCHOR_STRIDE, TURNS, SIDES} from '../marks/anchor.js';
 import {readColor, reportOnce} from '../marks/compose.js';
 import {kindOf, shapeDistance} from '../shapes.js';
 import {themeValues} from '../theme.js';
@@ -84,7 +84,8 @@ const REST = 200;
 // layer, so every mark is drawn after the ones made before it
 const RANK = {shape: 0, picture: 1, text: 2};
 // Where a node's mark is (see marks/anchor.js): at its node
-const AT_NODE = new Float32Array([-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+const AT_NODE = new Float32Array(ANCHOR_STRIDE);
+AT_NODE[0] = -1;
 
 export default {
   name: 'marks',
@@ -433,6 +434,10 @@ export default {
           if (links.places) anchor.set(links.places.subarray(4 * k, 4 * k + 4), 4);
           anchor.set(links.paths ? links.paths.subarray(4 * k, 4 * k + 4) : links.path, 8);
           anchor[12] = place.turn === 'readable' ? TURNS.readable : place.turn ? TURNS.along : TURNS.level;
+          anchor[13] = place.clear ? 1 : 0;
+          anchor[14] = SIDES[place.side];
+          anchor[15] = place.straight ? 1 : 0;
+          anchor.set(place.room, 16);
           let layer = 0, last = -1;
           place.marks.forEach((mark, i) => {
             let rank = RANK[mark.type];

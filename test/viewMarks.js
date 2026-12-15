@@ -521,6 +521,12 @@ test('marks: marks on links are laid out from the middle of the mark given, and 
     t.equal(placed[0].marks[0].y, 0);
     t.ok(placed[0].marks[2].x > placed[0].marks[0].width / 2, 'the badge to its right');
     t.same([placed[1].at, placed[1].offset, placed[1].turn], [0, [1, 0.8], 'readable']);
+    t.same([placed[0].clear, placed[0].side, placed[0].straight], [false, 'left', false], 'offsets from the middle, across to the left, on the path');
+    var placedOther = m.linkMarks(function () {
+      return {mark: m.text('Yes', {name: 'yes'}), at: 0, offset: [2, 0.4], clear: true, side: 'up', straight: true};
+    }).of(link)[0];
+    t.same([placedOther.clear, placedOther.side, placedOther.straight], [true, 'up', true], 'or from its edge, up, on the line between the nodes');
+    t.equal(placedOther.room.length, 4, 'the box the shaders clear the gap by');
     links.of(link);
     t.equal(calls, 1, 'laid out once per link');
     links.refresh(link);
@@ -540,8 +546,11 @@ test('marks: marks on links are laid out from the middle of the mark given, and 
     t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), at: 2}; }).of(link); }, /Link a → b: What the link look gave: at is a share of the link, from 0 \(its from node\) to 1/);
     t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), turn: 'up'}; }).of(link); }, /turn is false, true or 'readable'/);
     t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), offset: 1}; }).of(link); }, /offset is \[along, across\]/);
-    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), size: 1}; }).of(link); }, /has no option size. Its options: mark, at, offset, turn/);
-    t.throws(function () { m.linkMarks(function () { return [m.text('x'), 5]; }).of(link); }, /The link look's item 2 is number 5: a mark, or \{mark, at, offset, turn\}/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), size: 1}; }).of(link); }, /has no option size. Its options: mark, at, offset, turn, clear, side, straight/);
+    t.throws(function () { m.linkMarks(function () { return [m.text('x'), 5]; }).of(link); }, /The link look's item 2 is number 5: a mark, or \{mark, at, offset, turn, clear, side, straight\}/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), clear: 1}; }).of(link); }, /clear is true \(the offset is a gap from the mark's edge\) or false/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), side: 'right'}; }).of(link); }, /side is 'left' \(of the way the link runs\) or 'up'/);
+    t.throws(function () { m.linkMarks(function () { return {mark: m.text('x'), straight: 'yes'}; }).of(link); }, /straight is true \(on the straight line between the link's nodes\) or false/);
     t.throws(function () { m.linkMarks(function () { m.text('lost', {name: 'lost'}); return m.text('kept'); }).of(link); }, /lost was made but not given/);
     t.throws(function () { m.linkMarks(function () { return m.shape('disc', {size: 1, end: 'x'}); }).of(link); }, /is on a link: an end name is for the shapes of a node/);
     t.throws(function () { m.linkMarks(5); }, /linkMarks\(\) needs a function look\(link\)/);

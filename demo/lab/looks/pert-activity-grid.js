@@ -2,7 +2,7 @@
 // progress and a status badge on its corner; a milestone diamond. Links run in right angles
 // between ends on the side their dependency type names (finish: right, start: left), or on the
 // edge links come in at or go out at when the layout runs down. One scene unit is 8 px.
-import {shape, text, textSize, picture, around, pin} from 'ngraph.forcelayout.view';
+import {shape, text, picture, around, pin} from 'ngraph.forcelayout.view';
 
 const P = px => px / 8;
 const BG = '#f3f4f6';
@@ -179,9 +179,8 @@ export function linkLook(link) {
     let font = {size: P(11.5), font: MONO, weight: 700};
     let chip = around(shape('pill', {color: '#ffffff', stroke: {width: P(d.critical ? 1.6 : 1.2), color}}),
       text(words, {...font, color: d.critical ? RED : INK}), [P(7), P(3.1)]);
-    // On the first leg of the route, just clear of the card
-    let width = textSize(words, font)[0] + P(14);
-    marks.push({mark: chip, at: 0, offset: [width / 2 + P(10), 0]});
+    // On the first leg of the route, 10 px clear of the card
+    marks.push({mark: chip, at: 0, offset: [P(10), 0], clear: true});
   }
   return marks;
 }

@@ -109,7 +109,7 @@ export function look(node) {
 export function linkLook(link) {
   if (link.data.class !== 'catalysis') return null;
   let circle = shape('disc', {size: u(10), color: '#ffffff', stroke: {width: u(1.5), color: '#333333'}});
-  return {mark: circle, at: 1, offset: [-u(5), 0]};
+  return {mark: circle, at: 1, clear: true, turn: true};
 }
 
 export const options = {

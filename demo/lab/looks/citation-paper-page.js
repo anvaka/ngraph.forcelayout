@@ -118,10 +118,12 @@ export function look(node) {
   return outer;
 }
 
-// A filled head in its own color, its tip 3 px short of the cited paper (the links' gap)
+// A filled head in its own color, its tip where the line stops, the links' gap short of the
+// cited paper
+const GAP = u(3);
 export function linkLook() {
   let head = shape('diamond', {size: [u(16), u(6.4)], sweep: [0, 180], color: '#8792a2', name: 'head'});
-  return {mark: head, at: 1, offset: [-u(8 + 3), 0], turn: true};
+  return {mark: head, at: 1, offset: [-GAP, 0], clear: true, turn: true};
 }
 
 export const options = {
@@ -133,5 +135,5 @@ export const options = {
   linkArrow: 'none',
   springLength: 30,
   margin: 3,
-  view: {linkWidth: {scene: u(1.3)}, linkGap: {scene: u(3)}, linkEnd: () => 'paper'}
+  view: {linkWidth: {scene: u(1.3)}, linkGap: {scene: GAP}, linkEnd: () => 'paper'}
 };

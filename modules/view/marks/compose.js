@@ -459,6 +459,7 @@ export function nodeMarks(look) {
 }
 
 const TURN_VALUES = [false, true, 'readable'];
+const SIDE_VALUES = ['left', 'up'];
 
 /**
  * Marks on links: `look(link)` makes them as a node's look does, and gives where they go on the
@@ -471,6 +472,15 @@ const TURN_VALUES = [false, true, 'readable'];
  *   link, its x along it; 'readable' turns it along the link as it reads, left to right on the
  *   screen, so a text is never upside down (`offset` then goes along that way, and across it
  *   up).
+ * - `clear` (false): true makes `offset` a gap from the mark's edge, not from its middle: the
+ *   mark goes the way the offset goes, as far again as its box reaches back, and at an end of
+ *   the link (`at` 0 or 1) it goes into the link. A text just past a port, or a head whose tip
+ *   touches the node, whatever its size.
+ * - `side` ('left'): where across goes, 'left' of the way the link runs or 'up', toward the
+ *   mark's top (to the right of a line that runs straight up or down): a word above a line
+ *   whichever way the line runs.
+ * - `straight` (false): true puts the mark on the straight line between the link's nodes'
+ *   middles, not on its path: between two curves that bow apart, as a loop's name is.
  * The marks are laid out from the middle of the mark given (of the box around a group's marks).
  * Returns {look, of(link) (a list of {at, offset, turn, marks, room}, as layOut() gives marks
  * and room), refresh(link)}: the marks module's `links` option.
@@ -493,7 +503,7 @@ export function linkMarks(look) {
         let placed = placement(item, list.length > 1 ? `The link look's item ${i + 1}` : 'What the link look gave');
         let {result, marks} = lay(placed.mark, true);
         marks.forEach(mark => tied.add(mark));
-        return {at: placed.at, offset: placed.offset, turn: placed.turn, marks: result.marks, room: result.room};
+        return {at: placed.at, offset: placed.offset, turn: placed.turn, clear: placed.clear, side: placed.side, straight: placed.straight, marks: result.marks, room: result.room};
       });
       let lost = session.marks.filter(mark => !mark.members && mark.type !== 'space' && !tied.has(mark));
       if (lost.length) {
@@ -519,11 +529,11 @@ export function linkMarks(look) {
   };
 }
 
-// {mark, at, offset, turn} of what a link look gave for one place on the link
+// {mark, at, offset, turn, clear, side, straight} of what a link look gave for one place on the link
 function placement(item, what) {
-  if (item && item.type && item.relations) return {mark: item, at: 0.5, offset: [0, 0], turn: false};
-  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`${what} is ${describe(item)}: a mark, or {mark, at, offset, turn}`);
-  let given = optionsOf(what, item, ['mark', 'at', 'offset', 'turn']);
+  if (item && item.type && item.relations) return {mark: item, at: 0.5, offset: [0, 0], turn: false, clear: false, side: 'left', straight: false};
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error(`${what} is ${describe(item)}: a mark, or {mark, at, offset, turn, clear, side, straight}`);
+  let given = optionsOf(what, item, ['mark', 'at', 'offset', 'turn', 'clear', 'side', 'straight']);
   checkMark(given.mark, `${what}'s mark`);
   let at = given.at === undefined ? 0.5 : given.at;
   if (typeof at !== 'number' || !(at >= 0 && at <= 1)) throw new Error(`${what}: at is a share of the link, from 0 (its from node) to 1 (its to node), not ${describe(given.at)}`);
@@ -531,7 +541,13 @@ function placement(item, what) {
   if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(Number.isFinite)) throw new Error(`${what}: offset is [along, across], scene units, not ${describe(given.offset)}`);
   let turn = given.turn === undefined ? false : given.turn;
   if (TURN_VALUES.indexOf(turn) < 0) throw new Error(`${what}: turn is false, true or 'readable', not ${describe(given.turn)}`);
-  return {mark: given.mark, at, offset: offset.slice(), turn};
+  let clear = given.clear === undefined ? false : given.clear;
+  if (typeof clear !== 'boolean') throw new Error(`${what}: clear is true (the offset is a gap from the mark's edge) or false (from its middle), not ${describe(given.clear)}`);
+  let side = given.side === undefined ? 'left' : given.side;
+  if (SIDE_VALUES.indexOf(side) < 0) throw new Error(`${what}: side is 'left' (of the way the link runs) or 'up', where the offset's across goes, not ${describe(given.side)}`);
+  let straight = given.straight === undefined ? false : given.straight;
+  if (typeof straight !== 'boolean') throw new Error(`${what}: straight is true (on the straight line between the link's nodes) or false (on its path), not ${describe(given.straight)}`);
+  return {mark: given.mark, at, offset: offset.slice(), turn, clear, side, straight};
 }
 
 /**

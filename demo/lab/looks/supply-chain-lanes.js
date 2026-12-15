@@ -106,7 +106,6 @@ const laneWidth = d => (d.returns ? 1.6 : Math.min(7, Math.max(1.5, 1.2 + Math.s
 // Every lane bows to its left, so two lanes between the same pair bow apart
 const BOW = 0.2;
 const hex = color => parseInt(color.slice(1) + 'ff', 16) >>> 0;
-const widest = lines => Math.max(...lines.map(([value, options]) => textSize(value, options)[0]));
 
 export function linkLook(link) {
   let d = link.data;
@@ -124,7 +123,7 @@ export function linkLook(link) {
     [`${d.returns ? 'returns · ' : ''}${d.volume} ${d.unit}`, {size: u(11), color: MUTED}]
   ];
   let label = stack('down', lines.map(([value, options]) => text(value, options)), {align: 'start', gap: u(0.3)});
-  items.push({mark: label, at, offset: [0, u(14 + 8) + widest(lines) / 2]});
+  items.push({mark: label, at, offset: [0, u(14 + 8)], clear: true});
 
   if (ship) {
     let late = ship.lateDays > 0;
@@ -147,8 +146,8 @@ export function linkLook(link) {
 }
 
 export const options = {
-  // Goods run from supplier to store; returns point back
-  flow: {direction: 'right', link: link => (link.data.returns ? -1 : 1)},
+  // Goods run from supplier to store (the flow points the returns, which close a cycle, back)
+  flow: 'right',
   theme: 'dark',
   background: BG,
   linkColor: link => hex(laneColor(link.data)),

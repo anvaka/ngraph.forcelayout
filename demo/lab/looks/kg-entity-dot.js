@@ -44,7 +44,7 @@ export function look(node) {
 
 export function linkLook(link) {
   let predicate = text(link.data.predicate, {size: 10 * PX, weight: 'italic 400', color: '#8c8a84'});
-  return {mark: predicate, turn: 'readable', offset: [0, 1.6]};
+  return {mark: predicate, turn: 'readable', offset: [0, 2 * PX], clear: true};
 }
 
 export const options = {
