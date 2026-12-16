@@ -22,6 +22,8 @@ export const ARROWS = {none: 0, to: 1, from: 2, both: 3};
 
 /** A head's width as a share of its length */
 export const HEAD_WIDTH = 0.75;
+// Steps of fitting a head to a curve (fitHead(), fitHeads in the shaders)
+const HEAD_STEPS = 5;
 // How many shapes of a node one end of a link may choose from (linkEnd names them)
 export const MOST_ENDS = 16;
 // Up to how many pairs of ends a link whose ends face a way tries them all (endPair())
@@ -133,8 +135,8 @@ function cutCubic(q, arrow, size, linkWidth, gap) {
   // fitHead())
   let speed0 = Math.hypot(...slopeAt(q, 0)), speed1 = Math.hypot(...slopeAt(q, 1));
   let t0 = (gap + (atFrom ? head : 0)) / speed0, t1 = 1 - (gap + (atTo ? head : 0)) / speed1;
-  if (atFrom) t0 = fitHead(q, gap / speed0, t0, head);
-  if (atTo) t1 = fitHead(q, 1 - gap / speed1, t1, head);
+  if (atFrom) t0 = fitHead(q, gap / speed0, Math.min(t0, 1), head, 1);
+  if (atTo) t1 = fitHead(q, 1 - gap / speed1, Math.max(t1, 0), head, 0);
   let heads = [];
   // A head runs from where the line stops to its tip, past the gap
   let headAt = (tipAt, baseAt) => {
@@ -153,19 +155,38 @@ function cutCubic(q, arrow, size, linkWidth, gap) {
   return {x1: p0[0], y1: p0[1], x2: p3[0], y2: p3[1], heads, curve: [p1[0], p1[1], p2[0], p2[1]]};
 }
 
-// Where a head of `head` pixels that ends at t = tipAt begins: from a first guess baseAt, moved
-// twice by how far off the head's length is there. Pixels into t by the curve's speed at its end
-// is a good guess while the curve runs on evenly, and far off where it bends hard near the end:
-// the head then reached as far as that wrong t, several times its size. (fitHeads in the shaders)
-function fitHead(q, tipAt, baseAt, head) {
+// Where a head of `head` pixels that ends at t = tipAt begins, toward the curve's end `farEnd` (0
+// or 1), from a first guess baseAt. Pixels into t by the curve's speed at its end is a good guess
+// while the curve runs on evenly, and far off where it bends hard near the end: the head then
+// reached as far as that wrong t, several times its size. Two steps of moving the guess by how
+// far off its length is (a secant) still left a head that turns into its end three times as long,
+// so the base is found by the Illinois method: t is kept between a point nearer than the head and
+// one farther, and five steps bring a head to within 1% of its length (fitHeads in the shaders)
+function fitHead(q, tipAt, baseAt, head, farEnd) {
   let tip = bezierAt(q, tipAt);
-  for (let i = 0; i < 2; ++i) {
-    let base = bezierAt(q, baseAt);
-    let long = Math.hypot(base[0] - tip[0], base[1] - tip[1]);
-    if (!(long > 1e-9)) break;
-    baseAt = tipAt + (baseAt - tipAt) * head / long;
+  let off = t => {
+    let base = bezierAt(q, t);
+    return Math.hypot(base[0] - tip[0], base[1] - tip[1]) - head;
+  };
+  let near = tipAt, offNear = -head, far = farEnd, offFar = off(farEnd);
+  if (!(offFar > 0)) return farEnd;
+  let t = Math.min(Math.max(baseAt, Math.min(near, far)), Math.max(near, far)), side = 0;
+  for (let i = 0; i < HEAD_STEPS; ++i) {
+    let o = off(t);
+    if (o > 0) {
+      far = t;
+      offFar = o;
+      if (side > 0) offNear *= 0.5;
+      side = 1;
+    } else {
+      near = t;
+      offNear = o;
+      if (side < 0) offFar *= 0.5;
+      side = -1;
+    }
+    t = near + (far - near) * offNear / (offNear - offFar);
   }
-  return Math.min(1, Math.max(0, baseAt));
+  return t;
 }
 
 // A link whose path follows the ways its ends face (linkRoute() of the shaders). In a picture its
@@ -803,25 +824,35 @@ export const LINK_ENDS = `
     if (isStraight()) return mix(clip0, clip1, t * clip0.w / mix(clip1.w, clip0.w, t));
     return modelViewProjection * vec4(linkPoint(q0, q1, q2, q3, t), 1.0);
   }
-  // A head is as long on the screen as it should be. Pixels into t by the curve's speed at its
-  // end (part) is a good guess while the curve runs on evenly, and far off where it bends hard
-  // near the end: the head then reached as far as that wrong t, several times its size. So the
-  // head's base is moved twice by how far off its length is (fitHead() in JS)
+  // A head is as long on the screen as it should be: its base is where the curve is \`head\`
+  // pixels from the tip at tipAt, toward the curve's end \`farEnd\`, found from the guess baseAt
+  // by the Illinois method (fitHead() in JS, which says why)
+  float fitHead(vec3 q0, vec3 q1, vec3 q2, vec3 q3, vec4 clip0, vec4 clip1, float tipAt, float baseAt, float farEnd, float head) {
+    vec2 tip = onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, tipAt));
+    float near = tipAt, offNear = -head, far = farEnd;
+    float offFar = length(onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, farEnd)) - tip) - head;
+    if (offFar <= 0.0) return farEnd;
+    float t = baseAt, side = 0.0;
+    for (int i = 0; i < ${HEAD_STEPS}; i++) {
+      float off = length(onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, t)) - tip) - head;
+      if (off > 0.0) {
+        far = t;
+        offFar = off;
+        if (side > 0.5) offNear *= 0.5;
+        side = 1.0;
+      } else {
+        near = t;
+        offNear = off;
+        if (side < -0.5) offFar *= 0.5;
+        side = -1.0;
+      }
+      t = near + (far - near) * offNear / (offNear - offFar);
+    }
+    return t;
+  }
   void fitHeads(vec3 q0, vec3 q1, vec3 q2, vec3 q3, vec4 clip0, vec4 clip1, vec2 heads, inout vec4 part) {
-    if (heads.x > 0.0) {
-      vec2 tip = onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.z));
-      for (int i = 0; i < 2; i++) {
-        float measured = length(onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.x)) - tip);
-        if (measured > 1e-3) part.x = clamp(part.z + (part.x - part.z) * heads.x / measured, part.z, 1.0);
-      }
-    }
-    if (heads.y > 0.0) {
-      vec2 tip = onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.w));
-      for (int i = 0; i < 2; i++) {
-        float measured = length(onScreen(clipAt(q0, q1, q2, q3, clip0, clip1, part.y)) - tip);
-        if (measured > 1e-3) part.y = clamp(part.w + (part.y - part.w) * heads.y / measured, 0.0, part.w);
-      }
-    }
+    if (heads.x > 0.0) part.x = fitHead(q0, q1, q2, q3, clip0, clip1, part.z, part.x, 1.0, heads.x);
+    if (heads.y > 0.0) part.y = fitHead(q0, q1, q2, q3, clip0, clip1, part.w, part.y, 0.0, heads.y);
   }
   bool linkEnds(vec4 from, vec4 to, out vec3 q0, out vec3 q1, out vec3 q2, out vec3 q3, out vec4 clip0, out vec4 clip1, out float pixels, out vec4 part, out vec2 heads, out vec2 wide) {
     if (!linkCurve(from, to, ends, places, path, q0, q1, q2, q3)) return false;

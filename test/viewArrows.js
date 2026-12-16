@@ -127,6 +127,12 @@ test('a link that bends leaves each node the way it bends, and its head points t
     var tight = m.cutLink(a, {x: 30, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25}, A.to, 10, 2, 0, loaded[2].pathOf([[0.5, 0.6]]));
     var bent = tight.heads[0];
     near(t, Math.hypot((bent[2] + bent[4]) / 2 - bent[0], (bent[3] + bent[5]) / 2 - bent[1]), 10, 'and on a curve that bends hard into its node', 0.1);
+    // Curves that turn into their node at the last moment, as a link into a table's row does when
+    // the other table is above: two steps of a secant made these heads 22, 4 and 15.5 long
+    [[[0.8, -1], [0.99, 0]], [[0.8, 1], [0.95, 0]], [[0.8, 1], [0.9, 0.3]]].forEach(function (bends) {
+      var hooked = m.cutLink(a, b, A.to, 10, 2, 0, loaded[2].pathOf(bends)).heads[0];
+      near(t, Math.hypot((hooked[2] + hooked[4]) / 2 - hooked[0], (hooked[3] + hooked[5]) / 2 - hooked[1]), 10, 'and on one that turns into its node at the last moment (' + JSON.stringify(bends) + ')', 0.2);
+    });
     t.ok(/fitHeads/.test(m.LINK_ENDS), 'the shaders measure their heads too');
     near(t, Math.hypot(headed.x2 - base[0], headed.y2 - base[1]), 0, 'the line stops at its base');
     t.ok(base[1] < tip[1], 'it comes down onto b, as the arc does');
