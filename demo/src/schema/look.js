@@ -6,11 +6,11 @@
 import {shape, text, textSize, stack, pin, around} from 'ngraph.forcelayout.view';
 
 export const INK = '#1f2328';
-export const MUTED = '#6e7781';
+export const MUTED = '#59636e';
 export const PAPER = '#ffffff';
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
-// Scene units: a column's name is 1 high, a table at least 12 wide
+// Sizes are in scene units. A column's name is 1 high, and a table is at least 12 wide.
 const SIZE = 1;
 const TITLE = 1.15;
 const PAD = 0.9;
@@ -27,8 +27,8 @@ const SCHEMA = {...HEAD, weight: 400, color: MUTED};
 
 const short = (value, most) => (value.length > most ? value.slice(0, most - 1) + '…' : value);
 
-// node.data: a table from readSchema() and `joined`, the names of its columns that references
-// join (they get ends)
+// node.data is a table from readSchema(), with `joined`, the names of the columns that foreign
+// keys join. Those columns get ends.
 export function tableLook(node) {
   const {name, schema, columns, partitions, joined, qualified} = node.data;
   const types = columns.map(column => short(column.type, LONGEST_TYPE));
@@ -36,7 +36,8 @@ export function tableLook(node) {
     PAD * 2 + textSize(name, HEAD)[0] + (qualified && schema ? textSize(schema + '.', SCHEMA)[0] : 0),
     ...columns.map((column, i) => PAD * 2 + textSize(column.name, column.primary ? KEY : NAME)[0] + GAP + textSize(types[i], TYPE)[0]));
 
-  // (a mark made before the first mark that the port is around is drawn under the port)
+  // The head is made before the title. A mark made before the first mark that the port is around
+  // is drawn under the port's paper, and the title has to show.
   const head = shape('rect', {size: [width, ROW * 1.25], color: 0});
   const title = qualified && schema
     ? stack('right', [text(schema + '.', SCHEMA), text(name, HEAD)], {align: 'baseline'})
@@ -49,7 +50,7 @@ export function tableLook(node) {
     const words = text(column.name, column.primary ? KEY : NAME);
     pin(words, row, 'inside-left', {gap: PAD});
     if (column.primary) {
-      // The underline: on the line the letters stand on, a little under it
+      // The underline sits a little under the line the letters stand on.
       pin(shape('rect', {size: [textSize(column.name, KEY)[0], 0.07], color: INK, fadeWith: words}), words, 'baseline', {anchor: 'top', offset: [0, -0.18]});
     }
     pin(text(types[i], TYPE), row, 'inside-right', {gap: PAD});

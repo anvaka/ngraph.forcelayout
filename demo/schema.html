@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
-    <title>Sakila: tables and foreign keys</title>
+    <title>Sakila schema</title>
     <meta name="description" content="A database schema drawn from its SQL: every table with its columns, every foreign key from its column to the column it points at. Paste your own CREATE TABLE statements to draw them.">
     <meta name="theme-color" content="#ffffff">
     <style>
@@ -117,7 +117,7 @@ textarea {
   height: 40vh;
   min-height: 160px;
   font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
-  border: 1px solid #8c959f;
+  border: 1px solid #59636e;
   border-radius: 6px;
   padding: 10px;
   resize: vertical;
@@ -143,12 +143,6 @@ textarea {
   color: #b3261e;
   margin: 12px 0 0;
 }
-.source {
-  margin: 12px 0 0;
-}
-.source a {
-  color: inherit;
-}
 #problem:empty {
   display: none;
 }
@@ -171,7 +165,6 @@ body.dropping #drawing::after {
   background: rgba(255, 255, 255, 0.85);
   font-size: 18px;
 }
-/* A phone: the buttons under the title */
 @media (max-width: 600px) {
   header {
     flex-wrap: wrap;
@@ -190,8 +183,7 @@ body.dropping #drawing::after {
   .facts {
     font-size: 13px;
   }
-  /* (the dialog says where the data comes from) */
-  #about, #credit {
+  #about {
     display: none;
   }
   h1 {
@@ -208,7 +200,7 @@ body.dropping #drawing::after {
     <header>
       <div class='what'>
         <h1 id='title'>Sakila</h1>
-        <p class='facts'><span id='counts'></span><span id='about'></span><span id='credit'> (<a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>source</a>, <a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>)</span></p>
+        <p class='facts'><span id='about'></span><span id='counts'></span><span id='credit'> (<a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>jOOQ’s Postgres version</a>, <a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>)</span></p>
       </div>
       <div class='actions'>
         <button type='button' id='whole'>Whole schema</button>
@@ -222,7 +214,6 @@ body.dropping #drawing::after {
         <p>Paste its CREATE TABLE statements, or open a .sql file. <code>pg_dump --schema-only</code>, <code>mysqldump --no-data</code> and SQLite’s <code>.schema</code> write them. The SQL is read in this browser and sent nowhere.</p>
         <textarea id='sql' spellcheck='false' aria-label='SQL' placeholder='CREATE TABLE …'></textarea>
         <p id='problem' role='alert'></p>
-        <p class='source'>The page opens on Sakila, the sample database of a DVD rental store, in <a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>jOOQ’s Postgres version</a> (<a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>).</p>
         <div class='choices'>
           <label class='file'>Open a .sql file<input type='file' id='file' accept='.sql,.txt,text/plain'></label>
           <div class='end'>

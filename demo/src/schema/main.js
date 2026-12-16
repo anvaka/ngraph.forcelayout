@@ -1,15 +1,8 @@
-// A database schema: every table a box of its columns, every foreign key a link from its column
-// to the column it points at. It opens on Sakila, the sample database of a DVD rental store, and
-// draws any schema whose CREATE TABLE statements a visitor pastes or drops on the page.
-//
-// Each part of the library does one thing here:
-// - the look (look.js) builds a table from marks, and gives each joined column an end on both
-//   sides (modules/view, marks);
-// - the layout keeps whole tables apart, not their middles (modules/sizes), turns the drawing to
-//   the screen's shape and packs the parts that no key joins;
-// - links leave a column from the side that faces the other table and curve into the column they
-//   point at (linkEnd, linkPath);
-// - the camera opens no smaller than the rows read, on the table most keys meet (fit).
+// Draws a database schema. Every table is a box of its columns, and every foreign key is a link
+// from its column to the column it points at. The page opens on Sakila, the sample database of a
+// DVD rental store, and draws any schema whose CREATE TABLE statements a visitor pastes or drops.
+// sql.js reads the SQL, look.js draws a table, and this file lays the tables out and shows them.
+// modules/README.md says which part of the library does what here.
 import {createScene, isWebGLEnabled} from 'w-gl';
 import createGraph from 'ngraph.graph';
 import createLayout from '../../../';
@@ -19,14 +12,14 @@ import {readSchema} from './sql.js';
 import {tableLook, PAPER} from './look.js';
 import sakila from './sakila.sql?raw';
 
-// Spacing in sizes of the rows' text: a link shows about three of them between its tables, and
-// tables keep one and a half apart. The layout's larger charges for larger nodes are left out:
-// they keep the proportions a drawing has with points, which for a few large tables means a
-// screen between them, where a person drawing a schema puts tables close
+// Spacing is measured in sizes of the rows' text. A link shows about three of them between its
+// tables, and tables keep one and a half apart. The layout's larger charges for larger nodes are
+// left out because they keep the proportions a drawing has with points, which for a few large
+// tables puts a screen between them. People who draw schemas put tables close.
 const SPRING = 3;
 const MARGIN = 1.5;
-// The size in CSS pixels that the rows' text has when the schema opens: comfortable to read, a
-// little smaller than a page's text
+// The size in CSS pixels of the rows' text when the schema opens, a little smaller than a page's
+// text.
 const READ = 11;
 const MOST_TABLES = 600;
 
@@ -41,12 +34,13 @@ const sqlInput = document.getElementById('sql');
 const problem = document.getElementById('problem');
 const credit = document.getElementById('credit');
 let current = null;
-// The visitor asked to see the whole schema, smaller than its rows read
+// Set when the visitor asks to see the whole schema, even if its rows are then too small to read.
 let whole = false;
 
 const SAKILA = {
   title: 'Sakila',
-  about: 'the sample database of a DVD rental store, in jOOQ’s Postgres version',
+  page: 'Sakila schema',
+  about: 'The sample database of a DVD rental store. ',
   credit: true
 };
 
@@ -115,15 +109,15 @@ function draw(schema, source) {
     // rows. Choosing one lights its keys and the tables they join, and fades the rest
     styles: {
       pointedColor: 0, selectedColor: 0, pointedScale: 1, selectedScale: 1,
-      pointedRing: 0x8c959fff, selectedRing: 0x0969daff, ringHalo: 0xffffffff
+      pointedRing: 0x59636eff, selectedRing: 0x0969daff, ringHalo: 0xffffffff
     }
   });
   const drawn = view.use(markNodes, {marks, background: PAPER});
   view.use(hoverNodes);
   view.use(selectNodes, {box: false});
   view.use(navigateNodes, {label: `The tables of ${source.title} and the foreign keys between them`});
-  // (rows at a size they read, unless the visitor asks for the whole schema: on a phone it opens
-  // on the table that most keys meet, and the rest is a pan away)
+  // Rows open at a size that reads unless the visitor asked for the whole schema. A schema larger
+  // than the screen opens on the table most keys meet, and the rest is a pan away.
   const fit = view.use(fitLayout, {leastScale: () => (whole ? 0 : Math.max(READ / em, drawn.readableScale())), maxScale: READ / em, focus: busiest(schema)});
   whole = false;
   fit.fit();
@@ -132,9 +126,9 @@ function draw(schema, source) {
 
   title.textContent = source.title;
   counts.textContent = describe(schema);
-  about.textContent = source.about ? `, ${source.about}` : '';
+  about.textContent = source.about || '';
   credit.hidden = !source.credit;
-  document.title = `${source.title}: tables and foreign keys`;
+  document.title = source.page || source.title;
   Object.assign(status, {
     state: 'ready',
     tables: schema.tables.length,
@@ -146,8 +140,8 @@ function draw(schema, source) {
   });
 }
 
-// How far apart the tables came, in sizes of the rows' text: the median length that shows of a
-// link, and the share of the drawing's box that tables cover
+// Reports how far apart the tables came, for the page's tests: the median length that shows of a
+// link, in sizes of the rows' text, and the share of the drawing's box that tables cover.
 function spacing(graph, layout, marks, em) {
   const toBorder = (size, dx, dy) => {
     const length = Math.hypot(dx, dy) || 1;
@@ -166,7 +160,7 @@ function spacing(graph, layout, marks, em) {
   return {linkGap: Math.round(gaps[gaps.length >> 1] * 10) / 10, covered: Math.round(100 * covered / ((box.max_x - box.min_x) * (box.max_y - box.min_y))) + '%'};
 }
 
-// The table that the most foreign keys meet, where a schema too large for the screen opens
+// The table that the most foreign keys meet. A schema too large for the screen opens there.
 function busiest(schema) {
   const count = new Map(schema.tables.map(table => [table.id, 0]));
   for (const {from, to} of schema.references) {
@@ -179,7 +173,7 @@ function busiest(schema) {
 function describe(schema) {
   const tables = `${schema.tables.length} ${schema.tables.length === 1 ? 'table' : 'tables'}`;
   const keys = `${schema.references.length} foreign ${schema.references.length === 1 ? 'key' : 'keys'}`;
-  return `${tables} and ${keys}`;
+  return `${tables}, ${keys}`;
 }
 
 function freshCanvas() {
@@ -194,7 +188,7 @@ function freshCanvas() {
   return canvas;
 }
 
-// A visitor's own schema: pasted, opened or dropped. It is read here and goes nowhere else
+// The visitor's own SQL is read in this browser and sent nowhere.
 document.getElementById('open-own').addEventListener('click', () => {
   problem.textContent = '';
   dialog.showModal();
@@ -231,7 +225,7 @@ addEventListener('drop', async event => {
 function drawOwn(sql, name) {
   const error = show(sql, {title: name.replace(/\.sql$/i, ''), about: ''});
   if (error) {
-    problem.textContent = `${error.message}. The page reads CREATE TABLE and ALTER TABLE statements, as pg_dump --schema-only, mysqldump --no-data and SQLite's .schema write them.`;
+    problem.textContent = `${error.message}.`;
     if (!dialog.open) dialog.showModal();
     return;
   }
