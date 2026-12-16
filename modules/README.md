@@ -9,6 +9,7 @@ yet.
 | [view](view) | `ngraph.forcelayout.view` | Draws the graph that a layout moves, with WebGL ([w-gl](https://github.com/anvaka/w-gl)). Hover, drag, select, labels, search and keyboard navigation come with it. |
 | [sizes](sizes) | `ngraph.forcelayout.sizes` | Gives nodes a size (a disc, a box, a name). Links are measured from border to border, and no two nodes overlap once the layout settles. |
 | [gpu](gpu) | `ngraph.forcelayout.gpu` | Runs a layout on WebGPU. `plan()` tells what it can't run yet. |
+| [flow](flow) | `ngraph.forcelayout.flow` | Makes links point one way: trees and org charts grow down, a process runs from left to right. |
 | [pivot](pivot) | `ngraph.forcelayout.pivot` | Places nodes before the first step, so that distances on the screen follow graph distances and the layout only needs to polish. |
 | [gridfield](gridfield) | `ngraph.forcelayout.gridfield` | Measures how crowded the bodies are on a grid, and gives each body two columns that formulas can read. |
 

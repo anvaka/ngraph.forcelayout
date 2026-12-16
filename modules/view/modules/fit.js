@@ -19,6 +19,11 @@
 // - A 3D layout that is seen from straight above gets `tilt` once, so its depth shows, whether
 //   the fit follows it or not. (The camera turns back by itself when the drawing is flat again.)
 // - A new layout is a new drawing: while following, it is fitted at once.
+// - With `leastScale` it moves no farther out than that: a drawing that would show smaller (three
+//   tables side by side on a phone, too small to read) is framed at its middle at that zoom, and
+//   the rest is a pan away. With `focus` it is framed at that node instead (the package a tree of
+//   dependencies grows from, the paper whose citations these are), as near the middle as the
+//   drawing's edges allow: no screen past them is empty.
 // - It frames the bulk of the nodes: a few far pieces don't shrink the rest to a dot (`bulk`).
 // - With labels on, it leaves room for them beside the outermost nodes (`labelRoom`).
 // - What shows of the canvas changes (a panel opens or closes): it refits into the new free area,
@@ -30,7 +35,8 @@
 //   Not while the visitor points at a node (hovered, focused, dragged or selected): the drawing
 //   doesn't turn under them. And not while nodes are boxes (the view's `nodeSize` gives [width,
 //   height]): boxes lie along the layout's axes and their names read level, so the view stays
-//   level, and a turn this module made before the boxes came is taken back.
+//   level, and a turn this module made before the boxes came is taken back. (The sizes module's
+//   turn() turns such a layout itself, and its boxes stay level.)
 // - Boxes are wide: the frame leaves room for half the widest and half the highest of them.
 // - zoomTo(node) glides to one node. To a node nearby the glide is straight; to one that is
 //   screens away the camera moves out until both places show, goes across and comes in
@@ -54,6 +60,13 @@ const DEFAULTS = {
   labelRoom: {x: 60, y: 12},
   // closest zoom, in pixels per layout unit, so a graph of a few nodes isn't blown up
   maxScale: 12,
+  // farthest zoom, in pixels per layout unit, or a function that gives it (0: none): a drawing
+  // that would show smaller is framed at its middle at this zoom, and the rest is a pan away.
+  // markNodes' readableScale() is the zoom at which the marks' texts show whole
+  leastScale: 0,
+  // where a drawing that leastScale keeps larger than the frame is framed: a node's id, [x, y],
+  // or a function that gives one of them (null: its middle)
+  focus: null,
   // share of the way to the target per frame when the camera moves in
   ease: 0.08,
   // frame the box that holds all but `bulk` of the nodes on each side of each axis...
@@ -573,9 +586,11 @@ export default {
       // pixels per layout unit at the plane through the centre, facing the camera
       let ppu = r => (rect.height / 2) / (r * Math.tan(fov / 2));
       let minR = (rect.height / 2) / (settings.maxScale * Math.tan(fov / 2));
+      let least = typeof settings.leastScale === 'function' ? settings.leastScale() : settings.leastScale;
+      let maxR = least > 0 ? Math.max(minR, (rect.height / 2) / (least * Math.tan(fov / 2))) : Infinity;
 
       let center = [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2, (bounds.minZ + bounds.maxZ) / 2];
-      let r = Math.max(from.r, minR);
+      let r = Math.min(Math.max(from.r, minR), maxR);
       place(center, r);
       // The box's corners on the screen decide the distance and where the camera looks. With a
       // camera from straight above this is exact at once; leaning, it converges in a few rounds.
@@ -587,7 +602,7 @@ export default {
           continue;
         }
         let f = Math.max(screen.width / target.width, screen.height / target.height, 1e-3);
-        let newR = Math.max(r * f, minR);
+        let newR = Math.min(Math.max(r * f, minR), maxR);
         let k = ppu(r), kNew = ppu(newR);
         let canvasX = rect.width / 2, canvasY = rect.height / 2;
         let dx = (screen.x + screen.width / 2 - canvasX) / k - (target.x + target.width / 2 - canvasX) / kNew;
@@ -604,6 +619,7 @@ export default {
         place(center, r);
         if (done) break;
       }
+      if (least > 0 && r >= maxR * (1 - 1e-9)) center = towardFocus(center, r, bounds, target, ppu, view);
       easing = false;
       if (!instant && r < from.r * 0.995 && !(reduced && reduced.matches)) {
         // moving in: ease. Moving out happens at once, so the drawing is never cut off
@@ -616,6 +632,35 @@ export default {
       mine = cameraState();
       // the frame being drawn used the camera from before: draw once more
       ctx.animate();
+    }
+
+    // A drawing larger than the frame shows its focus, as near the middle of the frame as its
+    // edges allow. The camera looks straight down without a roll (boxes keep it level); else the
+    // middle stays
+    function towardFocus(center, r, bounds, target, ppu, view) {
+      let focus = typeof settings.focus === 'function' ? settings.focus() : settings.focus;
+      if (focus === null || focus === undefined) return center;
+      let m = view.cameraWorld;
+      if (Math.abs(m[1]) > 1e-6 || Math.abs(m[4]) > 1e-6 || Math.abs(m[8]) > 1e-6 || Math.abs(m[9]) > 1e-6) return center;
+      let point = Array.isArray(focus) ? focus : null;
+      if (!point) {
+        let at = ctx.layout.getNodePosition && ctx.graph.getNode(focus) ? ctx.layout.getNodePosition(focus) : null;
+        if (!at) return center;
+        point = [at.x, at.y];
+      }
+      let k = ppu(r);
+      let half = [target.width / 2 / k, target.height / 2 / k];
+      let low = [bounds.minX, bounds.minY], high = [bounds.maxX, bounds.maxY];
+      let framed = center.slice();
+      for (let axis = 0; axis < 2; ++axis) {
+        let middle = (low[axis] + high[axis]) / 2;
+        if (high[axis] - low[axis] <= 2 * half[axis]) continue;
+        let to = Math.min(Math.max(point[axis], low[axis] + half[axis]), high[axis] - half[axis]);
+        // (the frame showed the box's middle)
+        framed[axis] += to - middle;
+      }
+      place(framed, r);
+      return framed;
     }
 
     // The screen box (CSS pixels) of what is drawn: in 2D the layout's box; in 3D the nodes

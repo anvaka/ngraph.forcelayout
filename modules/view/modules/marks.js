@@ -55,8 +55,8 @@ import {measureFor, graphemes, RASTER} from '../names/text.js';
 import {createIconAtlas} from '../icons/atlas.js';
 import {cellFor, powerOfTwo} from '../icons/layout.js';
 import {createPictureProgram, createShapeProgram, PICTURE_STRIDE, SHAPE_STRIDE} from '../marks/programs.js';
-import {ANCHOR_STRIDE, TURNS} from '../marks/anchor.js';
-import {readColor, reportOnce} from '../marks/compose.js';
+import {ANCHOR_STRIDE, TURNS, SIDES} from '../marks/anchor.js';
+import {readColor, reportOnce, mostTextSize} from '../marks/compose.js';
 import {kindOf, shapeDistance} from '../shapes.js';
 import {themeValues} from '../theme.js';
 
@@ -84,7 +84,8 @@ const REST = 200;
 // layer, so every mark is drawn after the ones made before it
 const RANK = {shape: 0, picture: 1, text: 2};
 // Where a node's mark is (see marks/anchor.js): at its node
-const AT_NODE = new Float32Array([-1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+const AT_NODE = new Float32Array(ANCHOR_STRIDE);
+AT_NODE[0] = -1;
 
 export default {
   name: 'marks',
@@ -198,6 +199,22 @@ export default {
       },
       has: node => !!node && named.has(node.id),
       at: (x, y) => markAt(x, y),
+      /**
+       * The zoom, in CSS pixels per layout unit, at which most of the text of the nodes' marks
+       * shows whole: half of its characters or more are in texts that reach fullPixels there
+       * (the names and rows, not a badge's digits). Texts with minPixels of their own are left
+       * out (a detail for up close fades when its look says). 0 without texts. For fitLayout's
+       * leastScale: a drawing that opens no smaller than its texts read
+       */
+      readableScale() {
+        let laidOuts = [];
+        ctx.graph.forEachNode(node => {
+          let one = settings.marks.of(node);
+          if (!one.error) laidOuts.push(one);
+        });
+        let em = mostTextSize(laidOuts);
+        return em > 0 ? settings.fullPixels / em : 0;
+      },
       stats: () => ({...stats, atlas: pictureAtlas.stats()}),
       dispose() {
         let had = named.size;
@@ -356,7 +373,7 @@ export default {
           data[o + 7] = stroke ? stroke.width : 0;
           data.set(rgba(mark.color === null ? color : mark.color), o + 8);
           if (stroke) paintOf(stroke.color === null ? color : stroke.color, data, o + 12);
-          writeFade(mark.minPixels, data, o + 14);
+          writeFade(fadeOf(mark), data, o + 14);
           if (stroke && stroke.dash) {
             data[o + 16] = stroke.dash[0];
             data[o + 17] = stroke.dash[1];
@@ -397,6 +414,17 @@ export default {
       if (had || named.size) tellLabels();
     }
 
+    // [from, full] CSS pixels a laid out mark fades in between: its own minPixels, or those of
+    // the mark it fades with (its own, or this module's for its type) scaled to this mark's size.
+    // Null: drawn at any size
+    function fadeOf(mark) {
+      let fading = mark.fadeWith;
+      if (!fading) return mark.minPixels;
+      let least = fading.minPixels || (fading.type === 'text' ? [settings.minPixels, settings.fullPixels] :
+        fading.type === 'picture' ? [settings.pictureMinPixels, settings.pictureFullPixels] : null);
+      return least && [least[0] * fading.scale, least[1] * fading.scale];
+    }
+
     function fontFor(mark) {
       let key = mark.weight + ' ' + mark.font;
       let font = fonts.get(key);
@@ -433,6 +461,10 @@ export default {
           if (links.places) anchor.set(links.places.subarray(4 * k, 4 * k + 4), 4);
           anchor.set(links.paths ? links.paths.subarray(4 * k, 4 * k + 4) : links.path, 8);
           anchor[12] = place.turn === 'readable' ? TURNS.readable : place.turn ? TURNS.along : TURNS.level;
+          anchor[13] = place.clear ? 1 : 0;
+          anchor[14] = SIDES[place.side];
+          anchor[15] = place.straight ? 1 : 0;
+          anchor.set(place.room, 16);
           let layer = 0, last = -1;
           place.marks.forEach((mark, i) => {
             let rank = RANK[mark.type];
@@ -506,7 +538,7 @@ export default {
             data[o + 10] = tone;
             if (mark.color !== null) paintOf(mark.color, data, o + 11);
             else data[o + 11] = data[o + 12] = 0;
-            writeFade(mark.minPixels, data, o + 13);
+            writeFade(fadeOf(mark), data, o + 13);
             count += 1;
           }
           pen += measure.advance(part) * em;
@@ -549,7 +581,7 @@ export default {
         pictureData[o + 10] = tone;
         if (mark.color !== null) paintOf(mark.color, pictureData, o + 11);
         else pictureData[o + 11] = pictureData[o + 12] = 0;
-        writeFade(mark.minPixels, pictureData, o + 13);
+        writeFade(fadeOf(mark), pictureData, o + 13);
         count += 1;
       }
       pictures.update(pictureData, count, anchors);

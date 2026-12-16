@@ -1,0 +1,15 @@
+{
+  "name": "ngraph.forcelayout.flow",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Links that point one way for ngraph.forcelayout: trees that grow down, processes that run left to right",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js",
+  "keywords": [
+    "ngraph",
+    "ngraphjs"
+  ],
+  "author": "Andrei Kashcha",
+  "license": "MIT"
+}

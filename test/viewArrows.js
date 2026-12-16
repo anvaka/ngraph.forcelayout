@@ -121,7 +121,13 @@ test('a link that bends leaves each node the way it bends, and its head points t
     var tip = headed.heads[0];
     near(t, Math.hypot(tip[0] - 100, tip[1]), 5, 'the tip touches the border');
     var base = [(tip[2] + tip[4]) / 2, (tip[3] + tip[5]) / 2];
-    near(t, Math.hypot(base[0] - tip[0], base[1] - tip[1]), 10, 'about as long as asked (on a tight arc)', 0.5);
+    near(t, Math.hypot(base[0] - tip[0], base[1] - tip[1]), 10, 'as long as asked', 0.05);
+    // Where the curve bends hard near its end, pixels into t by the speed at the end is off:
+    // the head is measured and moved (fitHead(), fitHeads in the shaders)
+    var tight = m.cutLink(a, {x: 30, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25}, A.to, 10, 2, 0, loaded[2].pathOf([[0.5, 0.6]]));
+    var bent = tight.heads[0];
+    near(t, Math.hypot((bent[2] + bent[4]) / 2 - bent[0], (bent[3] + bent[5]) / 2 - bent[1]), 10, 'and on a curve that bends hard into its node', 0.1);
+    t.ok(/fitHeads/.test(m.LINK_ENDS), 'the shaders measure their heads too');
     near(t, Math.hypot(headed.x2 - base[0], headed.y2 - base[1]), 0, 'the line stops at its base');
     t.ok(base[1] < tip[1], 'it comes down onto b, as the arc does');
     t.equal(m.cutLink(a, {x: 6, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25}, 0, 10, 2, 0, path), null, 'nodes that overlap show no curve');
@@ -189,7 +195,11 @@ test('a curve or an elbow leaves and enters its nodes along the way the link mos
     var curve = m.cutLink(a, b, 0, 10, 2, 0, L.pathOf('curve'));
     t.same([curve.x1, curve.y1, curve.x2, curve.y2], [10, 0, 90, 40], 'a curve leaves and enters at the same points');
     t.same([curve.curve[1], curve.curve[3]], [0, 40], 'level, the way the ends face');
-    t.ok(curve.curve[0] > 10 && curve.curve[2] < 90);
+    t.same([curve.curve[0], curve.curve[2]], [50, 50], 'half as far as the other end lies along that way: an S that never overshoots its ends');
+    var close = m.cutLink(a, {x: 30, y: 0, kind: K.rect, hx: 10, hy: 5, corner: 0.25}, 0, 10, 2, 0, L.pathOf('curve'));
+    t.same([close.curve[0], close.curve[2]], [22, 8], 'and at least 12 pixels, so the way it leaves shows');
+    t.ok(/q1 = q0 \+ way0 \* curveReach\(gone, face0, least\)/.test(m.LINK_SPAN) && /q2 = q3 \+ way1 \* curveReach\(-gone, face1, least\)/.test(m.LINK_SPAN), 'the shaders reach out the same way');
+    t.ok(/pastDrawing\(at\.xy \+ curveReach\(run, face, stub\)/.test(m.LINK_SPAN), 'and the choice of ends measures that reach');
     t.end();
   });
 });
@@ -242,6 +252,11 @@ test('a link is cut at the borders of the nodes it points at', function (t) {
     t.equal(m.cutLink(disc, {x: 12, y: 0, kind: K.rect, hx: 10, hy: 4, corner: 0}, A.both, 10, 2), null, 'nodes that overlap leave nothing of the link');
     t.equal(m.cutLink(disc, disc, A.to, 10, 2), null, 'and so do two nodes on one spot');
     t.ok(/linkEnds/.test(m.LINK_ENDS), 'the shader has the same rules');
+    // Which of a node's ends a link takes is up to the shaders (pictures join nodes): a few pairs
+    // are all tried, and a link that goes around its nodes stays inside the drawing's box
+    t.ok(/pairs <= 16\.0/.test(m.LINK_SPAN), 'up to 16 pairs of ends are all tried');
+    t.ok(/end0 = onEndLine\(from\.xyz, end0/.test(m.LINK_SPAN), 'an end that is a line is its point nearest the other end');
+    t.ok(/pastDrawing\(at\.xy/.test(m.LINK_SPAN) && /uniform vec4 drawing/.test(m.LINK_SPAN), 'a pair that reaches past the drawing costs more');
     t.end();
   });
 });
