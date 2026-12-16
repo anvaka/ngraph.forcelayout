@@ -7,9 +7,9 @@ import {createScene, isWebGLEnabled} from 'w-gl';
 import createGraph from 'ngraph.graph';
 import createLayout from '../../../';
 import addSizes from 'ngraph.forcelayout.sizes';
-import createView, {markNodes, nodeMarks, mostTextSize, fitLayout, hoverNodes, selectNodes, navigateNodes, labelNodes, dragNodes, searchNodes} from 'ngraph.forcelayout.view';
+import createView, {markNodes, nodeMarks, mostTextSize, fitLayout, hoverNodes, selectNodes, navigateNodes, labelNodes, dragNodes, searchNodes, linkMarks} from 'ngraph.forcelayout.view';
 import {readSchema} from './sql.js';
-import {tableLook, PAPER} from './look.js';
+import {tableLook, keyLook, PAPER} from './look.js';
 import sakila from './sakila.sql?raw';
 
 // Spacing is measured in sizes of the rows' text. A link shows about three of them between its
@@ -77,7 +77,7 @@ function draw(schema, source) {
   }
   for (const table of schema.tables) graph.addNode(table.id, {...table, joined: joined.get(table.id), qualified, label: table.name});
   for (const reference of schema.references) {
-    graph.addLink(reference.from, reference.to, {from: reference.columns[0], to: reference.toColumns[0], name: reference.name});
+    graph.addLink(reference.from, reference.to, {from: reference.columns[0], to: reference.toColumns[0], name: reference.name, one: reference.one, optional: reference.optional});
   }
 
   const marks = nodeMarks(tableLook);
@@ -102,8 +102,6 @@ function draw(schema, source) {
     theme: 'light',
     linkColor: 0x1f2328b3,
     linkWidth: 1.25,
-    linkArrow: 'to',
-    linkArrowSize: {scene: 0.9},
     linkPath: 'curve',
     // A link leaves the row of its foreign key and reaches the row of the key it points at
     linkEnd: (link, side) => link.data[side],
@@ -115,7 +113,7 @@ function draw(schema, source) {
       pointedRing: 0x59636eff, selectedRing: 0x0969daff, ringHalo: 0xffffffff
     }
   });
-  const drawn = view.use(markNodes, {marks, background: PAPER});
+  const drawn = view.use(markNodes, {marks, links: linkMarks(keyLook), background: PAPER});
   // Far out, where the tables' own names are too small to read, labels name them, between the
   // tables rather than over their rows
   view.use(labelNodes, {clear: 1});

@@ -70,3 +70,17 @@ export function tableLook(node) {
   const port = shape('box', {color: PAPER, corner: 0.3, stroke: {width: 0.1, color: INK}});
   return around(port, stack('down', parts), [0, 0.2]);
 }
+
+// How a foreign key's ends look, in crow's foot notation as schema tools draw it. At the row of
+// the key, how many rows may point at one row: many (a crow's foot, its toes in the row) or, for a
+// key that is unique, one (a bar). At the row it points at, how many rows each row points at:
+// exactly one (two bars), or none or one (a bar and a circle) when the key may be null.
+const LINE = {width: 0.12, color: INK};
+const bar = (at, along) => ({mark: shape('rect', {size: [0.12, 1.2], color: INK}), at, offset: [along, 0], turn: true});
+const ring = (at, along) => ({mark: shape('disc', {size: 0.75, color: PAPER, stroke: LINE}), at, offset: [along, 0], turn: true});
+
+export function keyLook(link) {
+  const {one, optional} = link.data;
+  const many = () => ({mark: shape('diamond', {size: [1.6, 1.2], color: 0, stroke: LINE, sweep: [0, 180]}), at: 0, turn: true});
+  return [one ? bar(0, 0.6) : many(), bar(1, -0.6), optional ? ring(1, -1.35) : bar(1, -1)];
+}

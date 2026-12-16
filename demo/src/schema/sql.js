@@ -191,6 +191,8 @@ export function readSchema(text) {
   const references = [];
   const views = [];
   const primaries = [];
+  // Sets of columns that no two rows share: UNIQUE on a column, in a table, or as an index
+  const uniques = [];
 
   const keyOf = (name, schema) => (schema ? schema + '.' : '') + name;
   const tableOf = ref => byKey.get(keyOf(ref.name, ref.schema)) || (!ref.schema ? tables.find(table => table.name === ref.name) : byKey.get(ref.name));
@@ -204,6 +206,10 @@ export function readSchema(text) {
       if (s.take('MATERIALIZED')) s.take('VIEW') && views.push(s.name());
       else if (s.take('VIEW')) views.push((s.take('IF', 'NOT', 'EXISTS'), s.name()));
       else if (s.take('TABLE')) readTable(s);
+      else if (s.take('UNIQUE')) {
+        s.take('CLUSTERED') || s.take('NONCLUSTERED');
+        if (s.take('INDEX')) readUniqueIndex(s);
+      }
     } else if (s.take('ALTER', 'TABLE')) {
       s.take('ONLY') || s.take('IF', 'EXISTS');
       s.take('ONLY');
@@ -290,6 +296,8 @@ export function readSchema(text) {
         column.notNull = true;
       } else if (c.take('NOT', 'NULL')) {
         column.notNull = true;
+      } else if (c.take('UNIQUE')) {
+        uniques.push({ref, columns: [name]});
       } else if (c.take('REFERENCES')) {
         const to = c.name();
         if (to) references.push({from: ref, to, columns: [name], toColumns: c.names(), name: null});
@@ -313,7 +321,25 @@ export function readSchema(text) {
       if (!c.take('REFERENCES')) return;
       const to = c.name();
       if (to && columns.length) references.push({from: ref, to, columns, toColumns: c.names(), name});
+    } else if (c.take('UNIQUE')) {
+      c.take('KEY') || c.take('INDEX');
+      if (c.peek() && c.peek().kind === 'name' && !is(c.peek(), 'USING')) c.next();   // its name
+      if (c.take('USING')) c.next();
+      uniques.push({ref, columns: c.names() || []});
     }
+  }
+
+  // CREATE UNIQUE INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON [ONLY] table [USING method] (columns)
+  function readUniqueIndex(s) {
+    s.take('CONCURRENTLY');
+    s.take('IF', 'NOT', 'EXISTS');
+    if (!is(s.peek(), 'ON')) s.name();
+    if (!s.take('ON')) return;
+    s.take('ONLY');
+    const ref = s.name();
+    if (s.take('USING')) s.next();
+    const columns = s.names();
+    if (ref && columns && columns.length) uniques.push({ref, columns});
   }
 
   // Keys that statements after a table gave it
@@ -326,6 +352,21 @@ export function readSchema(text) {
         column.notNull = true;
       }
     }
+  }
+
+  const sameSet = (a, b) => a.length === b.length && a.every(name => b.includes(name));
+  const uniqueSets = new Map();
+  for (const {ref, columns} of uniques) {
+    const table = tableOf(ref);
+    if (!table || !columns.length) continue;
+    if (!uniqueSets.has(table)) uniqueSets.set(table, []);
+    uniqueSets.get(table).push(columns);
+  }
+  // Whether no two rows of a table share these columns' values: they are its primary key, or a
+  // unique set
+  function isUnique(table, columns) {
+    const primary = table.columns.filter(column => column.primary).map(column => column.name);
+    return [primary, ...(uniqueSets.get(table) || [])].some(key => key.length > 0 && sameSet(key, columns));
   }
 
   // A table that inherits another's columns is drawn as part of it
@@ -352,7 +393,12 @@ export function readSchema(text) {
     const key = [from.id, reference.columns.join(), to.id, toColumns.join()].join('|');
     if (seen.has(key)) continue;
     seen.add(key);
-    joined.push({from: from.id, to: to.id, columns: reference.columns, toColumns, name: reference.name});
+    // One row at most points at each row it points at (a unique key), and the key may be null
+    const own = tableOf(reference.from);
+    const columnOf = name => own.columns.find(column => column.name === name) || from.columns.find(column => column.name === name);
+    const one = isUnique(own, reference.columns) || (own !== from && isUnique(from, reference.columns));
+    const optional = reference.columns.some(name => { const column = columnOf(name); return !!column && !column.notNull; });
+    joined.push({from: from.id, to: to.id, columns: reference.columns, toColumns, name: reference.name, one, optional});
   }
 
   const shown = tables.filter(table => !table.partOf).map(({id, name, schema, columns, partitions}) => ({id, name, schema, columns, partitions}));

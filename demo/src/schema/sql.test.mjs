@@ -66,7 +66,7 @@ test('MySQL, as mysqldump writes it: backquotes, keys in the table, options afte
   `);
   assert.deepEqual(tables.map(table => table.id), ['country', 'city']);
   assert.deepEqual(columns(tables[1]), ['*city_id smallint unsigned', 'city varchar(50)', 'country_id smallint unsigned', 'rating enum']);
-  assert.deepEqual(references, [{from: 'city', to: 'country', columns: ['country_id'], toColumns: ['country_id'], name: 'fk_city_country'}]);
+  assert.deepEqual(references, [{from: 'city', to: 'country', columns: ['country_id'], toColumns: ['country_id'], name: 'fk_city_country', one: false, optional: false}]);
 });
 
 test('SQLite: keys on the column, a reference to the primary key without naming it', () => {
@@ -108,7 +108,22 @@ test('A key without a name, and a table that points at itself', () => {
   const {references} = readSchema(`
     CREATE TABLE employee (id INT PRIMARY KEY, manager_id INT, CONSTRAINT FOREIGN KEY (manager_id) REFERENCES employee (id));
   `);
-  assert.deepEqual(references, [{from: 'employee', to: 'employee', columns: ['manager_id'], toColumns: ['id'], name: null}]);
+  assert.deepEqual(references, [{from: 'employee', to: 'employee', columns: ['manager_id'], toColumns: ['id'], name: null, one: false, optional: true}]);
+});
+
+test('A key that is unique points one to one; a key that may be null is optional', () => {
+  const {references} = readSchema(`
+    CREATE TABLE person (id int PRIMARY KEY);
+    CREATE TABLE passport (id int PRIMARY KEY, person_id int NOT NULL UNIQUE REFERENCES person (id));
+    CREATE TABLE badge (id int PRIMARY KEY, person_id int, UNIQUE KEY one_badge (person_id), FOREIGN KEY (person_id) REFERENCES person (id));
+    CREATE TABLE profile (person_id int PRIMARY KEY REFERENCES person (id));
+    CREATE TABLE visit (id int PRIMARY KEY, person_id int NOT NULL REFERENCES person (id));
+    CREATE TABLE store (id int PRIMARY KEY, manager_id int NOT NULL);
+    ALTER TABLE ONLY store ADD CONSTRAINT store_manager FOREIGN KEY (manager_id) REFERENCES person (id);
+    CREATE UNIQUE INDEX one_manager ON public.store USING btree (manager_id);
+  `);
+  assert.deepEqual(references.map(r => `${r.from} ${r.one ? 'one' : 'many'} ${r.optional ? 'optional' : 'required'}`),
+    ['passport one required', 'badge one optional', 'profile one required', 'visit many required', 'store one required']);
 });
 
 test('Columns named like the words that start an index are columns', () => {
@@ -132,4 +147,8 @@ test('Sakila (Postgres): 15 tables, payments in 6 partitions', () => {
   assert.ok(views.length >= 7);
   for (const table of tables) assert.ok(table.columns.some(column => column.primary), `${table.id} has a primary key`);
   assert.ok(tables.find(table => table.id === 'film').columns.some(column => column.name === 'fulltext'));
+  // A store has one manager, who manages one store; a film may have no original language
+  assert.ok(references.find(r => r.from === 'store' && r.columns[0] === 'manager_staff_id').one);
+  assert.ok(references.find(r => r.columns[0] === 'original_language_id').optional);
+  assert.ok(!references.find(r => r.columns[0] === 'language_id').optional);
 });
