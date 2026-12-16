@@ -125,7 +125,11 @@ const fragmentShader = () => `
   // per texel, and a glyph's quad has 4 texels of room around it)
   const float HALO_EDGE = 0.5 - 3.0 / 16.0;
   void main() {
-    float distance = texture2D(atlas, vUv).a;
+    // One mipmap level finer than the size asks for. A level of the field is its average over
+    // squares of texels, and where a square is wider than a stem (an i at 11 px is a fifth of
+    // the raster) the average falls below the outline and the stem is lost; one level finer it
+    // stays. The smoothing below is measured on what is read, so the edges stay a pixel wide
+    float distance = texture2D(atlas, vUv, -1.0).a;
   #ifdef GL_OES_standard_derivatives
     // about a pixel around the outline
     float soft = clamp(0.7 * fwidth(distance), 0.01, 0.25);
