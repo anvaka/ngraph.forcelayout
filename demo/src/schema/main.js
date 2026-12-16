@@ -7,7 +7,7 @@ import {createScene, isWebGLEnabled} from 'w-gl';
 import createGraph from 'ngraph.graph';
 import createLayout from '../../../';
 import addSizes from 'ngraph.forcelayout.sizes';
-import createView, {markNodes, nodeMarks, mostTextSize, fitLayout, hoverNodes, selectNodes, navigateNodes} from 'ngraph.forcelayout.view';
+import createView, {markNodes, nodeMarks, mostTextSize, fitLayout, hoverNodes, selectNodes, navigateNodes, labelNodes, dragNodes, searchNodes} from 'ngraph.forcelayout.view';
 import {readSchema} from './sql.js';
 import {tableLook, PAPER} from './look.js';
 import sakila from './sakila.sql?raw';
@@ -116,15 +116,28 @@ function draw(schema, source) {
     }
   });
   const drawn = view.use(markNodes, {marks, background: PAPER});
+  // Far out, where the tables' own names are too small to read, labels name them, between the
+  // tables rather than over their rows
+  view.use(labelNodes, {clear: 1});
   view.use(hoverNodes);
+  // A table moves where it is dragged and stays there: the layout has stopped
+  view.use(dragNodes);
   view.use(selectNodes, {box: false});
   view.use(navigateNodes, {label: `The tables of ${source.title} and the foreign keys between them`});
   // Rows open at a size that reads unless the visitor asked for the whole schema. A schema larger
   // than the screen opens on the table most keys meet, and the rest is a pan away.
   const fit = view.use(fitLayout, {leastScale: () => (whole ? 0 : Math.max(READ / em, drawn.readableScale())), maxScale: READ / em, focus: busiest(schema)});
+  // A table is found by its name or by a column's, and the camera brings it close
+  const search = view.use(searchNodes, {
+    label: 'Find a table',
+    placeholder: 'A table or a column',
+    text: node => node.data.columns.map(column => column.name),
+    detail: node => `${node.data.columns.length} ${node.data.columns.length === 1 ? 'column' : 'columns'}`
+  });
+  view.on('search', event => { if (event.node) fit.zoomTo(event.node); });
   whole = false;
   fit.fit();
-  current = {scene, view, fit};
+  current = {scene, view, fit, search};
   Object.assign(window, {view, layout, sizes, marks, graph, fit});
 
   title.textContent = source.title;
@@ -199,6 +212,9 @@ document.getElementById('open-own').addEventListener('click', () => {
   sqlInput.focus();
 });
 document.getElementById('cancel').addEventListener('click', () => dialog.close());
+document.getElementById('find').addEventListener('click', () => {
+  if (current) current.search.open('');
+});
 document.getElementById('whole').addEventListener('click', () => {
   whole = true;
   if (current) current.fit.fit();

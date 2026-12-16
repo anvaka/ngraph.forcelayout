@@ -111,6 +111,15 @@ test('A key without a name, and a table that points at itself', () => {
   assert.deepEqual(references, [{from: 'employee', to: 'employee', columns: ['manager_id'], toColumns: ['id'], name: null}]);
 });
 
+test('Columns named like the words that start an index are columns', () => {
+  const {tables} = readSchema(`
+    CREATE TABLE settings (id int PRIMARY KEY, key varchar(50) NOT NULL, value text, period int, index int,
+      fulltext tsvector, spatial geometry, KEY by_key (key), INDEX USING btree (value), FULLTEXT KEY (value),
+      UNIQUE KEY one_key (key(10)));
+  `);
+  assert.deepEqual(tables[0].columns.map(column => column.name), ['id', 'key', 'value', 'period', 'index', 'fulltext', 'spatial']);
+});
+
 test('Text without tables is an error that says so', () => {
   assert.throws(() => readSchema('SELECT 1;'), /no CREATE TABLE/);
 });
@@ -122,4 +131,5 @@ test('Sakila (Postgres): 15 tables, payments in 6 partitions', () => {
   assert.ok(references.length >= 20, `${references.length} references`);
   assert.ok(views.length >= 7);
   for (const table of tables) assert.ok(table.columns.some(column => column.primary), `${table.id} has a primary key`);
+  assert.ok(tables.find(table => table.id === 'film').columns.some(column => column.name === 'fulltext'));
 });

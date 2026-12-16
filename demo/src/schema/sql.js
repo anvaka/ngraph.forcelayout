@@ -160,9 +160,29 @@ const AFTER_TYPE = new Set(['NOT', 'NULL', 'DEFAULT', 'PRIMARY', 'REFERENCES', '
   'CONSTRAINT', 'COLLATE', 'GENERATED', 'AUTO_INCREMENT', 'AUTOINCREMENT', 'COMMENT', 'ON',
   'IDENTITY', 'CHARSET', 'AS', 'ENCODE', 'DISTKEY', 'SORTKEY', 'INVISIBLE', 'VISIBLE', 'STORED',
   'VIRTUAL', 'WITHOUT']);
-// What a table's list holds besides columns
-const NOT_COLUMNS = new Set(['CONSTRAINT', 'PRIMARY', 'FOREIGN', 'UNIQUE', 'CHECK', 'KEY', 'INDEX',
-  'FULLTEXT', 'SPATIAL', 'EXCLUDE', 'LIKE', 'PERIOD']);
+// The words that start what a table's list holds besides columns
+const CONSTRAINTS = new Set(['CONSTRAINT', 'PRIMARY', 'FOREIGN', 'UNIQUE', 'CHECK', 'EXCLUDE', 'LIKE']);
+// These start an index in MySQL, but Postgres and SQLite let a column have one as its name
+// (key varchar(50), or Sakila's fulltext tsvector)
+const INDEXES = new Set(['KEY', 'INDEX', 'FULLTEXT', 'SPATIAL']);
+
+// Whether an item of a table's list is a constraint or an index rather than a column. An index
+// is [FULLTEXT | SPATIAL] [KEY | INDEX] [name] [USING method] (columns); what a column's type
+// has in its brackets is a number
+function isConstraint(item) {
+  const first = item[0];
+  if (!first || first.kind !== 'name' || first.quoted) return false;
+  const word = first.text.toUpperCase();
+  if (CONSTRAINTS.has(word)) return true;
+  if (word === 'PERIOD') return is(item[1], 'FOR');
+  if (!INDEXES.has(word)) return false;
+  let at = 1;
+  if (is(item[at], 'KEY') || is(item[at], 'INDEX')) at += 1;
+  if (item[at] && item[at].kind === 'name' && !is(item[at], 'USING')) at += 1;
+  if (is(item[at], 'USING')) return true;
+  const inside = item[at + 1];
+  return isMark(item[at], '(') && !!inside && !/^\d/.test(inside.text) && !is(inside, 'MAX');
+}
 
 export function readSchema(text) {
   if (typeof text !== 'string') throw new Error('readSchema() takes the text of SQL statements');
@@ -204,8 +224,7 @@ export function readSchema(text) {
           item.push(token);
         }
         s.takeMark(',');
-        const first = item[0];
-        if (first && first.kind === 'name' && !first.quoted && NOT_COLUMNS.has(first.text.toUpperCase())) {
+        if (isConstraint(item)) {
           readConstraint(item, ref);
         } else {
           // ADD [COLUMN] [IF NOT EXISTS] name type
@@ -229,7 +248,7 @@ export function readSchema(text) {
     for (const item of items || []) {
       const first = item[0];
       if (!first) continue;
-      if (first.kind === 'name' && !first.quoted && NOT_COLUMNS.has(first.text.toUpperCase())) {
+      if (isConstraint(item)) {
         readConstraint(item, ref);
         continue;
       }

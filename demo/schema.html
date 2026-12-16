@@ -176,9 +176,14 @@ body.dropping #drawing::after {
   .actions {
     flex-basis: 100%;
   }
+  .actions {
+    gap: 6px;
+  }
   .actions button {
-    flex: 1;
+    flex: 1 1 auto;
     justify-content: center;
+    padding: 0 8px;
+    font-size: 14px;
   }
   .facts {
     font-size: 13px;
@@ -203,6 +208,7 @@ body.dropping #drawing::after {
         <p class='facts'><span id='about'></span><span id='counts'></span><span id='credit'> (<a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>jOOQ’s Postgres version</a>, <a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>)</span></p>
       </div>
       <div class='actions'>
+        <button type='button' id='find'>Find a table</button>
         <button type='button' id='whole'>Whole schema</button>
         <button type='button' id='open-own' class='main'>Draw your schema</button>
       </div>
