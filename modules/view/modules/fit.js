@@ -43,7 +43,8 @@
 // - zoomTo(node) glides to one node. To a node nearby the glide is straight; to one that is
 //   screens away the camera moves out until both places show, goes across and comes in
 //   (flight.js), and takes up to three times as long. The glide ends where it is as soon as the
-//   user moves the camera.
+//   user moves the camera. Boxes seen straight on keep the frame full of the drawing: a node at
+//   its edge shows nearer the frame's edge than its middle.
 
 import {HOVERED, SELECTED, DRAGGED, FOCUSED} from '../flags.js';
 import {createFlight} from '../flight.js';
@@ -458,10 +459,15 @@ export default {
       let dx = -(free.x + free.width / 2 - rect.width / 2) / ppu(r);
       let dy = -(free.y + free.height / 2 - rect.height / 2) / ppu(r);
       let m = Array.from(view.cameraWorld);
+      // A node near the edge of the drawing comes as near the middle as the drawing's edges
+      // allow, so the frame stays full of the drawing (boxes, seen straight on)
+      let bounds = staysLevel() && straightOn(m) ? drawnBounds(layout) : null;
+      let half = [free.width / 2 / ppu(r), free.height / 2 / ppu(r)];
       // where the camera looks for the node where it is now (a running layout moves it)
       let target = () => {
         let q = layout.getNodePosition(node.id);
-        let x = q.x, y = q.y || 0, z = q.z || 0;
+        let [x, y] = bounds ? insideEdges([q.x, q.y || 0], bounds, half) : [q.x, q.y || 0];
+        let z = q.z || 0;
         return [x + m[0] * dx - m[4] * dy, y + m[1] * dx - m[5] * dy, z + m[2] * dx - m[6] * dy];
       };
       setFollowing(false);
@@ -578,16 +584,8 @@ export default {
       let cam = controls();
       let layout = ctx.layout;
       if (!cam || !layout) return;
-      let bounds = layoutBounds(layout, settings.bulk, settings.bulkSlack);
+      let bounds = drawnBounds(layout);
       if (!bounds) return;
-      if (hasBoxes()) {
-        // The bounds are of the nodes' middles: a box reaches half its sides past its own
-        let reach = ctx.view.nodeExtent();
-        bounds.minX -= reach.x;
-        bounds.maxX += reach.x;
-        bounds.minY -= reach.y;
-        bounds.maxY += reach.y;
-      }
       let rect = canvas.getBoundingClientRect();
       let area = ctx.visibleArea && ctx.visibleArea(asked);
       asked = false;
@@ -669,7 +667,7 @@ export default {
       let focus = typeof settings.focus === 'function' ? settings.focus() : settings.focus;
       if (focus === null || focus === undefined) return center;
       let m = view.cameraWorld;
-      if (Math.abs(m[1]) > 1e-6 || Math.abs(m[4]) > 1e-6 || Math.abs(m[8]) > 1e-6 || Math.abs(m[9]) > 1e-6) return center;
+      if (!straightOn(m)) return center;
       let point = Array.isArray(focus) ? focus : null;
       if (!point) {
         let at = ctx.layout.getNodePosition && ctx.graph.getNode(focus) ? ctx.layout.getNodePosition(focus) : null;
@@ -677,18 +675,25 @@ export default {
         point = [at.x, at.y];
       }
       let k = ppu(r);
-      let half = [target.width / 2 / k, target.height / 2 / k];
-      let low = [bounds.minX, bounds.minY], high = [bounds.maxX, bounds.maxY];
+      let to = insideEdges(point, bounds, [target.width / 2 / k, target.height / 2 / k]);
       let framed = center.slice();
-      for (let axis = 0; axis < 2; ++axis) {
-        let middle = (low[axis] + high[axis]) / 2;
-        if (high[axis] - low[axis] <= 2 * half[axis]) continue;
-        let to = Math.min(Math.max(point[axis], low[axis] + half[axis]), high[axis] - half[axis]);
-        // (the frame showed the box's middle)
-        framed[axis] += to - middle;
-      }
+      // (the frame showed the box's middle)
+      for (let axis = 0; axis < 2; ++axis) framed[axis] += to[axis] - (axis ? bounds.minY + bounds.maxY : bounds.minX + bounds.maxX) / 2;
       place(framed, r);
       return framed;
+    }
+
+    // The box of what is drawn: the nodes' middles, and as far as boxes reach past them
+    function drawnBounds(layout) {
+      let bounds = layoutBounds(layout, settings.bulk, settings.bulkSlack);
+      if (bounds && hasBoxes()) {
+        let reach = ctx.view.nodeExtent();
+        bounds.minX -= reach.x;
+        bounds.maxX += reach.x;
+        bounds.minY -= reach.y;
+        bounds.maxY += reach.y;
+      }
+      return bounds;
     }
 
     // The screen box (CSS pixels) of what is drawn: in 2D the layout's box; in 3D the nodes
@@ -761,6 +766,20 @@ export default {
  * The box to frame: of every node, or, when that is much larger (`slack` times on an axis than
  * the box that leaves out `bulk` of the nodes at each end), of the bulk. First three axes.
  */
+// The camera (its world matrix) looks straight down the z axis, without a roll
+function straightOn(m) {
+  return Math.abs(m[1]) <= 1e-6 && Math.abs(m[4]) <= 1e-6 && Math.abs(m[8]) <= 1e-6 && Math.abs(m[9]) <= 1e-6;
+}
+
+// Where a frame (half its sides `half`) that shows `point` looks so that it shows as much of the
+// box `bounds` as it can: along an axis on which the box is longer than the frame, the point
+// moved as little as keeps the frame inside the box; along one on which it fits, its middle
+function insideEdges(point, bounds, half) {
+  let low = [bounds.minX, bounds.minY], high = [bounds.maxX, bounds.maxY];
+  return [0, 1].map(axis => high[axis] - low[axis] <= 2 * half[axis] ? (low[axis] + high[axis]) / 2 :
+    Math.min(Math.max(point[axis], low[axis] + half[axis]), high[axis] - half[axis]));
+}
+
 export function layoutBounds(layout, bulk = 0, slack = Infinity) {
   let store = layout && layout.simulator && layout.simulator.store;
   if (!store || !store.pos || !store.n) return null;

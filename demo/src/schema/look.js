@@ -1,5 +1,5 @@
-// How a table looks: its name over a rule, then a row per column with the column's name on the
-// left and its type on the right, as schema diagrams draw them. Primary key columns are
+// Draws a table as schema diagrams do. Its name is over a rule, and each column has a row with
+// the column's name on the left and its type on the right. Primary key columns are
 // underlined, as relational notation writes them. A row that a foreign key joins has an end on
 // each side, so a reference leaves its column and reaches the column it points at, from
 // whichever side faces the other table.

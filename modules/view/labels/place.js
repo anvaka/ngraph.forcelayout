@@ -1,13 +1,14 @@
 // Where labels go: a greedy pass over candidates in order of preference, against a grid of screen
 // cells. A label sits beside its node (right, left, above or below); a label placed last time
-// tries its old side first, so labels don't jump around.
+// tries its old side first, so labels don't jump around. A candidate that is `over` its node
+// (a node that holds text too small to read) tries the node's middle first.
 
 /** The sides a label can take, in the order they are tried */
 export const ANCHORS = ['right', 'left', 'above', 'below'];
-export const ANCHOR_INDEX = {right: 0, left: 1, above: 2, below: 3};
+export const ANCHOR_INDEX = {right: 0, left: 1, above: 2, below: 3, over: 4};
 
 /**
- * `candidates`, in order of preference: {row, x, y, radius, width, height, anchor, forced}. x, y
+ * `candidates`, in order of preference: {row, x, y, radius, width, height, anchor, forced, over}. x, y
  * and radius are the node's disc on the screen (CSS pixels); width and height the label's box;
  * `anchor` the side it had last time (or null); `forced` labels are placed even where they
  * overlap others (the hovered or selected node's label). A label that had a side last time may
@@ -17,7 +18,8 @@ export const ANCHOR_INDEX = {right: 0, left: 1, above: 2, below: 3};
  * `options`: width, height (the canvas), gap (pixels between the disc and the label, 3),
  * padding (pixels kept free around each label, 2), margin (pixels past the canvas edges where
  * labels may still go, 0), max (labels at most, not counting forced ones), cell (grid cell, 32),
- * blocked (`box => boolean`: true where a label can't go, such as under a panel; optional), slack
+ * blocked (`(box, over) => boolean`: true where a label can't go, such as under a panel; `over`
+ * when the box is over its own node's middle; optional), slack
  * (pixels a label shown last time may overlap the padding and others, 0), spacing ({x, y}: how
  * far apart, in pixels, the nodes of two labels must be; an ellipse, wider than tall as labels
  * are. Labels spread over the drawing instead of packing a crowded part solid. A label shown
@@ -42,7 +44,7 @@ export function placeLabels(candidates, options) {
     if (!c.forced && free >= max) break;
     // Too near the node of a label placed already (more important, or shown last time)
     if (spacing && !c.forced && spacing.near(c.x, c.y, !!c.anchor)) continue;
-    let first = c.anchor && ANCHOR_INDEX[c.anchor] !== undefined ? c.anchor : null;
+    let first = c.over ? 'over' : c.anchor && ANCHOR_INDEX[c.anchor] !== undefined ? c.anchor : null;
     // A forced label goes anyway, but where it fits if it can: clear of the others, else inside
     // the canvas (a selected node's name isn't cut at the edge), else on its first side
     for (let level = 2; level >= (c.forced ? 0 : 2); --level) {
@@ -68,7 +70,7 @@ export function placeLabels(candidates, options) {
       boxBeside(c, anchor, gap, box);
       if (box.x < -margin || box.y < -margin || box.x + box.width > options.width + margin ||
           box.y + box.height > options.height + margin) continue;
-      if (blocked && blocked(box)) continue;
+      if (blocked && blocked(box, anchor === 'over')) continue;
       // Only on the side it had: a label that has to move is placed like a new one
       if (level === 2 && grid.collides(box, anchor === first ? padding - slack : padding)) continue;
       return anchor;
@@ -129,6 +131,7 @@ export function boxBeside(c, anchor, gap, out) {
   if (anchor === 'right') { out.x = c.x + r; out.y = c.y - h / 2; }
   else if (anchor === 'left') { out.x = c.x - r - w; out.y = c.y - h / 2; }
   else if (anchor === 'above') { out.x = c.x - w / 2; out.y = c.y - r - h; }
+  else if (anchor === 'over') { out.x = c.x - w / 2; out.y = c.y - h / 2; }
   else { out.x = c.x - w / 2; out.y = c.y + r; }
   out.width = w;
   out.height = h;

@@ -1533,7 +1533,7 @@ export {default as dragNodes} from './modules/drag.js';
 export {default as selectNodes} from './modules/select.js';
 export {default as inspectNodes, describeNode} from './modules/inspect.js';
 export {default as navigateNodes, nearestInDirection, neighboursOf} from './modules/navigate.js';
-export {default as searchNodes, buildSearchIndex, findNodes} from './modules/search.js';
+export {default as searchNodes, buildSearchIndex, findNodes, searchable} from './modules/search.js';
 export {default as labelNodes} from './modules/labels.js';
 export {default as nameNodes} from './modules/names.js';
 export {default as iconNodes} from './modules/icons.js';

@@ -7,7 +7,7 @@ import {createScene, isWebGLEnabled} from 'w-gl';
 import createGraph from 'ngraph.graph';
 import createLayout from '../../../';
 import addSizes from 'ngraph.forcelayout.sizes';
-import createView, {markNodes, nodeMarks, mostTextSize, fitLayout, hoverNodes, selectNodes, navigateNodes, labelNodes, dragNodes, searchNodes, linkMarks} from 'ngraph.forcelayout.view';
+import createView, {markNodes, nodeMarks, mostTextSize, fitLayout, hoverNodes, selectNodes, navigateNodes, labelNodes, dragNodes, searchNodes, searchable, linkMarks} from 'ngraph.forcelayout.view';
 import {readSchema} from './sql.js';
 import {tableLook, keyLook, PAPER} from './look.js';
 import sakila from './sakila.sql?raw';
@@ -114,9 +114,9 @@ function draw(schema, source) {
     }
   });
   const drawn = view.use(markNodes, {marks, links: linkMarks(keyLook), background: PAPER});
-  // Far out, where the tables' own names are too small to read, labels name them, between the
-  // tables rather than over their rows
-  view.use(labelNodes, {clear: 1});
+  // Far out, where a table's own name is too small to read, a label writes it over the table.
+  // All in one size: a schema has no tables more important than others
+  view.use(labelNodes, {clear: 1, tiers: [{size: 12, weight: 600}]});
   view.use(hoverNodes);
   // A table moves where it is dragged and stays there: the layout has stopped
   view.use(dragNodes);
@@ -125,12 +125,12 @@ function draw(schema, source) {
   // Rows open at a size that reads unless the visitor asked for the whole schema. A schema larger
   // than the screen opens on the table most keys meet, and the rest is a pan away.
   const fit = view.use(fitLayout, {leastScale: () => (whole ? 0 : Math.max(READ / em, drawn.readableScale())), maxScale: READ / em, focus: busiest(schema)});
-  // A table is found by its name or by a column's, and the camera brings it close
   const search = view.use(searchNodes, {
     label: 'Find a table',
     placeholder: 'A table or a column',
     text: node => node.data.columns.map(column => column.name),
-    detail: node => `${node.data.columns.length} ${node.data.columns.length === 1 ? 'column' : 'columns'}`
+    detail: columnFound,
+    style: 'box-shadow:none;border-color:#1f2328;'
   });
   view.on('search', event => { if (event.node) fit.zoomTo(event.node); });
   whole = false;
@@ -175,6 +175,14 @@ function spacing(graph, layout, marks, em) {
   return {linkGap: Math.round(gaps[gaps.length >> 1] * 10) / 10, covered: Math.round(100 * covered / ((box.max_x - box.min_x) * (box.max_y - box.min_y))) + '%'};
 }
 
+// A table that search found by one of its columns shows that column's name beside its own
+function columnFound(node, query) {
+  const wanted = searchable(query);
+  if (!wanted || searchable(node.data.name).includes(wanted)) return '';
+  const column = node.data.columns.find(one => searchable(one.name).includes(wanted));
+  return column ? column.name : '';
+}
+
 // The table that the most foreign keys meet. A schema too large for the screen opens there.
 function busiest(schema) {
   const count = new Map(schema.tables.map(table => [table.id, 0]));
@@ -210,8 +218,8 @@ document.getElementById('open-own').addEventListener('click', () => {
   sqlInput.focus();
 });
 document.getElementById('cancel').addEventListener('click', () => dialog.close());
-document.getElementById('find').addEventListener('click', () => {
-  if (current) current.search.open('');
+document.getElementById('find').addEventListener('click', event => {
+  if (current) current.search.open('', event.currentTarget);
 });
 document.getElementById('whole').addEventListener('click', () => {
   whole = true;

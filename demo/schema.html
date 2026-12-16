@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
     <title>Sakila schema</title>
-    <meta name="description" content="A database schema drawn from its SQL: every table with its columns, every foreign key from its column to the column it points at. Paste your own CREATE TABLE statements to draw them.">
+    <meta name="description" content="Draws a database schema from its SQL, each table with its columns and each foreign key from its row to the row it points at. Paste your own CREATE TABLE statements to draw yours.">
     <meta name="theme-color" content="#ffffff">
     <style>
 * {
@@ -53,6 +53,7 @@ h1 {
 }
 .facts a {
   color: inherit;
+  white-space: nowrap;
 }
 button, .file {
   font: inherit;
@@ -188,9 +189,6 @@ body.dropping #drawing::after {
   .facts {
     font-size: 13px;
   }
-  #about {
-    display: none;
-  }
   h1 {
     font-size: 18px;
   }
@@ -205,11 +203,11 @@ body.dropping #drawing::after {
     <header>
       <div class='what'>
         <h1 id='title'>Sakila</h1>
-        <p class='facts'><span id='about'></span><span id='counts'></span><span id='credit'> (<a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>jOOQ’s Postgres version</a>, <a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>)</span></p>
+        <p class='facts'><span id='about'></span><span id='counts'></span><span id='credit'> (<a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>jOOQ’s Postgres port</a>, <a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>)</span></p>
       </div>
       <div class='actions'>
         <button type='button' id='find'>Find a table</button>
-        <button type='button' id='whole'>Whole schema</button>
+        <button type='button' id='whole'>Show all</button>
         <button type='button' id='open-own' class='main'>Draw your schema</button>
       </div>
     </header>

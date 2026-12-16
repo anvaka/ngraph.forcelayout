@@ -114,10 +114,12 @@ export default {
     let pictureData = new Float32Array(0);
     // (an empty list when some marks are on links: their pictures need where they are)
     let pictureAnchors = null;
-    // The layers: the first `underSlots` are drawn under the nodes. Each has the range of its
-    // shapes and pictures ([first, count]) and of its glyphs in each font
+    // The layers: the first `underSlots` are drawn under the nodes, and those from `linkSlots` on
+    // are on links. Each has the range of its shapes and pictures ([first, count]) and of its
+    // glyphs in each font
     let slots = [];
     let underSlots = 0;
+    let linkSlots = 0;
     // The nodes that have a text, and the font size of each one's largest text that fades with
     // the module's thresholds (its name, say), for reads()
     let named = new Map();
@@ -169,8 +171,13 @@ export default {
       }
     });
     ctx.addLayer({order: -1, draw: frame => drawSlots(frame, underSlots, slots.length, 0)});
-    ctx.addLayer({order: -1, under: true, top: true, draw: frame => drawSlots(frame, 0, underSlots, 1)});
-    ctx.addLayer({order: -1, top: true, draw: frame => drawSlots(frame, underSlots, slots.length, 1)});
+    // The marks on a highlighted node's links go under the highlighted nodes, as the links' heads
+    // do: a dragged box covers the marks of its links at the other tables it passes over
+    ctx.addLayer({order: -1, under: true, top: true, draw: frame => {
+      drawSlots(frame, 0, underSlots, 1);
+      drawSlots(frame, linkSlots, slots.length, 1);
+    }});
+    ctx.addLayer({order: -1, top: true, draw: frame => drawSlots(frame, underSlots, linkSlots, 1)});
 
     let api = {
       update(newOptions) {
@@ -358,6 +365,7 @@ export default {
       }
       let onLinks = links ? placeOnLinks(links, groups[2]) : 0;
       underSlots = groups[0].length;
+      linkSlots = underSlots + groups[1].length;
       let layers = groups[0].concat(groups[1], groups[2]);
       slots = layers.map(() => ({shapes: [0, 0], pictures: [0, 0], glyphs: new Map()}));
 

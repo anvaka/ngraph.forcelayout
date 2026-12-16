@@ -1017,7 +1017,7 @@ the console once, and the rest are drawn.
 
 API: `update(options)`, `refresh()`, `has(node)` (it has a text), `reads(node, scale)` (its largest
 text that fades with the module's thresholds reaches `fullPixels` at `scale` CSS pixels per layout
-unit), `at(x, y)` (the node whose mark
+unit; the labels module names a node whose text doesn't read, over the node's middle), `at(x, y)` (the node whose mark
 is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`),
 `readableScale()` (the zoom, in pixels per layout unit, at which most of the marks' text shows
 whole: half of its characters or more reach `fullPixels`, so the names and rows decide it and
@@ -1122,7 +1122,9 @@ view.use(markNodes, {marks: nodeMarks(look), links});
   [curve](#curves) `at` is a share of the curve's parameter, on an elbow a share of its
   length, and along means the way it runs there.
 * **`offset`** (`[0, 0]`): scene units along the link (toward its to node) and across it (to the
-  left of that way), from there.
+  left of that way), from there. On a curved link the way along follows the curve: the mark is
+  that far along the curve itself and turns the way the curve runs there, so the bars of a key a
+  little way from an end stay on a line that turns soon after its node.
 * **`turn`** (false): false keeps the marks level, as a node's are. `true` turns them with the
   link, x along it from its from node to its to node. `'readable'` turns them along the link as
   it reads, left to right on the screen, so a text is never upside down; its `offset` goes along
@@ -1166,6 +1168,10 @@ node labels that stay put while the layout moves.
   first, and zooming in makes room for more, so the hierarchy comes from the ranking and the
   zoom. The top ranks get bigger text (`tiers`: the top 1% at 15 px, the top 10% at 13 px, the
   rest at 12 px). At most `max` labels (default: one per 3,500 square pixels, 30 to 400).
+  A node with marks (`markNodes`) gets no label while its own text reads; when it is too small
+  to read, the label goes over the node's middle first, where the text would be, so a name is
+  never taken for a neighbour's. A schema passes one tier (`tiers: [{size: 12, weight: 600}]`):
+  its tables are not ranked.
 * **Stable.** Placement runs again only every 250 ms (`every`) while the layout or the camera
   moves, and once more when they stop. Labels placed last time go first, on the side of their
   node they had. Selected nodes are always labelled, then the selection's neighbours. Labels fade
@@ -1288,16 +1294,20 @@ move fires `dragstart`, `drag` and `dragend` with `pointerType: 'keyboard'`. API
 
 ### search
 
-`view.use(searchNodes, {limit, key, placeholder, label, text, detail})`: `/` on the canvas opens a
+`view.use(searchNodes, {limit, key, placeholder, label, text, detail, style})`: `/` on the canvas opens a
 search box (an ARIA combobox, named `label` for screen readers). Typing lists the best matches: a
 node that is named exactly so, then labels that start with the text, then labels with a word that
 does, then labels that contain it, then ids, and nodes with more links first. Case, accents and
 punctuation don't count: "caro kann" finds "Caro-Kann", "grunfeld" finds "Grünfeld". `text(node)`
 gives more of a node to look in, after its label (a string or several: a description, the moves
 of a chess opening; a node comes first when one of them is exactly what was typed), and
-`detail(node)` what a match shows beside its label in place of its number of links. A label that
+`detail(node, query)` what a match shows beside its label in place of its number of links (the
+part of `text` that matched, say: a table found by a column's name shows the column). `style` is
+CSS for the box after the theme's, for a page whose look differs. A label that
 doesn't fit its row wraps, since names often differ at their ends, and the detail then goes under
-it. The list shows `limit` matches (8) and scrolls when they don't fit. Up and Down choose, Enter
+it. The list shows `limit` matches (8) and scrolls when they don't fit. How many matched is
+shown under the list when some are left out or none matched, and is otherwise for screen readers
+only. Up and Down choose, Enter
 or a click goes to the node: it is tapped (so selected, with the select module), and with
 navigate it gets keyboard focus too. The camera brings it into view. With fit, listen to `search`
 and call `fit.zoomTo(e.node)` to bring it close (the demo does). The box goes where the canvas
@@ -1306,7 +1316,8 @@ as wide as the screen allows, its rows are 44 pixels high and its text 16 pixels
 page into a field with smaller text), and the list ends above a soft keyboard. Escape gives the
 keys back to the canvas. A query scans every node: about 2.4 ms at 100k nodes (18 ms at 1M),
 after an index built in about 60 ms when the box first opens. Fires `search` ({node, query}).
-API: `open(text)`, `close()`, `find(text)`.
+API: `open(text, under)` (`under`: an element, such as the page's own Find button, that the box opens
+below), `close()`, `find(text)`.
 
 ### fit
 

@@ -21,25 +21,31 @@
 // ('Find a node'), `label` (the box's name for screen readers, 'Find a node'), `text` (`node =>
 // string or [strings]`: more of a node that search looks in, after its label: a description,
 // the moves of a chess opening; a node comes first when one of them is exactly what was
-// typed), `detail` (`node => string`: what a match shows beside its label; without it, its
-// number of links).
+// typed), `detail` (`(node, query) => string`: what a match shows beside its label, such as
+// the part of `text` that matched; without it, its number of links), `style` (CSS for the box,
+// after the theme's: a page that draws in lines can drop the shadow).
 //
 // Where fingers point (the device's main pointer is coarse) the box is as wide as the screen
 // allows, its rows are 44 pixels high, and its text is 16 pixels: iOS zooms the page into a
 // field with smaller text. The list ends above a soft keyboard.
-// API: open(text), close(), find(text) (the matching nodes), dispose().
+// API: open(text, under) (`under`: the element it opens from, such as a page's own button: the
+// box opens below it), close(), find(text) (the matching nodes), dispose().
 //
 // The box opens at the top of what shows of the canvas, beside a panel that covers part of it
 // rather than under it (see the view's visible area).
 import {placeOverCanvas} from '../visible.js';
 import {paintPanel, themeValues} from '../theme.js';
 
+// Space between the box and the window's edge, when it opens under an element (CSS pixels)
+const UNDER_MARGIN = 12;
 // Height kept free below the box's top for the list of matches (CSS pixels)
 const RESULTS_ROOM = 260;
 const ROOT_STYLE = 'position:fixed;z-index:2147483646;box-sizing:border-box;max-width:calc(100vw - 24px);padding:6px;' +
   'border-radius:4px;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;line-height:1.4;touch-action:pan-y;';
 const INPUT_STYLE = 'width:100%;box-sizing:border-box;border-radius:3px;color:inherit;font:inherit;outline-offset:1px;';
 const LIST_STYLE = 'list-style:none;margin:4px 0 0;padding:0;overflow:auto;overscroll-behavior:contain;';
+const STATUS_STYLE = 'opacity:0.65;font-size:12px;margin-top:3px;';
+const HIDDEN_STYLE = 'position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;';
 // (a label and what stands beside it share a line when both fit; else the second goes under)
 const OPTION_STYLE = 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;column-gap:8px;' +
   'box-sizing:border-box;border-radius:3px;cursor:pointer;';
@@ -78,7 +84,7 @@ export default {
     let onResize = () => {
       if (!box || box.root.style.display === 'none') return;
       setTimeout(() => {
-        placeOverCanvas(box.root, canvas, ctx.visibleArea(), 'top', RESULTS_ROOM);
+        place();
         fitList();
       }, 300);
     };
@@ -108,8 +114,9 @@ export default {
       return index;
     }
 
-    function open(text) {
+    function open(text, under) {
       if (!box) createBox();
+      box.under = under || null;
       // The view's theme of now. A list to read is opaque: the drawing's labels don't show through
       let name = ctx.view.getTheme();
       box.theme = themeValues(name);
@@ -117,13 +124,27 @@ export default {
       box.root.style.background = opaque(box.theme.panel);
       box.input.style.border = '1px solid ' + box.theme.fieldBorder;
       box.input.style.background = box.theme.field;
+      if (options.style) box.root.style.cssText += ';' + options.style;
       box.input.value = text || '';
       box.root.style.display = 'block';
-      // At the top of what shows, not under a panel, with room for the results below it
-      placeOverCanvas(box.root, canvas, ctx.visibleArea(), 'top', RESULTS_ROOM);
+      place();
       box.input.focus({preventScroll: true});
       update();
       fitList();
+    }
+
+    // Under the element it was opened from, on that element's side of the window; else at the top
+    // of what shows of the canvas, not under a panel, with room for the results below it
+    function place() {
+      let under = box.under && box.under.isConnected ? box.under.getBoundingClientRect() : null;
+      if (!under) {
+        placeOverCanvas(box.root, canvas, ctx.visibleArea(), 'top', RESULTS_ROOM);
+        return;
+      }
+      let width = box.root.offsetWidth, room = window.innerWidth;
+      let x = under.left + under.width / 2 > room / 2 ? under.right - width : under.left;
+      box.root.style.left = Math.max(UNDER_MARGIN, Math.min(x, room - width - UNDER_MARGIN)) + 'px';
+      box.root.style.top = (under.bottom + UNDER_MARGIN / 2) + 'px';
     }
 
     // The list is as high as the window below it allows, less what a soft keyboard covers
@@ -170,7 +191,7 @@ export default {
       list.style.cssText = LIST_STYLE;
       let status = document.createElement('div');
       status.setAttribute('aria-live', 'polite');
-      status.style.cssText = 'opacity:0.65;font-size:12px;margin-top:3px;';
+      status.style.cssText = STATUS_STYLE;
       root.appendChild(input);
       root.appendChild(list);
       root.appendChild(status);
@@ -212,7 +233,7 @@ export default {
         label.textContent = match.label;
         label.style.cssText = 'min-width:0;overflow-wrap:anywhere;';
         let links = document.createElement('span');
-        links.textContent = options.detail ? options.detail(match.node) || '' :
+        links.textContent = options.detail ? options.detail(match.node, query) || '' :
           match.degree === 1 ? '1 link' : `${match.degree} links`;
         links.style.cssText = 'opacity:0.65;font-size:0.9em;min-width:0;overflow-wrap:anywhere;';
         option.appendChild(label);
@@ -226,6 +247,8 @@ export default {
         total === 0 ? 'No matches' :
         total > matches.length ? `${total.toLocaleString('en-US')} matches, the first ${matches.length} shown` :
         total === 1 ? '1 match' : `${total} matches`;
+      // A count of the rows in plain sight is for screen readers only
+      status.style.cssText = total > 0 && total <= matches.length ? HIDDEN_STYLE : STATUS_STYLE;
     }
 
     function highlight() {

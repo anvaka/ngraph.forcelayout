@@ -345,9 +345,10 @@ export default {
       let placed = placeLabels(list, {
         width: screen.width, height: screen.height, gap: settings.gap, padding: paddingFor(settings.padding, screen), slack: SLACK, max,
         spacing,
-        // No new name prints over one still fading out, or over a node that is large
+        // No new name prints over one still fading out, or over a node that is large (a name over
+        // its own node's middle may reach over the blank edges of its neighbours)
         blocked: fadingOut.length || large.length ?
-          box => (covered && covered(box)) || overlapsAny(box, fadingOut) || overlapsAny(box, large) : covered
+          (box, over) => (covered && covered(box)) || overlapsAny(box, fadingOut) || (!over && overlapsAny(box, large)) : covered
       });
       let waiting = placed.length;
       placed = withoutOverprint(placed, screen);
@@ -378,6 +379,10 @@ export default {
         let row = body ? body.index : -1;
         if (row < 0 || row >= screen.x.length || !screen.onScreen[row]) return;
         if (namesItself(node, () => screen.scale[row])) return;
+        // A node that holds text too small to read from here: its name goes over its middle, where
+        // the text would be, so it can't be taken for a neighbour's
+        let names = ctx.get('names');
+        let over = !!(names && names.reads && names.has(node));
         if (widths) {
           let wide = sidesOn(screen, widths, row)[0];
           // Large enough to say what it is itself
@@ -394,7 +399,8 @@ export default {
           row, node, tier, x: screen.x[row], y: screen.y[row], radius,
           width: size.width, height: size.height,
           anchor: anchor || (previous && previous.to > 0 && !previous.frontOnly ? previous.anchor : null),
-          forced
+          forced,
+          over
         });
       };
       let selected = ctx.flags.ids(SELECTED);

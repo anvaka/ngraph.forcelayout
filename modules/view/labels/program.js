@@ -23,7 +23,7 @@ const VERTEX = `
   uniform vec2 rings;
   ${POSITION_OF}
   attribute vec2 corner; // per vertex, 0..1
-  // row, diameter in scene units, side (0 right, 1 left, 2 above, 3 below), and the text's tone
+  // row, diameter in scene units, side (0 right, 1 left, 2 above, 3 below, 4 over its middle), and the text's tone
   // (0 to 1), or below 0 for a label in front: -1 at its own place, -2 over the others on a plate
   attribute vec4 node;
   attribute vec2 box;    // width, height in CSS pixels
@@ -60,7 +60,8 @@ const VERTEX = `
     if (node.z < 0.5) origin = center + vec2(r, -0.5 * size.y);
     else if (node.z < 1.5) origin = center + vec2(-r - size.x, -0.5 * size.y);
     else if (node.z < 2.5) origin = center + vec2(-0.5 * size.x, r);
-    else origin = center + vec2(-0.5 * size.x, -r - size.y);
+    else if (node.z < 3.5) origin = center + vec2(-0.5 * size.x, -r - size.y);
+    else origin = center - 0.5 * size;
     // On whole device pixels, so the image maps texel to pixel
     origin = floor(origin + 0.5);
     vec2 at = origin + corner * size;

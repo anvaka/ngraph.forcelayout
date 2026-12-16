@@ -32,6 +32,31 @@ export const anchorCode = () => `
   attribute vec4 linkPath;
   attribute vec4 linkHow;
   attribute vec4 linkRoom;
+  // The parameter of the curve where it is \`gap\` (scene units) from its point at \`t0\`, toward
+  // \`farEnd\`, found as heads are (Illinois); -1 when the curve ends nearer than that
+  float alongCurve(vec3 q0, vec3 q1, vec3 q2, vec3 q3, float t0, float farEnd, float gap) {
+    vec3 start = linkPoint(q0, q1, q2, q3, t0);
+    float near = t0, offNear = -gap, far = farEnd;
+    float offFar = length(linkPoint(q0, q1, q2, q3, farEnd) - start) - gap;
+    if (offFar < 0.0) return -1.0;
+    float t = near + (far - near) * offNear / (offNear - offFar), side = 0.0;
+    for (int i = 0; i < 6; i++) {
+      float off = length(linkPoint(q0, q1, q2, q3, t) - start) - gap;
+      if (off > 0.0) {
+        far = t;
+        offFar = off;
+        if (side > 0.5) offNear *= 0.5;
+        side = 1.0;
+      } else {
+        near = t;
+        offNear = off;
+        if (side < -0.5) offFar *= 0.5;
+        side = -1.0;
+      }
+      t = near + (far - near) * offNear / (offNear - offFar);
+    }
+    return t;
+  }
   // How far the box \`room\` (lowest x, lowest y, highest x, highest y from its middle) reaches
   // the way \`way\`
   float roomToward(vec4 room, vec2 way) {
@@ -78,6 +103,22 @@ export const anchorCode = () => `
       float aside = sign(offset.y);
       offset = vec2(ahead * (abs(offset.x) + roomToward(linkRoom, -ahead * ownAlong)),
         aside * (abs(offset.y) + roomToward(linkRoom, -aside * ownAcross)));
+    }
+    // On a curve, an offset along the link follows it: the mark goes to the point of the curve
+    // that far away and turns the way the curve runs there, so marks at an end stay on their
+    // line where it turns soon after the node (a crow's foot and the bars of a key)
+    if (!straight && abs(offset.x) > 0.0) {
+      float t = alongCurve(q0, q1, q2, q3, onLink.y, offset.x > 0.0 ? 1.0 : 0.0, abs(offset.x));
+      vec3 there = t >= 0.0 ? linkSlope(q0, q1, q2, q3, t) : vec3(0.0);
+      vec2 runThere = vec2(dot(there, sideOf()), dot(there, topOf()));
+      if (length(runThere) > 0.0) {
+        point = linkPoint(q0, q1, q2, q3, t);
+        float wasFlipped = dot(along, normalize(vec2(run.x, run.y * upright))) < 0.0 ? -1.0 : 1.0;
+        along = wasFlipped * normalize(vec2(runThere.x, runThere.y * upright));
+        across = vec2(-along.y, along.x);
+        across *= linkHow.z > 0.5 && (across.y < -1e-3 || (abs(across.y) <= 1e-3 && across.x < 0.0)) ? -1.0 : 1.0;
+        offset.x = 0.0;
+      }
     }
     vec2 moved = along * offset.x + across * offset.y;
     at = inNodePlane(point, vec2(moved.x, moved.y * upright));
