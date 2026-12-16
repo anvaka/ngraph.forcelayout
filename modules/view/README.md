@@ -1146,8 +1146,9 @@ view.use(markNodes, {marks: nodeMarks(look), links});
 Not done yet: marks are flat (in 3D they lie in the node's plane, but a pick of a mark looks at
 z = 0), a text is one line, a mark can't be turned or clipped by another (a link's marks turn
 together), a pick doesn't find marks on links, a mark has no ring of its own when its node is
-pointed at, and pictures of the drawing (`createPicture()`) don't show marks. `demo/lab/` tests
-the API on designs made without it: see its rounds.
+pointed at, and pictures of the drawing (`createPicture()`) don't show marks.
+[`demo/src/marks/ROUNDS.md`](../../demo/src/marks/ROUNDS.md) tells what agents found when they
+tested the API on designs made without it.
 
 ### labels
 
