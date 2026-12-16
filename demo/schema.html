@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+    <title>Sakila: tables and foreign keys</title>
+    <meta name="description" content="A database schema drawn from its SQL: every table with its columns, every foreign key from its column to the column it points at. Paste your own CREATE TABLE statements to draw them.">
+    <meta name="theme-color" content="#ffffff">
+    <style>
+* {
+  box-sizing: border-box;
+}
+html, body {
+  height: 100%;
+  overscroll-behavior: none;
+}
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  color: #1f2328;
+  background: #ffffff;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));
+  border-bottom: 1px solid #d1d9e0;
+}
+.what {
+  flex: 1;
+  min-width: 0;
+}
+h1 {
+  font-size: 20px;
+  line-height: 1.2;
+  margin: 0;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.facts {
+  font-size: 14px;
+  line-height: 1.35;
+  color: #59636e;
+  margin: 2px 0 0;
+}
+.facts a {
+  color: inherit;
+}
+button, .file {
+  font: inherit;
+  font-size: 15px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 6px;
+  border: 1px solid #1f2328;
+  background: #ffffff;
+  color: #1f2328;
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+}
+button.main {
+  background: #1f2328;
+  color: #ffffff;
+}
+button:focus-visible, .file:focus-within {
+  outline: 3px solid #0969da;
+  outline-offset: 2px;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+}
+#drawing {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+}
+#drawing canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+dialog {
+  width: min(640px, calc(100vw - 24px));
+  border: 1px solid #1f2328;
+  border-radius: 8px;
+  padding: 20px;
+  color: inherit;
+}
+dialog::backdrop {
+  background: rgba(31, 35, 40, 0.35);
+}
+dialog h2 {
+  font-size: 18px;
+  margin: 0 0 6px;
+}
+dialog p {
+  font-size: 14px;
+  line-height: 1.45;
+  margin: 0 0 12px;
+  color: #59636e;
+}
+textarea {
+  width: 100%;
+  height: 40vh;
+  min-height: 160px;
+  font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  border: 1px solid #8c959f;
+  border-radius: 6px;
+  padding: 10px;
+  resize: vertical;
+}
+.file input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.choices .end {
+  margin-left: auto;
+  display: flex;
+  gap: 8px;
+}
+#problem {
+  color: #b3261e;
+  margin: 12px 0 0;
+}
+.source {
+  margin: 12px 0 0;
+}
+.source a {
+  color: inherit;
+}
+#problem:empty {
+  display: none;
+}
+.no-webgl-note {
+  display: none;
+  padding: 24px;
+}
+body.no-webgl .no-webgl-note {
+  display: block;
+}
+body.dropping #drawing::after {
+  content: 'Drop a .sql file to draw its tables';
+  position: absolute;
+  inset: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed #1f2328;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.85);
+  font-size: 18px;
+}
+/* A phone: the buttons under the title */
+@media (max-width: 600px) {
+  header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .what {
+    flex-basis: 100%;
+  }
+  .actions {
+    flex-basis: 100%;
+  }
+  .actions button {
+    flex: 1;
+    justify-content: center;
+  }
+  .facts {
+    font-size: 13px;
+  }
+  /* (the dialog says where the data comes from) */
+  #about, #credit {
+    display: none;
+  }
+  h1 {
+    font-size: 18px;
+  }
+}
+    </style>
+  </head>
+  <body>
+    <noscript>
+      <strong>This page draws a schema with JavaScript: please turn JavaScript on to see it.</strong>
+    </noscript>
+    <p class='no-webgl-note'>This page draws with WebGL, and this browser has it turned off.</p>
+    <header>
+      <div class='what'>
+        <h1 id='title'>Sakila</h1>
+        <p class='facts'><span id='counts'></span><span id='about'></span><span id='credit'> (<a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>source</a>, <a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>)</span></p>
+      </div>
+      <div class='actions'>
+        <button type='button' id='whole'>Whole schema</button>
+        <button type='button' id='open-own' class='main'>Draw your schema</button>
+      </div>
+    </header>
+    <main id='drawing' aria-label='The schema'></main>
+    <dialog id='own' aria-labelledby='own-title'>
+      <form id='own-form'>
+        <h2 id='own-title'>Draw your schema</h2>
+        <p>Paste its CREATE TABLE statements, or open a .sql file. <code>pg_dump --schema-only</code>, <code>mysqldump --no-data</code> and SQLite’s <code>.schema</code> write them. The SQL is read in this browser and sent nowhere.</p>
+        <textarea id='sql' spellcheck='false' aria-label='SQL' placeholder='CREATE TABLE …'></textarea>
+        <p id='problem' role='alert'></p>
+        <p class='source'>The page opens on Sakila, the sample database of a DVD rental store, in <a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>jOOQ’s Postgres version</a> (<a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>).</p>
+        <div class='choices'>
+          <label class='file'>Open a .sql file<input type='file' id='file' accept='.sql,.txt,text/plain'></label>
+          <div class='end'>
+            <button type='button' id='cancel'>Cancel</button>
+            <button type='submit' class='main'>Draw</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+    <script type='module' src='./src/schema/main.js'></script>
+  </body>
+</html>
