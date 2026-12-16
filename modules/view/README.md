@@ -1003,8 +1003,10 @@ the console once, and the rest are drawn.
   Over a picture of its own colors (a photo) a text has no halo, and its ink reads on what is under
   the picture.
 * **A mark picks its node.** A point on a node's name or badge is on the node, for `pick()`,
-  hover, taps and drags. The labels module puts no label beside a node that has a text mark, and
-  the fit module frames the marks too.
+  hover, taps and drags. The labels module puts no label beside a node whose text marks read at
+  the zoom (the largest of them reaches `fullPixels`): farther out, where they fade, the label
+  comes, so a table drawn whole still has its name when its rows are gone. The fit module
+  frames the marks too.
 * **Texts and pictures come with the zoom**, as names and icons do: `minPixels` (5) and
   `fullPixels` (7) for texts, `pictureMinPixels` (6) and `pictureFullPixels` (10) for pictures,
   unless a mark has its own `minPixels`.
@@ -1013,7 +1015,9 @@ the console once, and the rest are drawn.
   stay at 60 per second and a pick takes 0.3 ms. A page that uses the view without marks doesn't
   carry their code.
 
-API: `update(options)`, `refresh()`, `has(node)` (it has a text), `at(x, y)` (the node whose mark
+API: `update(options)`, `refresh()`, `has(node)` (it has a text), `reads(node, scale)` (its largest
+text that fades with the module's thresholds reaches `fullPixels` at `scale` CSS pixels per layout
+unit), `at(x, y)` (the node whose mark
 is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`),
 `readableScale()` (the zoom, in pixels per layout unit, at which most of the marks' text shows
 whole: half of its characters or more reach `fullPixels`, so the names and rows decide it and
@@ -1321,7 +1325,9 @@ it.
   camera. Neither does a free area that grows a little without making the drawing bigger (a line
   of a phone's panel folding away), so the labels stay where they are.
 * While a node is dragged the camera holds still, so the drawing doesn't shrink under the hand
-  that moves it. It catches up when the node is let go.
+  that moves it. It catches up when the node is let go. When the layout had settled before the
+  node was taken, the drag is the visitor arranging the drawing by hand: the fit stops following,
+  as after a pan, and the camera stays where it is.
 * When the user prefers reduced motion, the camera snaps instead of gliding.
 
 Options, with their defaults:

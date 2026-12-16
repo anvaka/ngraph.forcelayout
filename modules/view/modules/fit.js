@@ -9,7 +9,9 @@
 //   (nothing is cut off); when it shrinks it eases in (it snaps when the user prefers reduced
 //   motion).
 // - While a node is dragged (or lifted, held, moved by keys) the camera holds still: the drawing
-//   doesn't shrink under the hand that moves it. It catches up when the node is let go.
+//   doesn't shrink under the hand that moves it. It catches up when the node is let go, unless
+//   the layout had settled before: then the visitor arranges the drawing by hand, and the fit
+//   stops following, as after a pan.
 // - Any other camera move stops following: a pan, the wheel, a pinch, keys, a double tap, or
 //   reveal() for search and keyboard focus. The module remembers where it left the camera, and
 //   a camera that is somewhere else was moved by someone else.
@@ -112,6 +114,8 @@ export default {
     let gliding = 0;          // the animation frame of a glide to a node (zoomTo)
     let tracking = null;      // after zoomTo: () => where the camera looks to keep the node in place
     let held = false;         // a fit waits for a dragged node to be let go
+    let arranging = null;     // while a node is in a hand: whether the layout had settled when it was taken
+    let calm = false;         // whether the layout had settled, as of the last frame no node was in a hand
 
     ctx.onFrame(change => {
       watch(ctx.layout);
@@ -128,12 +132,28 @@ export default {
           ctx.animate();
         }
       }
+      let dragging = !!(ctx.flags && ctx.flags.count && ctx.flags.count(DRAGGED));
+      // (as of the last frame without a node in a hand: the first move of a drag may come in the
+      // same frame as the press, and moving a node wakes the layout)
+      if (!dragging) {
+        arranging = null;
+        calm = settled();
+      }
       if (!following) return;
       if (mine && moved()) {
         setFollowing(false);
         return;
       }
-      if (ctx.flags && ctx.flags.count && ctx.flags.count(DRAGGED)) {
+      if (dragging) {
+        if (arranging === null) arranging = calm;
+        // A node moved by hand in a drawing that had settled: nothing else moves, so the visitor
+        // arranges the drawing, and the camera stays where it is, as after a pan. (Catching up
+        // would frame the drawing anew, and a drawing framed at its focus would follow the
+        // focus node to where it was dropped.)
+        if (arranging && change.positions) {
+          setFollowing(false);
+          return;
+        }
         // A node is in someone's hand: the camera holds still until it is let go
         if (change.positions || change.structure || easing) held = true;
         return;
@@ -249,6 +269,11 @@ export default {
       // The turn is this module's own, not a move of the user
       if (mine) mine = cameraState();
       if (following) pending = true;
+    }
+
+    function settled() {
+      let layout = ctx.layout;
+      return !!(layout && layout.getStability && layout.getStability().stable);
     }
 
     function onStable(isStable) {
@@ -393,6 +418,9 @@ export default {
     function zoomTo(node, {linkPixels = 40, nodePixels = 0, exact = false, enough = 0, duration = 450} = {}) {
       let cam = controls(), layout = ctx.layout;
       if (!cam || !layout || !node || !layout.getBody(node.id)) return false;
+      // Search reveals the node it found and then says so; a page that zooms to it then means
+      // this glide, not the reveal's pan, which would stop the glide by moving the camera under it
+      if (ctx.stopReveal) ctx.stopReveal();
       let p = layout.getNodePosition(node.id);
       // How long its links are: the median, in layout units
       let lengths = [];

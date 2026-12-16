@@ -118,7 +118,9 @@ export default {
     // shapes and pictures ([first, count]) and of its glyphs in each font
     let slots = [];
     let underSlots = 0;
-    let named = new Set();
+    // The nodes that have a text, and the font size of each one's largest text that fades with
+    // the module's thresholds (its name, say), for reads()
+    let named = new Map();
     let stale = false;
     let timer = 0;
     // How far the marks of any node reach from its middle, along x and y
@@ -198,6 +200,12 @@ export default {
         ctx.requestFrame();
       },
       has: node => !!node && named.has(node.id),
+      /**
+       * Whether the node's marks say what it is at a zoom of `scale` CSS pixels per layout unit:
+       * its largest text that fades with the module's thresholds reaches fullPixels. The labels
+       * module asks it, and names a node whose own texts are too small to read from here
+       */
+      reads: (node, scale) => !!node && named.has(node.id) && named.get(node.id) * scale >= settings.fullPixels,
       at: (x, y) => markAt(x, y),
       /**
        * The zoom, in CSS pixels per layout unit, at which most of the text of the nodes' marks
@@ -340,7 +348,8 @@ export default {
             let tone = toneOf(order, i < marks.under ? i : i + 1, mark.ink, nodes.colors[row]);
             if (tone === TONE.OVER && !mark.halo) tone = TONE.BARE;
             bucket.texts.get(key).push({row, mark, tone});
-            named.add(node.id);
+            let fades = mark.minPixels === null && mark.em > 0 ? mark.em : 0;
+            named.set(node.id, Math.max(named.get(node.id) || 0, fades));
           } else if (mark.source) {
             let tone = mark.tint === null && mark.color === null ? -1 : toneOf(order, i < marks.under ? i : i + 1, mark.tint, nodes.colors[row]);
             bucket.pictures.push({row, mark, entry: pictureAtlas.want(mark.source), tone});

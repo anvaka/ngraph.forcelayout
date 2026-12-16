@@ -106,7 +106,7 @@ export function projectAll(state) {
   let m = projector.mvp, width = projector.width, height = projector.height;
   // NaN: behind the camera
   let xs = new Float32Array(count).fill(NaN), ys = new Float32Array(count).fill(NaN), visible = new Uint8Array(count);
-  let radius = new Float32Array(count);
+  let radius = new Float32Array(count), scale = new Float32Array(count);
   for (let i = 0, j = 0; i < count; ++i, j += D) {
     let x = pos[j], y = D > 1 ? pos[j + 1] : 0, z = D > 2 ? pos[j + 2] : 0;
     let w = m[3] * x + m[7] * y + m[11] * z + m[15];
@@ -115,10 +115,11 @@ export function projectAll(state) {
     let py = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * 0.5 * height;
     xs[i] = px;
     ys[i] = py;
-    radius[i] = sizes ? sizes[i] * 0.5 * projector.pixelsPerUnit(w) : 0;
+    scale[i] = projector.pixelsPerUnit(w);
+    radius[i] = sizes ? sizes[i] * 0.5 * scale[i] : 0;
     visible[i] = px >= 0 && py >= 0 && px <= width && py <= height ? 1 : 0;
   }
-  return {x: xs, y: ys, radius, onScreen: visible, width, height};
+  return {x: xs, y: ys, radius, scale, onScreen: visible, width, height};
 }
 
 // How many nodes depthNear() looks at, at most (every k-th of more)

@@ -377,6 +377,7 @@ export default {
         let body = ctx.layout.getBody(node.id);
         let row = body ? body.index : -1;
         if (row < 0 || row >= screen.x.length || !screen.onScreen[row]) return;
+        if (namesItself(node, () => screen.scale[row])) return;
         if (widths) {
           let wide = sidesOn(screen, widths, row)[0];
           // Large enough to say what it is itself
@@ -529,6 +530,7 @@ export default {
       ids.forEach(id => {
         let node = graph.getNode(id);
         if (!node || !textOf(node) || !ctx.layout.getBody(id)) return;
+        if (namesItself(node, () => scaleAt(node))) return;
         let label = shown.get(id);
         if (!label) {
           label = {node, from: 0, to: 0, start: time, placedAt: now};
@@ -706,10 +708,22 @@ export default {
       return known;
     }
 
-    function textOf(node) {
-      // A node that has its name in its box (the names module) needs no label beside it
+    // Whether a node says what it is itself, so it needs no label beside it: its name in its box
+    // (the names module), or a text of its marks that reads at this zoom (`scale()`: CSS pixels
+    // per layout unit at the node). Far enough out the marks' texts fade, and the label comes
+    function namesItself(node, scale) {
       let names = ctx.get('names');
-      if (names && names.has(node)) return '';
+      if (!names) return false;
+      return names.reads ? names.reads(node, scale()) : names.has(node);
+    }
+
+    function scaleAt(node) {
+      let at = ctx.layout.getNodePosition(node.id);
+      let screen = at && ctx.view.toScreen(at.x, at.y || 0, at.z || 0);
+      return screen ? screen.scale : 0;
+    }
+
+    function textOf(node) {
       let text = settings.text ? settings.text(node) : ctx.labelOf(node);
       if (!text) return '';
       let max = settings.maxLength;

@@ -512,6 +512,11 @@ export default function createView(scene, options = {}) {
       },
       labelOf,
       reveal,
+      /** Stops a reveal() that is still gliding: a camera move asked for after it takes over */
+      stopReveal() {
+        if (revealFrame) cancelAnimationFrame(revealFrame);
+        revealFrame = 0;
+      },
       visibleArea,
       /** Every node's place on the canvas this frame: {nodes, x, y, onScreen} (see screenPositions) */
       screenPositions,
