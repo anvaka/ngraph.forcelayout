@@ -22,6 +22,8 @@ const MARGIN = 1.5;
 // text.
 const READ = 11;
 const MOST_TABLES = 600;
+// The layout steps until it settles. Sakila settles in about 5,000 steps.
+const MOST_STEPS = 10000;
 
 const status = {state: 'loading'};
 window.schemaStatus = status;
@@ -85,7 +87,8 @@ function draw(schema, source) {
   const layout = createLayout(graph, {springLength: SPRING * em});
   const sizes = addSizes(layout, {size: marks.size, room: marks.room, margin: MARGIN * em, separate: false, charge: false});
   let steps = 0;
-  while (steps < 3000 && !layout.step()) steps += 1;
+  const started = performance.now();
+  while (steps < MOST_STEPS && !layout.step()) steps += 1;
   sizes.separate();
   const canvas = freshCanvas();
   const frame = [canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight];
@@ -135,6 +138,7 @@ function draw(schema, source) {
     references: schema.references.length,
     em,
     steps,
+    layoutMs: Math.round(performance.now() - started),
     overlaps: sizes.overlaps(),
     ...spacing(graph, layout, marks, em)
   });
