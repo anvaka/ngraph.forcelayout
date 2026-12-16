@@ -65,7 +65,7 @@ import {isBox} from '../positions.js';
 import {measureFor, fitText, roomFor, FONT, WEIGHT} from '../names/text.js';
 import {KINDS, kindOf, shapeName, cornerRadius, shapePoints} from '../shapes.js';
 import {arrowOf, cutLink} from '../arrows.js';
-import {linkLook, linkPaths, gapOf, pixelsOf, headPixels} from '../links.js';
+import {linkLook, linkPaths, gapOf, pixelsOf, headPixels, ROUTES, MOST_THROUGH} from '../links.js';
 import {THEMES, themeOf} from '../theme.js';
 import {pictureToSVG} from './svg.js';
 import {estimateWidth} from './measure.js';
@@ -156,6 +156,9 @@ export function createPicture(graph, layout, options = {}) {
   let project = settings.project || ((x, y) => ({x, y: -y, scale: 1}));
   let data = new Float64Array(n * 4);
   let px = new Float64Array(n), py = new Float64Array(n), scale = new Float64Array(n);
+  // A projected point where fitTo() moved and scaled what was projected (the points links run
+  // through follow the nodes)
+  let fitted = (x, y) => [x, y];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, seen = 0;
   for (let i = 0; i < n; ++i) {
     let at = places[i], z = at.z || 0;
@@ -254,6 +257,11 @@ export function createPicture(graph, layout, options = {}) {
     let roomX = Math.max(1, width - 2 * padX), roomY = Math.max(1, height - 2 * padY);
     let f = w > 0 && h > 0 ? Math.min(roomX / w, roomY / h) : w > 0 ? roomX / w : h > 0 ? roomY / h : 1;
     let cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    let before = fitted;
+    fitted = (x, y) => {
+      let [a, b] = before(x, y);
+      return [(a - cx) * f + width / 2, (b - cy) * f + height / 2];
+    };
     for (let i = 0; i < n; ++i) {
       if (!(scale[i] > 0)) continue;
       px[i] = (px[i] - cx) * f + width / 2;
@@ -342,11 +350,26 @@ export function createPicture(graph, layout, options = {}) {
       let code = arrow ? arrow(links[i]) : 0;
       // From border to border, and nothing when the two nodes leave no room between them
       let path = paths.constant || (paths.of(links[i], bend, 0), bend);
-      let cut = cutLink(outlineOf(a), outlineOf(b), code, headPixels(values[1], lineWidth, unit), lineWidth, pixelsOf(gap, unit), path, pixelsOf(path[1], unit));
+      let through = path[0] === ROUTES.through ? throughOf(paths.through, path[2], path[3]) : null;
+      if (through && !through.every(Boolean)) continue;
+      let cut = cutLink(outlineOf(a), outlineOf(b), code, headPixels(values[1], lineWidth, unit), lineWidth, pixelsOf(gap, unit), path, pixelsOf(path[1], unit), through);
       if (!cut) continue;
       Object.assign(item, cut);
       picture.links.push(item);
     }
+  }
+
+  // The points a link runs through (`count` from `first` of `list`: x, y, z, 0 each), where they
+  // are in the picture (null: one is not in it)
+  function throughOf(list, first, count) {
+    let points = [];
+    for (let k = 0; k < Math.min(count, MOST_THROUGH); ++k) {
+      let at = 4 * (first + k);
+      let p = project(list[at], list[at + 1], list[at + 2]);
+      if (!p || !(p.scale > 0) || !Number.isFinite(p.x) || !Number.isFinite(p.y)) points.push(null);
+      else points.push(fitted(p.x, p.y));
+    }
+    return points;
   }
 
   // How round a box's corners are, a share of its shorter side

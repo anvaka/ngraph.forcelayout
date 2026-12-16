@@ -31,7 +31,7 @@ const CHECKS = {
   linkGap: [value => value === null || passes(v => lengthOf(v))(value), LINK_LOOK.linkGap],
   linkArrow: [value => isFunction(value) || passes(arrowCode)(value), "true, 'to', 'from', 'both', 'none' (false, null), or link => one of those"],
   linkEnd: [value => value === null || isFunction(value), "(link, side) => the name of an end of the node's marks, or null"],
-  linkPath: [value => isFunction(value) || passes(v => pathOf(v))(value), "null (straight), one or two points [along, across] that links run through, 'curve', 'elbow', or link => one of those"],
+  linkPath: [value => isFunction(value) || (!(value && value.through) && passes(v => pathOf(v))(value)), "null (straight), one or two points [along, across] that links run through, 'curve', 'elbow', or link => one of those or {through: [[x, y], ...]} (points of the scene the link runs through: a route)"],
   linkCorner: [value => value === null || passes(v => lengthOf(v))(value), "the radius of an elbow's corners: CSS pixels or {scene: n}"],
   nodeSize: [value => isFunction(value) || isNumber(value) || (Array.isArray(value) && value.length === 2 && value.every(v => isNumber(v))), 'a diameter, [width, height], or node => one of those'],
   nodeShape: [value => value === null || isFunction(value) || SHAPES.indexOf(value) >= 0 || Object.prototype.hasOwnProperty.call(ALIASES, value), `one of ${SHAPES.join(', ')}, null, or node => one of those`],

@@ -182,6 +182,31 @@ test('an elbow runs in right angles from the way its start faces to the way it c
   });
 });
 
+test('a link through points runs from border to border through them, with round corners', function (t) {
+  return Promise.all([arrows, shapes, links]).then(function (loaded) {
+    var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS, L = loaded[2];
+    var a = {x: 0, y: 0, kind: K.rect, hx: 10, hy: 5, corner: 0};
+    var b = {x: 100, y: 40, kind: K.rect, hx: 10, hy: 5, corner: 0};
+    var path = L.pathOf({through: [[30, 0], [30, 40]]}, 'linkPath', 4, []);
+    var cut = m.cutLink(a, b, 0, 10, 2, 0, path, 4, [[30, 0], [30, 40]]);
+    t.same([cut.x1, cut.y1, cut.x2, cut.y2], [10, 0, 90, 40], 'it leaves its from node toward the first point, and comes to its to node from the last');
+    var corners = cut.route.filter(function (piece) { return piece[0] === 'Q'; });
+    t.same(corners.map(function (piece) { return [piece[1], piece[2]]; }), [[30, 0], [30, 40]], 'turning at each point');
+    near(t, corners[0][3], 30, 'round: each corner ends a radius past its point', 1e-9);
+    near(t, corners[0][4], 4, '', 1e-9);
+    var headed = m.cutLink(a, b, A.to, 10, 2, 0, path, 4, [[30, 0], [30, 40]]);
+    t.same([headed.heads[0][0], headed.heads[0][1]], [90, 40], 'a head touches the border');
+    near(t, headed.x2, 80, 'the line stops at its base');
+    var none = m.cutLink(a, b, 0, 10, 2, 0, L.pathOf({through: []}, 'linkPath', 4, []), 4, []);
+    near(t, Math.hypot(none.x2 - none.x1, none.y2 - none.y1), Math.hypot(100, 40) - 2 * 10 * Math.hypot(100, 40) / 100, 'no points: straight from border to border', 1e-6);
+    var route = m.roundRoute([[0, 0], [10, 0], [10, 4], [20, 4]], 1, function (p) { return p; });
+    var bus = m.elbowRoute([20, 4], [1, 0], [1, 0], 1, 2);
+    near(t, route.long, bus.long, 'the same route as an elbow through the same points', 1e-9);
+    t.ok(/void throughRoute\(vec3 origin, vec3 depth, vec2 q, float first, float count, float radius\)/.test(m.LINK_SPAN) && /elbowShape\(radius\);/.test(m.LINK_SPAN), 'the shaders build it as they build an elbow');
+    t.end();
+  });
+});
+
 test('a curve or an elbow leaves and enters its nodes along the way the link mostly runs', function (t) {
   return Promise.all([arrows, shapes, links]).then(function (loaded) {
     var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS, L = loaded[2];

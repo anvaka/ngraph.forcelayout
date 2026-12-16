@@ -21,6 +21,7 @@
 import {createProgram, createBuffer, bindAttribute, unbindAttribute} from './gl.js';
 import {SHAPE_DISTANCE} from './shapes.js';
 import {LINK_ENDS, HEAD_WIDTH} from './arrows.js';
+import {MOST_THROUGH} from './links.js';
 
 // Row `i` of the positions texture: xyz, and the node's flags in w. Layers of modules (labels)
 // read positions the same way.
@@ -321,7 +322,7 @@ const LINE_VERTEX = `
     if (elbowed) {
       // (its pieces go to its corners: see elbowVertex())
       vec3 here, way;
-      t = elbowVertex(point.y, part.xy, here, way);
+      t = elbowVertex(point.y, segments, part.xy, here, way);
       clip = modelViewProjection * vec4(here, 1.0);
       along = normalize(screenSlope(way, clip));
     } else
@@ -427,12 +428,14 @@ const POSITION_UNIFORMS = ['modelViewProjection', 'positions', 'positionsSize'];
 const NODE_QUAD = new Float32Array([-0.5, -0.5, -0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, -0.5, -0.5, -0.5]);
 const EDGE_QUAD = new Float32Array([-0.5, 0, -0.5, 1, 0.5, 1, -0.5, 0, 0.5, 1, 0.5, 0]);
 // How many pieces a curved link is drawn in, and the strip of triangles they make: a side
-// (x) and where along the link (y, from 0 to CURVE_SEGMENTS), two points at each step. Its
-// first four points are one straight piece
+// (x) and where along the link (y, from 0 to THROUGH_SEGMENTS), two points at each step. Its
+// first four points are one straight piece. A link through points takes more: its corners share
+// them (elbowVertex() of arrows.js)
 export const CURVE_SEGMENTS = 32;
+export const THROUGH_SEGMENTS = 64;
 function curveStrip() {
-  let data = new Float32Array(4 * (CURVE_SEGMENTS + 1));
-  for (let i = 0; i <= CURVE_SEGMENTS; ++i) data.set([-0.5, i, 0.5, i], 4 * i);
+  let data = new Float32Array(4 * (THROUGH_SEGMENTS + 1));
+  for (let i = 0; i <= THROUGH_SEGMENTS; ++i) data.set([-0.5, i, 0.5, i], 4 * i);
   return data;
 }
 
@@ -526,9 +529,10 @@ export function createNodeProgram(gl, instancing) {
  * `edges.endShapes` ({texture, width, rows}): where links end when not at their nodes, and
  * `edges.paths` (four numbers per link, or null: `edges.path` for all of them): how they bend,
  * see LINK_SPAN. While `edges.curved` is false every link is drawn straight, in one piece; when
- * it is true every link takes CURVE_SEGMENTS pieces (a straight one draws the first). While
- * `edges.routed` is true (some link's path is 'curve' or 'elbow') the shaders have the code for
- * them. `edges.heads` says which ends
+ * it is true every link takes CURVE_SEGMENTS pieces (a straight one draws the first), and
+ * THROUGH_SEGMENTS while `edges.through` ({texture, width, rows}: the points links run through,
+ * see pathOf() of links.js) is set. While `edges.routed` is true (some link's path is 'curve',
+ * 'elbow' or through points) the shaders have the code for them. `edges.heads` says which ends
  * any link has a head at (bit 1: where links point, bit 2: where they start), and `edges.gap` is
  * the room between a link and its nodes. `outlines` is a texture with a row per node, as the
  * positions: its width, its height (0: a dot), its shape and its room. `style.litAlpha` and
@@ -537,14 +541,16 @@ export function createNodeProgram(gl, instancing) {
 export function createLinkProgram(gl, instancing) {
   let attributes = ['point', 'ends', 'arrow', 'look', 'color', 'places', 'path'];
   let uniforms = POSITION_UNIFORMS.concat(['resolution', 'pass', 'litAlpha', 'litColor', 'dimAlpha', 'fog', 'segments',
-    'outlines', 'endShapes', 'endShapesSize', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'pixelRatio', 'gap', 'drawing']);
-  // The programs for links of points ([0]), and for when some link follows the ways its ends face
-  // ([1], made when one does: their code makes every link's shaders slower)
-  let made = [null, null];
+    'outlines', 'endShapes', 'endShapesSize', 'throughPoints', 'throughPointsSize', 'upright', 'facing', 'tip', 'pointedSize', 'selectedSize', 'minSize', 'baseSize', 'pixelRatio', 'gap', 'drawing']);
+  // The programs for links of points ([0]), for when some link follows the ways its ends face
+  // ([1], made when one does: their code makes every link's shaders slower), and for when some
+  // link runs through points ([2]: routes of more points, slower again)
+  let made = [null, null, null];
   let programsFor = edges => {
-    let routed = edges.routed ? 1 : 0;
+    let routed = edges.through ? 2 : edges.routed ? 1 : 0;
     if (!made[routed]) {
       let define = routed ? '#define LINK_ROUTES\n' : '';
+      if (routed === 2) define += `#define ROUTE_MOST ${MOST_THROUGH + 2}\n`;
       made[routed] = {
         lines: createProgram(gl, define + LINE_VERTEX, LINE_FRAGMENT, attributes, uniforms),
         heads: createProgram(gl, define + HEAD_VERTEX, HEAD_FRAGMENT, attributes, uniforms)
@@ -561,7 +567,7 @@ export function createLinkProgram(gl, instancing) {
       let lines = programsFor(edges).lines;
       use(lines, edges, positions, outlines, modelViewProjection, drawContext, style, pass);
       // (a curve is drawn in pieces; while no link bends, every link is one)
-      let segments = edges.curved ? CURVE_SEGMENTS : 1;
+      let segments = edges.through ? THROUGH_SEGMENTS : edges.curved ? CURVE_SEGMENTS : 1;
       gl.uniform1f(lines.uniforms.segments, segments);
       bindAttribute(gl, instancing, lines.attributes.point, pieces, 2, gl.FLOAT, false, 0);
       instancing.drawArraysInstancedANGLE(gl.TRIANGLE_STRIP, 0, 2 * (segments + 1), edges.count);
@@ -611,6 +617,13 @@ export function createLinkProgram(gl, instancing) {
     gl.uniform1i(u.outlines, 1);
     gl.uniform1i(u.endShapes, 2);
     gl.uniform2f(u.endShapesSize, shapes ? shapes.width : 1, shapes ? shapes.rows : 1);
+    // (the same for the points links run through)
+    let through = edges.through;
+    gl.activeTexture(gl.TEXTURE3);
+    gl.bindTexture(gl.TEXTURE_2D, through ? through.texture : outlines);
+    gl.activeTexture(gl.TEXTURE0);
+    if (u.throughPoints) gl.uniform1i(u.throughPoints, 3);
+    if (u.throughPointsSize) gl.uniform2f(u.throughPointsSize, through ? through.width : 1, through ? through.rows : 1);
     gl.uniform4fv(u.drawing, style.drawing);
     gl.uniform1f(u.upright, uprightOf(modelViewProjection, positions.hasDepth));
     gl.uniform1f(u.facing, positions.hasDepth ? 1 : 0);

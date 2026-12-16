@@ -63,7 +63,7 @@ test('a link runs through the points of its path', function (t) {
     var p1 = cubicAt(two, 0.25), p2 = cubicAt(two, 0.75);
     t.ok(Math.abs(p1[0] - 0.25) + Math.abs(p1[1] - 0.1) + Math.abs(p2[0] - 0.75) + Math.abs(p2[1] + 0.1) < 1e-9, 'an S through two points');
     t.ok(m.isStraight(new Float32Array(m.pathOf([[0.4, 0]])), 0), 'a point on the line keeps it straight');
-    t.throws(function () { m.pathOf([[1.2, 0]]); }, /linkPath is null \(straight\), 'curve', 'elbow', or one or two points the link runs through/, 'along is inside the link');
+    t.throws(function () { m.pathOf([[1.2, 0]]); }, /linkPath is null \(straight\), 'curve', 'elbow', \{through: \[\[x, y\], \.\.\.\]\} \(points of the scene it runs through\), or one or two points the link runs through/, 'along is inside the link');
     t.throws(function () { m.pathOf([[0.7, 0], [0.3, 0.1]]); }, /in order/, 'two points in order');
     t.throws(function () { m.pathOf([[0.2, 0], [0.4, 0], [0.6, 0]]); }, /one or two points/, 'no more than two');
     t.throws(function () { m.pathOf(0.3); }, /not number 0.3|Not 0.3/);
@@ -98,6 +98,44 @@ test('a link runs through the points of its path', function (t) {
   });
 });
 
+test('a link runs through points of the scene that a router gives', function (t) {
+  return links.then(function (m) {
+    var points = [];
+    var path = m.pathOf({through: [[1, 2], [3, 4, 5]]}, 'linkPath', 4, points);
+    t.same(path, [m.ROUTES.through, 4, 0, 2], 'a code, the corner, where its points start and how many');
+    t.same(points, [1, 2, 0, 0, 3, 4, 5, 0], 'four numbers a point: x, y, z (0 when not given), 0');
+    var next = m.pathOf({through: [[6, 7]]}, 'linkPath', 4, points);
+    t.same(next, [m.ROUTES.through, 4, 2, 1], 'the next link\'s points come after');
+    t.ok(m.ROUTES.through < 0 && m.ROUTES.through !== m.ROUTES.curve && m.ROUTES.through !== m.ROUTES.elbow, 'a code of its own, below 0 as the routes are');
+    t.notOk(m.isStraight(new Float32Array(path), 0), 'it is not straight');
+    t.ok(m.isRouted(new Float32Array(path)) && m.isThroughAny(new Float32Array(path)), 'it is routed, and through points');
+    t.notOk(m.isThroughAny(new Float32Array(m.pathOf('elbow'))), 'an elbow is not');
+    t.same(m.pathOf({through: []}, 'linkPath', 4, []), [m.ROUTES.through, 4, 0, 0], 'no points: from end to end');
+    var long = [];
+    for (var i = 0; i < m.MOST_THROUGH + 3; ++i) long.push([i, i]);
+    t.equal(m.pathOf({through: long}, 'linkPath', 4, [])[3], m.MOST_THROUGH, 'the first MOST_THROUGH points are kept');
+    [[[1]], [[1, 2, 3, 4]], [[1, NaN]], 'a', [null]].forEach(function (bad) {
+      t.throws(function () { m.pathOf({through: bad}, 'linkPath of link a → b', 4, []); }, /linkPath of link a → b\.through is a list of points of the scene, \[x, y\] or \[x, y, z\]/, JSON.stringify(bad) + ' is not a list of points');
+    });
+
+    var routes = {ab: [[1, 0], [1, 2]], bc: [[5, 5]]};
+    var each = m.linkPaths(function (link) { return routes[link.id] ? {through: routes[link.id]} : 'elbow'; }, {scene: 0.5});
+    var out = new Float32Array(16);
+    var ab = {id: 'ab', fromId: 'a', toId: 'b'}, bc = {id: 'bc', fromId: 'b', toId: 'c'}, cd = {id: 'cd', fromId: 'c', toId: 'd'};
+    each.of(ab, out, 0);
+    each.of(bc, out, 4);
+    each.of(cd, out, 8);
+    t.same(Array.from(out.subarray(0, 8)), [m.ROUTES.through, -0.5, 0, 2, m.ROUTES.through, -0.5, 2, 1], 'each link its own points, corners of linkCorner');
+    t.same(Array.from(out.subarray(8, 12)), [m.ROUTES.elbow, -0.5, 0, 0], 'and the others as they are');
+    t.same(each.through, [1, 0, 0, 0, 1, 2, 0, 0, 5, 5, 0, 0], 'the points of all of them');
+    each.of(ab, out, 12);
+    t.same(Array.from(out.subarray(12, 16)), Array.from(out.subarray(0, 4)), 'a link written again (the links drawn on top) shares its points');
+    t.equal(each.through.length, 12, 'and adds none');
+    t.throws(function () { m.linkPaths({through: [[1, 2]]}); }, /linkPath \{through: points\} is a route of one link: give it as link => \{through: points\}/, 'one route for all links makes no sense');
+    t.end();
+  });
+});
+
 test('the view checks its options when they are given', function (t) {
   return options.then(function (m) {
     var graph = {}, layout = {};
@@ -115,6 +153,7 @@ test('the view checks its options when they are given', function (t) {
     t.throws(function () { m.checkOptions({linkEnd: 'left'}, m.DRAWING_OPTIONS, 'setDrawing()'); }, /linkEnd is \(link, side\) => the name of an end/, 'linkEnd is a function of the link');
     t.doesNotThrow(function () { m.checkOptions({linkPath: [[0.5, 0.2]]}, m.DRAWING_OPTIONS, 'setDrawing()'); });
     t.throws(function () { m.checkOptions({linkPath: 'curved'}, m.DRAWING_OPTIONS, 'setDrawing()'); }, /linkPath is null \(straight\), one or two points \[along, across\]/);
+    t.throws(function () { m.checkOptions({linkPath: {through: [[1, 2]]}}, m.DRAWING_OPTIONS, 'setDrawing()'); }, /or link => one of those or \{through: \[\[x, y\], \.\.\.\]\}/, 'a route is a link\'s own');
     t.end();
   });
 });

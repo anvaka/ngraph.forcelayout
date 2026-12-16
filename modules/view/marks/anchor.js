@@ -4,6 +4,7 @@
 // link follows the link, and stops where the link's line does, at no cost to the CPU per frame.
 import {NODE_SIDES} from '../programs.js';
 import {LINK_SPAN} from '../arrows.js';
+import {MOST_THROUGH} from '../links.js';
 import {unbindAttribute} from '../gl.js';
 
 // Floats per mark for where it is, in a buffer beside the marks' own: the row of the link's
@@ -17,15 +18,17 @@ export const TURNS = {level: 0, along: 1, readable: 2};
 export const SIDES = {left: 0, up: 1};
 
 export const ANCHOR_ATTRIBUTES = ['onLink', 'linkPlaces', 'linkPath', 'linkHow', 'linkRoom'];
-export const ANCHOR_UNIFORMS = ['outlines', 'endShapes', 'endShapesSize', 'drawing', 'pointedSize', 'selectedSize', 'minSize', 'baseSize'];
+export const ANCHOR_UNIFORMS = ['outlines', 'endShapes', 'endShapesSize', 'throughPoints', 'throughPointsSize', 'drawing', 'pointedSize', 'selectedSize', 'minSize', 'baseSize'];
 
 // GLSL, after the shader's `modelViewProjection`, `resolution`, `upright` and `pixelRatio`, and
 // positionOf().
 // It brings NODE_SIDES (inNodePlane(), pixelsPerUnit()). (Made when a program is: see markHead.)
-// (with the code for links that follow the ways their ends face: marks on links are few)
+// (with the code for links that follow the ways their ends face or run through points: marks on
+// links are few)
 export const anchorCode = () => `
   ${NODE_SIDES}
 #define LINK_ROUTES
+#define ROUTE_MOST ${MOST_THROUGH + 2}
   ${LINK_SPAN}
   attribute vec4 onLink;
   attribute vec4 linkPlaces;
@@ -139,7 +142,7 @@ export const anchorCode = () => `
 const NOT_ON_LINK = [-1, 0, 0, 0];
 
 /**
- * Binds what anchorOf() reads: the links' textures (`frame.links`, from texture unit 2 on), the
+ * Binds what anchorOf() reads: the links' textures (`frame.links`, texture units 2 to 4), the
  * sizes of flagged nodes (`frame.style`), and `anchors`, a buffer of ANCHOR_STRIDE floats per
  * mark from mark `first` on, or null when every mark is its node's.
  */
@@ -152,6 +155,7 @@ export function bindAnchors(gl, instancing, info, frame, anchors, first) {
     // (no mark reads them: the positions texture stands in)
     gl.uniform1i(u.outlines, 0);
     gl.uniform1i(u.endShapes, 0);
+    gl.uniform1i(u.throughPoints, 0);
     return;
   }
   let style = frame.style;
@@ -159,10 +163,14 @@ export function bindAnchors(gl, instancing, info, frame, anchors, first) {
   gl.bindTexture(gl.TEXTURE_2D, links.outlines);
   gl.activeTexture(gl.TEXTURE3);
   gl.bindTexture(gl.TEXTURE_2D, links.endShapes ? links.endShapes.texture : links.outlines);
+  gl.activeTexture(gl.TEXTURE4);
+  gl.bindTexture(gl.TEXTURE_2D, links.through ? links.through.texture : links.outlines);
   gl.activeTexture(gl.TEXTURE0);
   gl.uniform1i(u.outlines, 2);
   gl.uniform1i(u.endShapes, 3);
   gl.uniform2f(u.endShapesSize, links.endShapes ? links.endShapes.width : 1, links.endShapes ? links.endShapes.rows : 1);
+  gl.uniform1i(u.throughPoints, 4);
+  gl.uniform2f(u.throughPointsSize, links.through ? links.through.width : 1, links.through ? links.through.rows : 1);
   gl.uniform4fv(u.drawing, style.drawing);
   gl.uniform2fv(u.pointedSize, style.pointedSize);
   gl.uniform2fv(u.selectedSize, style.selectedSize);

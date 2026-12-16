@@ -112,8 +112,9 @@ the drawing buffer to the canvas.
   `'to'`): a shape of the node's [marks](#where-links-end) that has that end name, or null for
   the node itself.
 * `linkPath` (null): how links bend, one or two points `[along, across]` they run through,
-  `'curve'` or `'elbow'`, or `link => one of those` (null: straight). `linkCorner` (6): the radius
-  of an elbow's corners, CSS pixels or `{scene: n}`. See [Curves](#curves).
+  `'curve'` or `'elbow'`, or `link => one of those` or `{through: [[x, y], ...]}` (points of the
+  scene the link runs through: a route). Null: straight. `linkCorner` (6): the radius of an
+  elbow's or a route's corners, CSS pixels or `{scene: n}`. See [Curves](#curves).
 * `linkArrow`: which end of a link has an arrow head: `true` or `'to'`, `'from'`, `'both'`,
   `'none'`, or a function of the link that gives one of them. `linkArrowSize`: the length of a
   head, a length or `link => length`. See [Links](#links).
@@ -411,6 +412,28 @@ view.setDrawing({linkPath: link => (link.data && link.data.extra ? 'curve' : 'el
 * **Cost.** The shaders have the code for these paths only while some link takes one, so other
   links cost what they did. 200,000 elbows take 3.8 ms of the GPU a frame (5 ms with heads).
 * Pictures draw them too: an elbow as lines and quadratic corners in the SVG.
+
+A router (one that keeps links off nodes and apart from each other) gives each link a route of
+its own: the points of the scene it turns at. `{through: points}` draws it:
+
+``` js
+// routes: Map of link => [[x, y], ...], the corners a router found (in the scene's units)
+view.setDrawing({linkPath: link => ({through: routes.get(link) || []}), linkCorner: {scene: 0.6}});
+```
+
+* **From end to end through the points.** A link leaves its from end for the first point, turns
+  at each point with a round corner of `linkCorner` (smaller where a piece beside it is short),
+  and comes from the last point to its to end. Its ends are where they are now: when a node
+  moves, the piece to its end leans until the route is found again. A route of no points runs
+  straight from end to end.
+* **Its ends are the ones nearest the route.** Of the shapes of an end name (a row's left and
+  right ends), a link takes the one that costs least against its first point (its last, at its
+  to end), as the way each faces counts: the end the router chose.
+* **Up to 14 points** a link (MOST_THROUGH of links.js); past them the route goes straight to its
+  end. Its corners share the 64 pieces it is drawn in, 6 each up to 9 corners, fewer past that.
+* **Only as a function of the link.** One route for every link makes no sense, and is an error.
+* Marks on the link (link marks) and pictures follow the route too. The points are in a texture
+  that is uploaded when the links are built again (setDrawing()), not each frame.
 
 What links don't do yet: there is one head shape, a link to its own node (a loop) is not drawn,
 links are not routed around the nodes in their way, and links that end at one shape lie on each
@@ -1478,7 +1501,7 @@ canvas (each is its own path).
 | `nodeCorner` | 0.25 | How round a box's corners are, as in the view |
 | `linkArrow`, `linkArrowSize` | none, 9 | Which end of a link has an [arrow head](#arrows), and a head's length, as in the view |
 | `linkWidth`, `linkDash`, `linkGap` | the style's, none, 0 | As in the view ([Links](#links)); a scene unit is as many pixels as it is in the link's middle |
-| `linkPath` | null | How links bend, as in the view ([Curves](#curves)); the SVG draws a link that bends as a cubic |
+| `linkPath` | null | How links bend, as in the view ([Curves](#curves)); the SVG draws a link that bends as a cubic, and an elbow or a route as lines and corners. A route leaves its nodes' borders toward its first and last points (a picture has no named ends) |
 | `names` | `true` | The names in the boxes, as the [names module](#names) writes them, or its options (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). `false`: boxes without names |
 | `background` | the style's | `false`: a see-through picture (colors still suit the style's background) |
 | `labels` | `false` | `true`, or options of the labels module: `importance`, `max`, `tiers`, `text`, `font`, `padding`, `spacing`, `gap`, `haloWidth`, `maxLength` |

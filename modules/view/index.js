@@ -21,7 +21,7 @@ import {createNodeProgram, createLinkProgram} from './programs.js';
 import {TEXTURE_WIDTH, textureRows, packPositions, collectNodes, collectEdges} from './positions.js';
 import {shapeName, kindOf, KINDS} from './shapes.js';
 import {arrowOf, MOST_ENDS} from './arrows.js';
-import {linkLook, gapOf, linkPaths, isStraight, isRouted, STRAIGHT} from './links.js';
+import {linkLook, gapOf, linkPaths, isStraight, isRouted, isThroughAny, STRAIGHT} from './links.js';
 import {checkOptions, VIEW_OPTIONS, DRAWING_OPTIONS} from './options.js';
 import {createProjector, ORIGIN, Z_NORMAL} from './math.js';
 import {pickNode, nodesInRect, projectAll, depthNear, shownMiddle} from './pick.js';
@@ -143,8 +143,9 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  * - `linkPath`: how links bend: null (straight), one or two points [along, across] a link runs
  *   through (along: a share of the way from its from end to its to end; across: a share of that
  *   length to its left), 'curve' or 'elbow' (they follow the ways the link's ends face: see
- *   linkRoute() of arrows.js), or `link => one of those`. `linkCorner`: the radius of an elbow's
- *   corners, CSS pixels or {scene: n} (6).
+ *   linkRoute() of arrows.js), or `link => one of those` or {through: [[x, y], ...]} (points of
+ *   the scene the link runs through, from its from end to its to end: a router's route).
+ *   `linkCorner`: the radius of an elbow's or a route's corners, CSS pixels or {scene: n} (6).
  * - `linkArrow`: which end of a link has an arrow head: true or 'to' (where the link points, its
  *   `toId`), 'from', 'both', or nothing; or `link => one of those`. Links are drawn from border to
  *   border of their nodes, whatever their shapes, and a head ends at the border (arrows.js).
@@ -200,6 +201,9 @@ export default function createView(scene, options = {}) {
   let outlines = {texture: null, rows: 0, data: null, stale: true};
   // The shapes links end at when linkEnd names them (see endsOf())
   let endShapes = {texture: null, width: TEXTURE_WIDTH, rows: 0, of: null, uploaded: 0};
+  // The points links run through (linkPath's {through: points}), and the paths as linkPaths()
+  // gave them, for the links drawn on top (they share the points)
+  let routePoints = {texture: null, width: TEXTURE_WIDTH, rows: 0, paths: null};
   // `hasDepth`: the layout has a third axis, so nodes are drawn with depth (see programs.js)
   let positions = {texture: null, width: TEXTURE_WIDTH, rows: 0, data: null, hasDepth: false};
   // `rooms` is set while `roomBuffer` holds a room for every node
@@ -959,7 +963,7 @@ export default function createView(scene, options = {}) {
     // them. Boxes are read, not passed over: with boxes they stay under every node
     if (nodeData.boxed) linkProgram.drawLines(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
     // (`links`: what marks on links read of them, see marks/anchor.js)
-    let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, links: {outlines: outlines.texture, endShapes: edges.endShapes}, time: performance.now()} : null;
+    let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, links: {outlines: outlines.texture, endShapes: edges.endShapes, through: edges.through}, time: performance.now()} : null;
     drawLayers(frame, true, false);
     nodeProgram.draw(nodes, positions, mvp, drawContext, style, 0);
     if (!nodeData.boxed) linkProgram.drawLines(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
@@ -1246,6 +1250,7 @@ export default function createView(scene, options = {}) {
     endShapes.of = endsOf();
     endShapes.uploaded = 0;
     let path = linkPaths(settings.linkPath, settings.linkCorner);
+    routePoints.paths = path;
     let built = collectEdges(graph, layout, colorOf, theme.linkColor, arrowOf(settings.linkArrow), look.of, endShapes.of, path.of);
     setBufferData(gl, edges.ends, built.ends);
     setBufferData(gl, edges.colors, built.colors);
@@ -1260,6 +1265,7 @@ export default function createView(scene, options = {}) {
     // (and only when some link follows the ways its ends face do the shaders have that code)
     edges.routed = top.edges.routed = path.of ? isRouted(built.paths) : path.routed;
     uploadEndShapes();
+    uploadThrough(path.of && curved && isThroughAny(built.paths) ? path.through : null);
     linkData = built;
     linksBuilt += 1;
     // The links drawn on top have heads at the same ends, and look the same
@@ -1335,6 +1341,22 @@ export default function createView(scene, options = {}) {
     endShapes.uploaded = data.length;
   }
 
+  // The points links run through, a texel each (x, y, z, 0), for both drawings of links
+  function uploadThrough(data) {
+    edges.through = top.edges.through = data && data.length ? routePoints : null;
+    if (!edges.through) return;
+    let rows = textureRows(data.length / 4);
+    if (!routePoints.texture || routePoints.rows !== rows) {
+      if (routePoints.texture) gl.deleteTexture(routePoints.texture);
+      routePoints.texture = createFloatTexture(gl, TEXTURE_WIDTH, rows);
+      routePoints.rows = rows;
+    }
+    let texels = new Float32Array(TEXTURE_WIDTH * rows * 4);
+    texels.set(data);
+    gl.bindTexture(gl.TEXTURE_2D, routePoints.texture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXTURE_WIDTH, rows, gl.RGBA, gl.FLOAT, texels);
+  }
+
   function bends(paths) {
     for (let at = 0; at < paths.length; at += 4) if (!isStraight(paths, at)) return true;
     return false;
@@ -1394,7 +1416,8 @@ export default function createView(scene, options = {}) {
     let look = edges.looks ? linkLook(settings).of : null;
     // (the same list of shapes as all links: these links are among them)
     let end = edges.places ? endShapes.of : null;
-    let path = edges.paths ? linkPaths(settings.linkPath, settings.linkCorner).of : null;
+    // (the paths of all links: these links are among them, and share their points)
+    let path = edges.paths && routePoints.paths ? routePoints.paths.of : null;
     let paths = path ? new Float32Array(laid.topLinks.length * 4) : null;
     let ends = new Float32Array(laid.topLinks.length * 2);
     let linkColors = new Uint32Array(laid.topLinks.length);
@@ -1463,6 +1486,7 @@ export default function createView(scene, options = {}) {
     linkProgram.dispose();
     if (outlines.texture) gl.deleteTexture(outlines.texture);
     if (endShapes.texture) gl.deleteTexture(endShapes.texture);
+    if (routePoints.texture) gl.deleteTexture(routePoints.texture);
     clearTimeout(rooms.timer);
     [nodes.rows, nodes.shapes, nodes.kinds, nodes.colors, roomBuffer, edges.ends, edges.colors, edges.arrows, edges.looks, edges.places, edges.paths,
       top.nodes.rows, top.nodes.shapes, top.nodes.kinds, top.nodes.colors, top.edges.ends, top.edges.colors, top.edges.arrows, top.edges.looks, top.edges.places, top.edges.paths

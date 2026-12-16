@@ -75,9 +75,12 @@ export function linkLook(settings) {
 // A straight link's path: the control points of a cubic that runs along the link evenly
 export const STRAIGHT = [1 / 3, 0, 2 / 3, 0];
 
-// Paths that follow the ways a link's ends face (see linkRoute() of arrows.js), by the code in
-// the first of their four floats. (A path of points has 1/3 there, so the two never mix.)
-export const ROUTES = {curve: -1, elbow: -2};
+// Paths that follow the ways a link's ends face (see linkRoute() of arrows.js), and paths through
+// points of the scene, by the code in the first of their four floats. (A path of points has 1/3
+// there, so they never mix.)
+export const ROUTES = {curve: -1, elbow: -2, through: -3};
+// The most points a path runs through ({through: points}): those past it are left out
+export const MOST_THROUGH = 14;
 // The radius of an elbow's corners in CSS pixels, without linkCorner
 export const CORNER = 6;
 
@@ -87,16 +90,27 @@ export const CORNER = 6;
  * that length to the left. `points` are where the link runs through, in the same terms: none
  * (null, [], a straight link), one or two. Or `'curve'` and `'elbow'`, which follow the ways the
  * link's ends face: [ROUTES.curve, 0, 0, 0], and [ROUTES.elbow, corner, 0, 0], where `corner` is
- * the radius of its corners as lengthOf() gives it. `what` names the value in an error.
+ * the radius of its corners as lengthOf() gives it. Or `{through: [[x, y], ...]}` (or [x, y, z]):
+ * points of the scene the link runs through, in order, from its from end to its to end, with
+ * round corners: what a router gives (see throughPoints()). It is [ROUTES.through, corner, first,
+ * count], where `first` is where its points start in `points` (a list of numbers, four per point:
+ * x, y, z, 0), which it adds them to. `what` names the value in an error.
  */
-export function pathOf(points, what = 'linkPath', corner = CORNER) {
+export function pathOf(points, what = 'linkPath', corner = CORNER, through = null) {
   if (points === undefined || points === null) return STRAIGHT.slice();
   if (points === 'curve') return [ROUTES.curve, 0, 0, 0];
   if (points === 'elbow') return [ROUTES.elbow, corner, 0, 0];
+  if (isThrough(points)) {
+    let list = throughPoints(points.through, what);
+    if (!through) return [ROUTES.through, corner, 0, list.length];
+    let first = through.length / 4;
+    list.forEach(p => through.push(p[0], p[1], p[2] || 0, 0));
+    return [ROUTES.through, corner, first, list.length];
+  }
   let ok = Array.isArray(points) && points.length <= 2 &&
     points.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) && point[0] > 0 && point[0] < 1);
   if (ok && points.length === 2 && !(points[0][0] < points[1][0])) ok = false;
-  if (!ok) throw new Error(`${what} is null (straight), 'curve', 'elbow', or one or two points the link runs through, [along, across]: along a share of the way from its from end to its to end, between 0 and 1 (and in order); across a share of that length to the left. Not ${show(points)}`);
+  if (!ok) throw new Error(`${what} is null (straight), 'curve', 'elbow', {through: [[x, y], ...]} (points of the scene it runs through), or one or two points the link runs through, [along, across]: along a share of the way from its from end to its to end, between 0 and 1 (and in order); across a share of that length to the left. Not ${show(points)}`);
   if (!points.length) return STRAIGHT.slice();
   if (points.length === 1) {
     // A quadratic through the point where its parameter is the point's share, raised to a cubic
@@ -115,29 +129,65 @@ export function pathOf(points, what = 'linkPath', corner = CORNER) {
   return [x1, z1, x2, z2];
 }
 
+// Whether a linkPath value is points of the scene: {through: [...]}
+function isThrough(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value) && 'through' in value;
+}
+
+/**
+ * The points of `{through: points}`: each [x, y] or [x, y, z], finite. A route's corners: a link
+ * leaves its from end (the end of it nearest the first point, when it may end at more than one
+ * place) for the first point, turns at each point with a round corner of linkCorner, and comes
+ * from the last to its to end. The first MOST_THROUGH are kept.
+ */
+export function throughPoints(points, what = 'linkPath') {
+  let ok = Array.isArray(points) && points.every(p => (Array.isArray(p) || ArrayBuffer.isView(p)) && (p.length === 2 || p.length === 3) && Array.prototype.every.call(p, Number.isFinite));
+  if (!ok) throw new Error(`${what}.through is a list of points of the scene, [x, y] or [x, y, z], that the link runs through. Not ${show(points)}`);
+  return points.length > MOST_THROUGH ? points.slice(0, MOST_THROUGH) : points;
+}
+
 /**
  * linkPath as the view reads it: `constant`, the path of every link (four floats), or `of(link,
  * out, at)`, which writes each link's. `curved`: whether some link may bend; `routed`: whether
- * some link follows the ways its ends face (null: look at the paths, see isRouted()). `corner` is the
- * linkCorner option, the radius of an elbow's corners: CSS pixels or {scene: n}
+ * some link follows the ways its ends face or runs through points (null: look at the paths, see
+ * isRouted()). `corner` is the linkCorner option, the radius of an elbow's corners: CSS pixels or
+ * {scene: n}. `through`: the points of the links that run through points, four numbers each
+ * (pathOf()); a link's points are added once, so links written again (the links drawn on top)
+ * share them
  */
 export function linkPaths(value, corner) {
   let round = corner === undefined || corner === null ? CORNER : lengthOf(corner, 'linkCorner');
+  let through = [];
   if (typeof value !== 'function') {
+    // (one path for every link: through points of their own makes no sense for all of them)
+    if (isThrough(value)) throw new Error('linkPath {through: points} is a route of one link: give it as link => {through: points}');
     let constant = new Float32Array(pathOf(value, 'linkPath', round));
-    return {constant, of: null, curved: !isStraight(constant, 0), routed: constant[0] < 0};
+    return {constant, of: null, curved: !isStraight(constant, 0), routed: constant[0] < 0, through};
   }
+  let written = new Map();
   return {
     constant: null,
     curved: true,
     routed: null,
+    through,
     of(link, out, at) {
-      out.set(pathOf(value(link), `linkPath of link ${link.fromId} → ${link.toId}`, round), at);
+      let known = written.get(link);
+      if (!known) {
+        known = pathOf(value(link), `linkPath of link ${link.fromId} → ${link.toId}`, round, through);
+        written.set(link, known);
+      }
+      out.set(known, at);
     }
   };
 }
 
-/** Whether some path of `paths` (four floats each) is a curve or an elbow */
+/** Whether some path of `paths` (four floats each) runs through points of the scene */
+export function isThroughAny(paths) {
+  for (let at = 0; at < paths.length; at += 4) if (paths[at] === ROUTES.through) return true;
+  return false;
+}
+
+/** Whether some path of `paths` (four floats each) is a curve, an elbow or runs through points */
 export function isRouted(paths) {
   for (let at = 0; at < paths.length; at += 4) if (paths[at] < 0) return true;
   return false;
