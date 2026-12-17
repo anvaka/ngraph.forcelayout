@@ -255,6 +255,8 @@ function sized(element) {
     const observer = new ResizeObserver(() => {
       if (!ready()) return;
       observer.disconnect();
+      // (a profile shows when a page had to wait)
+      profile.mark('sized');
       resolve();
     });
     observer.observe(element);
