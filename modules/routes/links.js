@@ -185,7 +185,10 @@ export default {
         // (the points between its two ends, in the view's terms: y up, and the radius of each
         // corner: one radius where links share a corner, so their line is one; sharp at a join)
         if (line && line.length >= 2) {
-          let inner = line.slice(1, -1);
+          // The view finds the ends on the rows' sides, meeting each straight from the point
+          // next to it. A line with no corners gives its middle, so it stays level where its
+          // ends do, off the rows' middles
+          let inner = line.length > 2 ? line.slice(1, -1) : [[(line[0][0] + line[1][0]) / 2, (line[0][1] + line[1][1]) / 2]];
           through.set(link, {through: inner.map(p => [p[0], -p[1]]), corners: inner.map(p => (p.length > 2 ? p[2] : null))});
         }
       });
