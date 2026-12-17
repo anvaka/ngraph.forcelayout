@@ -28,6 +28,8 @@ export default defineConfig({
   resolve: {
     // Add-ons that live next to the library in this repository, imported by their package names
     alias: {
+      // (the picture of the view first: the view's own name would take it)
+      'ngraph.forcelayout.view/picture': path.join(libraryRoot, 'modules/view/picture/index.js'),
       'ngraph.forcelayout.flow': path.join(libraryRoot, 'modules/flow/index.js'),
       'ngraph.forcelayout.pivot': path.join(libraryRoot, 'modules/pivot/index.js'),
       'ngraph.forcelayout.routes': path.join(libraryRoot, 'modules/routes/index.js'),

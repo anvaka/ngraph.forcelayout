@@ -13,6 +13,8 @@ import look, {hasNames} from './look.js';
 import {viewOptions, viewSettings, labelOptions, iconOptions, attachDrawing} from './drawing.js';
 
 const NODE_COLOR = 0x90f8fcff;
+// The links of larger graphs are not measured: the measures would stop the page for long
+const MEASURE_MOST = 5000;
 const layoutProps = ['timeStep', 'springLength', 'springCoefficient', 'dimensions', 'dragCoefficient', 'gravity', 'theta', 'maxVelocity', 'integrator', 'nbody'];
 
 export default function createGraphScene(canvas, layoutSettings = {}, sceneSettings = {}) {
@@ -54,6 +56,17 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
   let placementChoice = '';
   // An experimental idea from demo/src/prototypes, attached to every new layout
   let prototype = null, prototypeParams = {}, prototypeControl = null;
+  // A way to draw the links from demo/src/link-ideas, attached to every new view; `linksBefore`:
+  // the view's linkPath and linkCorner before it, put back when it goes
+  let linkIdea = null, linkParams = {}, linkControl = null, linksBefore = null;
+  // The measuring code (and the picture module it lays the links out with) is loaded the first
+  // time the links are measured: most visits never pick a way to draw them
+  let measureLinks = null, measuresLoading = false;
+
+  // The links in numbers (linkMeasures.js), for the drawing they were measured on (`measuredFor`);
+  // `drawn` counts the changes to how links are drawn (an idea, new routes, node sizes), and
+  // `routed` is the last 'routes' event of a router
+  let linkNumbers = null, measuredFor = '', drawn = 0, routed = null;
   let stats = createStats();
 
   bus.on('load-graph', loadGraph);
@@ -76,6 +89,8 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     setBackend,
     setPrototype,
     setPrototypeParams,
+    setLinkIdea,
+    getLinkNumbers,
     finishPrototype,
     restart,
     getStats,
@@ -90,6 +105,7 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
 
   function loadGraph(newGraph, desiredLayout) {
     if (scene) {
+      detachLinkIdea();
       if (drawing) drawing.dispose();
       drawing = null;
       view.dispose();
@@ -151,6 +167,12 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     let icons = iconOptions(graph, node => !isBox(sizeOf(node)));
     if (icons) view.use(iconNodes, icons);
     showNodeSizes();
+    // A router says when it has routed (the routes module does): the links are measured again
+    view.on('routes', e => {
+      routed = e;
+      drawn += 1;
+    });
+    attachLinkIdea();
     window.view = view;
 
     runLayout(true);
@@ -198,6 +220,7 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     let nodeSize = prototypeControl && prototypeControl.nodeSize;
     let nodeShape = prototypeControl && prototypeControl.nodeShape;
     drawing.setNodeSize(nodeSize ? node => nodeSize(node.id) : null, nodeShape ? node => nodeShape(node.id) : null);
+    drawn += 1;
   }
 
   // The size an idea gives a node (see showNodeSizes), or nothing
@@ -231,6 +254,69 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     prototypeParams = {...params};
     if (!graph || !prototype) return;
     changeLayout(() => continueLayout(layoutSettings.dimensions));
+  }
+
+  function setLinkIdea(newIdea, params) {
+    detachLinkIdea();
+    linkIdea = newIdea || null;
+    linkParams = {...params};
+    attachLinkIdea();
+  }
+
+  function attachLinkIdea() {
+    routed = null;
+    drawn += 1;
+    if (!linkIdea || !view) return;
+    let before = view.getDrawing();
+    linksBefore = {linkPath: before.linkPath, linkCorner: before.linkCorner};
+    linkControl = linkIdea.attach({view, graph, params: {...linkParams}}) || {};
+  }
+
+  function detachLinkIdea() {
+    if (linkControl && linkControl.dispose) linkControl.dispose();
+    linkControl = null;
+    if (view && linksBefore) view.setDrawing(linksBefore);
+    linksBefore = null;
+    routed = null;
+    drawn += 1;
+  }
+
+  // The links in numbers, measured once the layout has stopped and again when the drawing changes:
+  // {now, straight, routed, note}. `now`: the links as they are drawn, `straight`: as straight
+  // links would be on the same drawing (the same as `now` while links are straight). `note` says
+  // why there are no numbers.
+  function getLinkNumbers() {
+    if (!graph || !view || !layout) return null;
+    if (!measureLinks) {
+      if (!measuresLoading) {
+        measuresLoading = true;
+        import('./linkMeasures.js').then(loaded => { measureLinks = loaded.measureLinks; });
+      }
+      return {note: 'Loading the code that measures links.'};
+    }
+    if (layoutSettings.dimensions !== 2) return {note: 'Links are measured on flat drawings: pick 2D.'};
+    if (graph.getLinksCount() > MEASURE_MOST) return {note: `Links are measured on graphs of up to ${MEASURE_MOST.toLocaleString()} links.`};
+    if (isRunning || changing) return {note: 'Links are measured when the layout stops.'};
+    let key = drawn + '|' + positionsKey();
+    if (key !== measuredFor) {
+      let drawingNow = view.getDrawing();
+      let now = measureLinks(graph, layout, drawingNow);
+      let straight = drawingNow.linkPath ? measureLinks(graph, layout, {...drawingNow, linkPath: null, linkCorner: null}) : now;
+      linkNumbers = {now, straight, curved: !!drawingNow.linkPath};
+      measuredFor = key;
+    }
+    return {...linkNumbers, routed};
+  }
+
+  // A number that changes when a node moves (to know that the links must be measured again)
+  function positionsKey() {
+    let sum = 0, i = 0;
+    graph.forEachNode(node => {
+      let at = layout.getNodePosition(node.id);
+      i += 1;
+      sum += (at.x * 1.618 + at.y * 2.414) * (1 + (i % 97));
+    });
+    return sum.toFixed(6);
   }
 
   // `steps` tells the idea how many steps the drawing has already run (0 for a fresh start)
@@ -512,6 +598,7 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     if (gpu) gpu.stop();
     gpu = null;
     detachPrototype();
+    detachLinkIdea();
     if (drawing) drawing.dispose();
     if (view) view.dispose();
     scene.dispose();
