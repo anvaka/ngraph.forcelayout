@@ -130,53 +130,35 @@ const BORDER_STEPS = 16;
  * upright one when `axis` is 1, `u` its x. Returns [lo, hi], where along the line (x, or y) it
  * goes into the node and comes out, or null when it misses the node. A router that brings a line
  * in straight ends it there (see the routes module), and a link whose route comes straight from
- * beside a node meets it there (cutLink()).
+ * beside a node meets it there (cutLink()). Each shape in closed form, as the shader has it
+ * (BORDER_ACROSS): a search there would be copied into the shader once for every step it takes.
  */
 export function borderAcross(kind, axis, u, hx, hy, radius = 0) {
   let along = axis ? hy : hx, across = axis ? hx : hy;
   if (!(along > 0) || !(across > 0) || !(Math.abs(u) < across)) return null;
+  // (how far across the line is, as a share of the half side it crosses)
+  let t = Math.abs(u) / across, reach;
   if (kind <= KINDS.rect) {
-    // A box with round corners, in closed form: the whole side, or as far as the corner's circle
+    // A box with round corners: the whole side, or as far as the corner's circle
     let r = Math.min(Math.max(radius, 0), hx, hy);
     let into = Math.abs(u) - (across - r);
-    let half = into > 0 ? along - r + Math.sqrt(Math.max(r * r - into * into, 0)) : along;
-    return [-half, half];
+    reach = into > 0 ? along - r + Math.sqrt(Math.max(r * r - into * into, 0)) : along;
+  } else if (kind === KINDS.ellipse) {
+    reach = along * Math.sqrt(Math.max(1 - t * t, 0));
+  } else if (kind === KINDS.diamond) {
+    reach = along * (1 - t);
+  } else if (kind === KINDS.hexagon) {
+    // (its points left and right: a level line meets the slanted sides; an upright one its top
+    // and bottom, or the slanted sides past half way out)
+    reach = axis ? along * Math.min(1, 2 * (1 - t)) : along * (1 - 0.5 * t);
+  } else {
+    // A triangle that points up: an upright line runs from its base to a slanted side, a level
+    // one between the two slanted sides
+    if (axis) return [-hy, hy * (1 - 2 * t)];
+    reach = 0.5 * hx * (1 - u / hy);
   }
-  let distance = a => (axis ? shapeDistance(kind, u, a, hx, hy, radius) : shapeDistance(kind, a, u, hx, hy, radius));
-  // A point of the line inside the node: its middle for most shapes, else the deepest point (every
-  // shape is convex, so its distance along a line has one least value: a golden section finds it)
-  let inside = 0;
-  if (!(distance(0) < 0)) {
-    let a = -along, b = along;
-    let c = b - GOLDEN * (b - a), d = a + GOLDEN * (b - a), fc = distance(c), fd = distance(d);
-    for (let i = 0; i < ACROSS_STEPS; ++i) {
-      if (fc < fd) {
-        b = d; d = c; fd = fc;
-        c = b - GOLDEN * (b - a); fc = distance(c);
-      } else {
-        a = c; c = d; fc = fd;
-        d = a + GOLDEN * (b - a); fd = distance(d);
-      }
-    }
-    inside = fc < fd ? c : d;
-    if (!(distance(inside) < 0)) return null;
-  }
-  // From there out to each end of the box, where the line is outside the node
-  let out = toward => {
-    let near = inside, far = toward;
-    for (let i = 0; i < BORDER_STEPS; ++i) {
-      let middle = 0.5 * (near + far);
-      if (distance(middle) < 0) near = middle;
-      else far = middle;
-    }
-    return 0.5 * (near + far);
-  };
-  return [out(-along), out(along)];
+  return [-reach, reach];
 }
-
-// The golden section's steps in borderAcross(): the deepest point to 1/40000 of the box
-const ACROSS_STEPS = 22;
-const GOLDEN = 0.6180339887498949;
 
 function toSegment(px, py, ax, ay, bx, by) {
   let ex = bx - ax, ey = by - ay, wx = px - ax, wy = py - ay;
@@ -297,50 +279,31 @@ export const BORDER_ALONG = `
 `;
 
 /**
- * borderAcross() for a shader that has shapeDistance(): where a level (`axis` 0, `u` its y) or
- * upright (`axis` 1, `u` its x) line meets the border, as (lo, hi) along it; lo above hi when it
- * misses the node. `shape`: the half sides and the radius of the corners.
+ * borderAcross() for a shader: where a level (`axis` 0, `u` its y) or upright (`axis` 1, `u` its
+ * x) line meets the border, as (lo, hi) along it; lo above hi when it misses the node. `shape`:
+ * the half sides and the radius of the corners. In closed form, with no loop and no call to
+ * shapeDistance(): a compiler copies a function into each place that calls it and a loop into
+ * each of its steps, and a phone's compiler is slow (a search here took a page 30 s to start).
  */
 export const BORDER_ACROSS = `
-  float acrossDistance(float kind, float axis, float u, float a, vec3 shape) {
-    return shapeDistance(kind, axis > 0.5 ? vec2(u, a) : vec2(a, u), shape);
-  }
   vec2 borderAcross(float kind, float axis, float u, vec3 shape) {
     float along = axis > 0.5 ? shape.y : shape.x, across = axis > 0.5 ? shape.x : shape.y;
     if (min(along, across) <= 0.0 || abs(u) >= across) return vec2(1.0, -1.0);
+    float t = abs(u) / across, reach;
     if (kind < 2.5) {
       float r = clamp(shape.z, 0.0, min(shape.x, shape.y));
       float into = abs(u) - (across - r);
-      float reach = into > 0.0 ? along - r + sqrt(max(r * r - into * into, 0.0)) : along;
-      return vec2(-reach, reach);
+      reach = into > 0.0 ? along - r + sqrt(max(r * r - into * into, 0.0)) : along;
+    } else if (kind < 3.5) {
+      reach = along * sqrt(max(1.0 - t * t, 0.0));
+    } else if (kind < 4.5) {
+      reach = along * (1.0 - t);
+    } else if (kind < 5.5) {
+      reach = axis > 0.5 ? along * min(1.0, 2.0 * (1.0 - t)) : along * (1.0 - 0.5 * t);
+    } else {
+      if (axis > 0.5) return vec2(-shape.y, shape.y * (1.0 - 2.0 * t));
+      reach = 0.5 * shape.x * (1.0 - u / shape.y);
     }
-    float inside = 0.0;
-    if (acrossDistance(kind, axis, u, 0.0, shape) >= 0.0) {
-      float a = -along, b = along;
-      float c = b - ${GOLDEN} * (b - a), d = a + ${GOLDEN} * (b - a);
-      float fc = acrossDistance(kind, axis, u, c, shape), fd = acrossDistance(kind, axis, u, d, shape);
-      for (int i = 0; i < ${ACROSS_STEPS}; i++) {
-        if (fc < fd) {
-          b = d; d = c; fd = fc;
-          c = b - ${GOLDEN} * (b - a); fc = acrossDistance(kind, axis, u, c, shape);
-        } else {
-          a = c; c = d; fc = fd;
-          d = a + ${GOLDEN} * (b - a); fd = acrossDistance(kind, axis, u, d, shape);
-        }
-      }
-      inside = fc < fd ? c : d;
-      if (acrossDistance(kind, axis, u, inside, shape) >= 0.0) return vec2(1.0, -1.0);
-    }
-    vec2 ends = vec2(-along, along);
-    for (int k = 0; k < 2; k++) {
-      float near = inside, far = ends[k];
-      for (int i = 0; i < ${BORDER_STEPS}; i++) {
-        float middle = 0.5 * (near + far);
-        if (acrossDistance(kind, axis, u, middle, shape) < 0.0) near = middle;
-        else far = middle;
-      }
-      ends[k] = 0.5 * (near + far);
-    }
-    return ends;
+    return vec2(-reach, reach);
   }
 `;

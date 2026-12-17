@@ -890,14 +890,18 @@ export const LINK_SPAN = `
     vec3 finish = endPoint(to.xyz, end1);
     vec3 line = finish - start;
     float length3 = length(line);
-#ifdef LINK_ROUTES
-    // (a route through points runs where its points are, even back to its own node: a loop)
-    if (path.x < -2.5 && path.w > 0.0) return linkRoute(from, to, rows, path, start, finish, end0, end1, more0, more1, q0, q1, q2, q3);
-#endif
     // The link as it runs in the plane the nodes lie in: it leaves a node where it crosses the
     // node's border there. A link that leans into the depth is under the node for longer, and
-    // one that runs straight into it is under its nodes all the way
-    if (length3 <= 0.0 || inPlaneLength(line) <= 1e-6 * length3) return false;
+    // one that runs straight into it is under its nodes all the way. A route through points runs
+    // where its points are, even back to its own node (a loop). (linkRoute() is called in one
+    // place only: a shader compiler copies a function into every place that calls it, and this
+    // one is long)
+#ifdef LINK_ROUTES
+    bool runsThrough = path.x < -2.5 && path.w > 0.0;
+#else
+    const bool runsThrough = false;
+#endif
+    if (!runsThrough && (length3 <= 0.0 || inPlaneLength(line) <= 1e-6 * length3)) return false;
 #ifdef LINK_ROUTES
     if (path.x < 0.0) return linkRoute(from, to, rows, path, start, finish, end0, end1, more0, more1, q0, q1, q2, q3);
 #endif
