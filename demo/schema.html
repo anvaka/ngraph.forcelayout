@@ -147,6 +147,32 @@ textarea {
 #problem:empty {
   display: none;
 }
+.facts button.link {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  margin-left: 0.35em;
+}
+.facts button.link[hidden] {
+  display: none;
+}
+#skipped-items {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 14px;
+  line-height: 1.45;
+  max-height: 50vh;
+  overflow: auto;
+}
+#skipped-items code {
+  font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
 .no-webgl-note {
   display: none;
   padding: 24px;
@@ -165,6 +191,87 @@ body.dropping #drawing::after {
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.85);
   font-size: 18px;
+}
+/* How to read the drawing: over its lower left corner, folded on a phone */
+.legend {
+  position: absolute;
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  z-index: 1;
+  max-width: min(320px, calc(100% - 24px));
+  background: #ffffff;
+  border: 1px solid #d1d9e0;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.legend summary {
+  min-height: 40px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.legend summary:focus-visible {
+  outline: 3px solid #0969da;
+  outline-offset: 2px;
+}
+.legend .body {
+  padding: 0 12px 10px;
+}
+.legend p {
+  margin: 0 0 8px;
+  color: #59636e;
+}
+.legend h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 8px 0 4px;
+}
+.legend dl {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 4px 8px;
+  align-items: center;
+}
+.legend dt {
+  display: flex;
+}
+.legend dd {
+  margin: 0;
+}
+.legend .key {
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.legend .copying {
+  margin: 8px 0 0;
+}
+@media (hover: none) {
+  .legend .copying {
+    display: none;
+  }
+}
+.note {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1;
+  margin: 0;
+  padding: 8px 12px;
+  background: #1f2328;
+  color: #ffffff;
+  border-radius: 6px;
+  font-size: 14px;
+  pointer-events: none;
+}
+.note:empty {
+  display: none;
 }
 @media (max-width: 600px) {
   header {
@@ -203,7 +310,7 @@ body.dropping #drawing::after {
     <header>
       <div class='what'>
         <h1 id='title'>Sakila</h1>
-        <p class='facts'><span id='about'></span><span id='counts'></span><span id='credit'> (<a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>jOOQ’s Postgres port</a>, <a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>)</span></p>
+        <p class='facts'><span id='about'></span><span id='counts'></span><button type='button' id='skipped' class='link' hidden></button><span id='credit'> (<a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>jOOQ’s Postgres port</a>, <a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>)</span></p>
       </div>
       <div class='actions'>
         <button type='button' id='find'>Find a table</button>
@@ -211,7 +318,36 @@ body.dropping #drawing::after {
         <button type='button' id='open-own' class='main'>Draw your schema</button>
       </div>
     </header>
-    <main id='drawing' aria-label='The schema'></main>
+    <main id='drawing' aria-label='The schema'>
+      <details class='legend' id='legend' open>
+        <summary>How to read it</summary>
+        <div class='body'>
+          <p>A line runs from a foreign key’s column to the column it points at.</p>
+          <h3>At the foreign key</h3>
+          <dl>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 1V15M2 8H44M2 3.2L14.8 8L2 12.8' fill='none' stroke='#1f2328' stroke-width='1.5'/></svg></dt>
+            <dd>Many rows can point at the same row</dd>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 1V15M2 8H44M7 3.2V12.8' fill='none' stroke='#1f2328' stroke-width='1.5'/></svg></dt>
+            <dd>One row at most: the key is unique</dd>
+          </dl>
+          <h3>At the row it points at</h3>
+          <dl>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 1V15M2 8H44M7 3.2V12.8M10 3.2V12.8' fill='none' stroke='#1f2328' stroke-width='1.5'/></svg></dt>
+            <dd>Exactly one row</dd>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 1V15M2 8H44M7 3.2V12.8' fill='none' stroke='#1f2328' stroke-width='1.5'/><circle cx='12.8' cy='8' r='3' fill='#ffffff' stroke='#1f2328' stroke-width='1.5'/></svg></dt>
+            <dd>One row or none: the key may be empty</dd>
+          </dl>
+          <dl>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 2H18V8M2 14H18V8M18 8H44' fill='none' stroke='#1f2328' stroke-width='1.5'/><circle cx='18' cy='8' r='2.4' fill='#1f2328'/></svg></dt>
+            <dd>Keys that point at the same row join</dd>
+            <dt><span class='key'>id</span></dt>
+            <dd>A column of the primary key</dd>
+          </dl>
+          <p class='copying' id='copying'>Select a table and press Ctrl+C to copy its SQL.</p>
+        </div>
+      </details>
+      <p class='note' id='note' role='status'></p>
+    </main>
     <dialog id='own' aria-labelledby='own-title'>
       <form id='own-form'>
         <h2 id='own-title'>Draw your schema</h2>
@@ -226,6 +362,16 @@ body.dropping #drawing::after {
           </div>
         </div>
       </form>
+    </dialog>
+    <dialog id='skipped-list' aria-labelledby='skipped-title'>
+      <h2 id='skipped-title'>Read but not drawn</h2>
+      <p>The page read these statements and keys but left them out of the drawing, for the reason after each.</p>
+      <ul id='skipped-items'></ul>
+      <div class='choices'>
+        <div class='end'>
+          <button type='button' class='main' id='skipped-close'>Close</button>
+        </div>
+      </div>
     </dialog>
     <script type='module' src='./src/schema/main.js'></script>
   </body>

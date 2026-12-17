@@ -24,15 +24,21 @@ const KEY = {...NAME, weight: 600};
 const TYPE = {size: SIZE * 0.9, font: FONT, weight: 400, color: MUTED};
 const HEAD = {size: TITLE, font: FONT, weight: 700, color: INK};
 const SCHEMA = {...HEAD, weight: 400, color: MUTED};
+const NOTE = {...TYPE, weight: 'italic 400'};
 
 const short = (value, most) => (value.length > most ? value.slice(0, most - 1) + '…' : value);
 
 // node.data is a table from readSchema(), with `joined`, the names of the columns that foreign
 // keys join. Those columns get ends.
 export function tableLook(node) {
-  const {name, schema, columns, partitions, joined, qualified} = node.data;
+  const {name, schema, columns, partitions, joined, qualified, virtual} = node.data;
   const types = columns.map(column => short(column.type, LONGEST_TYPE));
+  // Under the columns, in italics: what kind of table it is when it is not a plain one
+  const notes = [];
+  if (virtual) notes.push(`${virtual} virtual table`);
+  if (partitions.length) notes.push(`${partitions.length} ${partitions.length === 1 ? 'partition' : 'partitions'}`);
   const width = Math.max(LEAST,
+    ...notes.map(note => PAD * 2 + textSize(note, NOTE)[0]),
     PAD * 2 + textSize(name, HEAD)[0] + (qualified && schema ? textSize(schema + '.', SCHEMA)[0] : 0),
     ...columns.map((column, i) => PAD * 2 + textSize(column.name, column.primary ? KEY : NAME)[0] + GAP + textSize(types[i], TYPE)[0]));
 
@@ -64,9 +70,9 @@ export function tableLook(node) {
     return row;
   });
   const parts = [head, rule, ...rows];
-  if (partitions.length) {
+  for (const note of notes) {
     const more = shape('rect', {size: [width, ROW], color: 0});
-    pin(text(`${partitions.length} ${partitions.length === 1 ? 'partition' : 'partitions'}`, {...TYPE, weight: 'italic 400'}), more, 'inside-left', {gap: PAD});
+    pin(text(note, NOTE), more, 'inside-left', {gap: PAD});
     parts.push(more);
   }
   const port = shape('box', {color: PAPER, corner: 0.3, stroke: {width: 0.1, color: INK}});

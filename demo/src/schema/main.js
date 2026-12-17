@@ -38,7 +38,16 @@ const dialog = document.getElementById('own');
 const sqlInput = document.getElementById('sql');
 const problem = document.getElementById('problem');
 const credit = document.getElementById('credit');
+const legend = document.getElementById('legend');
+const skipped = document.getElementById('skipped');
+const skippedList = document.getElementById('skipped-list');
+const note = document.getElementById('note');
 let current = null;
+let noteTimer = 0;
+
+// The legend is open where there is room for it beside the drawing, and folded on a phone
+if (matchMedia('(max-width: 600px)').matches) legend.open = false;
+if (/Mac|iPhone|iPad/.test(navigator.platform)) document.getElementById('copying').textContent = 'Select a table and press ⌘C to copy its SQL.';
 // Set when the visitor asks to see the whole schema, even if its rows are then too small to read.
 let whole = false;
 
@@ -71,6 +80,7 @@ function show(sql, source) {
 
 function draw(schema, source) {
   status.state = 'loading';
+  note.textContent = '';
   const qualified = new Set(schema.tables.map(table => table.schema || '')).size > 1;
   const graph = createGraph({multigraph: true});
   const joined = new Map(schema.tables.map(table => [table.id, new Set()]));
@@ -126,7 +136,12 @@ function draw(schema, source) {
   // one row join one line on the way to it when their marks there are the same (a dot where they
   // join). They are routed again as tables move
   const routes = view.use(routeLinks, {kind: link => (link.data.optional ? 'optional' : 'required')});
-  view.use(selectNodes, {box: false});
+  // Copying a selected table copies its SQL, as the text had it
+  view.use(selectNodes, {box: false, copy: nodes => nodes.map(node => node.data.sql).join('\n\n')});
+  view.on('copy', event => {
+    const names = event.nodes.map(node => node.data.name);
+    say(names.length === 1 ? `Copied the SQL of ${names[0]}` : `Copied the SQL of ${names.length} tables`);
+  });
   view.use(navigateNodes, {label: `The tables of ${source.title} and the foreign keys between them`});
   // Rows open at a size that reads unless the visitor asked for the whole schema. A schema larger
   // than the screen opens on the table most keys meet, and the rest is a pan away.
@@ -145,7 +160,20 @@ function draw(schema, source) {
   Object.assign(window, {view, layout, sizes, marks, graph, fit, routes});
 
   title.textContent = source.title;
-  counts.textContent = describe(schema);
+  // What the SQL had that the drawing leaves out, and why: a link to the list
+  const left = schema.notDrawn || [];
+  counts.textContent = describe(schema) + (left.length ? ';' : '');
+  skipped.hidden = !left.length;
+  skipped.textContent = `${left.length} not drawn`;
+  const items = document.getElementById('skipped-items');
+  items.textContent = '';
+  for (const {text, why} of left) {
+    const item = document.createElement('li');
+    const code = document.createElement('code');
+    code.textContent = text;
+    item.append(code, `: ${why}`);
+    items.append(item);
+  }
   about.textContent = source.about || '';
   credit.hidden = !source.credit;
   document.title = source.page || source.title;
@@ -210,11 +238,19 @@ function freshCanvas() {
     current.view.dispose();
     current.scene.dispose();
   }
-  canvasHolder.textContent = '';
+  // (the legend and the note stay)
+  for (const child of [...canvasHolder.children]) if (child !== legend && child !== note) child.remove();
   const canvas = document.createElement('canvas');
   canvas.id = 'cnv';
-  canvasHolder.appendChild(canvas);
+  canvasHolder.prepend(canvas);
   return canvas;
+}
+
+// A short note over the drawing that goes by itself
+function say(text) {
+  note.textContent = text;
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(() => { note.textContent = ''; }, 2500);
 }
 
 // The visitor's own SQL is read in this browser and sent nowhere.
@@ -224,6 +260,8 @@ document.getElementById('open-own').addEventListener('click', () => {
   sqlInput.focus();
 });
 document.getElementById('cancel').addEventListener('click', () => dialog.close());
+skipped.addEventListener('click', () => skippedList.showModal());
+document.getElementById('skipped-close').addEventListener('click', () => skippedList.close());
 document.getElementById('find').addEventListener('click', event => {
   if (current) current.search.open('', event.currentTarget);
 });
