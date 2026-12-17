@@ -298,6 +298,8 @@ export default function createView(scene, options = {}) {
     setLinkColor,
     setNodeMinSize,
     setDrawing,
+    /** The drawing as the view has it now: the options setDrawing() takes, each with its value */
+    getDrawing: () => Object.fromEntries(DRAWING_OPTIONS.map(name => [name, settings[name]])),
     setStyles,
     getStyles: () => ({...styles}),
     setTheme,

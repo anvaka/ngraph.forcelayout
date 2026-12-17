@@ -137,8 +137,10 @@ The view has these methods:
   `getNodeColor()`: the node color as it was given (undefined: the theme's).
 * `setNodeMinSize(pixels)`: a new `nodeMinSize`.
 * `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, linkDash, linkArrow, linkArrowSize,
-  linkGap, linkEnd, linkPath, nodeRoom, fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back
-  to discs and boxes, and `linkArrow: null` takes the heads off the links.
+  linkGap, linkEnd, linkPath, linkCorner, nodeRoom, fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back
+  to discs and boxes, and `linkArrow: null` takes the heads off the links. `getDrawing()`: those
+  options as the view has them now, so a module that changes one can put it back, and a
+  [picture](#pictures-without-webgl) can draw what the view draws.
 
 An option the view doesn't take, or a value it can't use, is an error that names it and says
 what it takes (`createView(): linkWidth is a width: CSS pixels, {scene: n}, or link => one of
@@ -1527,7 +1529,7 @@ canvas (each is its own path).
 | `fit` | `true` | The whole drawing, scaled to the picture with `padding` (24) pixels around it. `false`: as `project` puts it; what falls outside is left out |
 | `project` | from above | `(x, y, z) => {x, y, scale}` or null: where a point of the layout is in the picture, and how many pixels a unit is there. With a view, its camera: `(x, y, z) => view.toScreen(x, y, z)` |
 | `style` | `{}` | Options of the style module: `colorBy`, `palette`, `linkColors`, `color`, `background`, `unit`, `ink`, `alpha`, `crossLinks`, `minSize`, `room`, `linkWidth` |
-| `nodeColor`, `linkColor`, `nodeSize` | the style's | `0xRRGGBBAA` or a function of the node or link; `nodeSize` is `node => diameter` in layout units, or `node => [width, height]` for a [box](#boxes) |
+| `nodeColor`, `linkColor`, `nodeSize` | the style's | `0xRRGGBBAA` or a function of the node or link; `nodeSize` is a diameter in layout units or `[width, height]` for a [box](#boxes), or `node => one of these`, as in the view |
 | `nodeShape` | | The shape of each node, a name or `node => name`, as in the [view](#shapes) |
 | `nodeCorner` | 0.25 | How round a box's corners are, as in the view |
 | `linkArrow`, `linkArrowSize` | none, 9 | Which end of a link has an [arrow head](#arrows), and a head's length, as in the view |

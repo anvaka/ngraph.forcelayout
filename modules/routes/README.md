@@ -62,9 +62,10 @@ draw them too.
   layout step, new sizes). It routes at most a third of the time: after a routing that took t
   ms, the next waits 2t. Nothing is routed when no box and no end moved.
 * **Large graphs.** Routing takes time that grows faster than the graph (see Costs). A routing
-  slower than 30 ms is not repeated while the nodes keep moving: it waits until they have kept
-  still for twice its time, or a drag ends, and meanwhile the links whose nodes moved are drawn
-  as `otherwise`. A graph of more than `most` links (150) is not routed at all: its first
+  while the nodes may move, the first one too (a layout may have just begun, its nodes on top of
+  each other), is given up past 30 ms. A routing slower than that is not repeated while the
+  nodes keep moving: it waits until they have kept still for twice its time, or a drag ends, and
+  meanwhile the links whose nodes moved are drawn as `otherwise`. A graph of more than `most` links (150) is not routed at all: its first
   routing alone would hold the page for a quarter of a second or more.
 
 Options:
@@ -80,7 +81,8 @@ Events: `'routes'` (`{ms, routed, junctions, skipped}`) after each routing; `ski
 the links left as `otherwise` because there are more than `most`.
 
 API: `route()` routes now, `through(link)` gives the link's points (null: not routed),
-`junctions()` the dots (`[{x, y, links}]`, y up as in the view), `dispose()`.
+`junctions()` the dots (`[{x, y, links}]`, y up as in the view), `dispose()` (the links are drawn
+as they were before the module came: their `linkPath` and `linkCorner` are put back).
 
 ## Without the view: `route(scene, options)`
 
@@ -139,7 +141,9 @@ The result:
 last result as `previous` while a table is dragged: the links the move cannot have touched keep
 their routes, and the others prefer theirs. Without `previous` the result depends only on the
 scene, not on the order of its tables and links. The result keeps what `previous` needs in a
-property JSON leaves out, so a result sent to a worker and back loses it.
+property JSON leaves out, so a result sent to a worker and back loses it. With `deadline` (a time
+as `performance.now()` gives it) a routing that runs past it is given up, and the call returns
+null: a page whose nodes may still move routes only what it can afford to.
 
 ## How it works
 

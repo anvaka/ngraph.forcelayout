@@ -28,6 +28,8 @@
 // Routing takes time that grows faster than the graph: about 10 ms for a schema of 22 keys, a
 // quarter of a second for 100 nodes and 150 links, near a second for 200 nodes and 300 links
 // (README.md has the numbers). So it is done at the speed a page can afford:
+// - A routing while the nodes may move (the first one too: a layout may have just begun) is given
+//   up past BUDGET ms, and done once they have kept still a while.
 // - A routing slower than BUDGET ms is not repeated while the nodes move, as it would stall each
 //   frame it ran in: it waits until they have kept still for twice its time, or a drag ends.
 //   Meanwhile a link whose node has moved since is drawn as `otherwise` (a route for where the
@@ -45,7 +47,7 @@
 // Events: 'routes' ({ms, routed, junctions, skipped}) after each routing (`skipped`: the links
 // not routed because there are more than `most`).
 // API: route() routes now; through(link): its points (null: not routed); junctions(): where
-// trunks join, [{x, y}] in the scene; dispose().
+// trunks join, [{x, y}] in the scene; dispose(): the links are drawn as they were before.
 import {createRouter} from './router/index.js';
 import {shapeName, cornerRadius} from '../view/shapes.js';
 
@@ -88,6 +90,8 @@ export default {
     let otherwise = options.otherwise === undefined ? null : options.otherwise;
     let dotRadius = options.dot === undefined ? 0.3 : options.dot;
     let most = options.most === undefined ? MOST : options.most;
+    // (the links' paths before: put back when the module goes)
+    let drawn = ctx.view.getDrawing ? ctx.view.getDrawing() : {linkPath: null, linkCorner: null};
     let dots = createDots();
     let router = createRouter();
     let last = null;
@@ -114,16 +118,19 @@ export default {
       restAt = 0;
       schedule();
     });
-    route();
+    // (the nodes may be about to move, as a layout that has just begun moves them: this routing
+    // may take only BUDGET ms)
+    route(false, false);
 
     return {
-      /** Routes the links now, even where nothing moved */
-      route: () => route(true),
+      /** Routes the links now, even where nothing moved, however long it takes */
+      route: () => route(true, true),
       through: link => (through.has(link) ? through.get(link).through : null),
       junctions: () => junctions.slice(),
       dispose() {
         disposed = true;
         clearTimeout(timer);
+        ctx.view.setDrawing({linkPath: drawn.linkPath, linkCorner: drawn.linkCorner});
       }
     };
 
@@ -202,7 +209,8 @@ export default {
         if (!stale || disposed) return;
         // (still moving: wait on)
         if (performance.now() < restAt) schedule();
-        else route();
+        // (after a slow routing the nodes have kept still for twice its time: route them all)
+        else route(false, slow > 0);
       }, Math.max(0, Math.max(readyAt, restAt) - performance.now()));
     }
 
@@ -227,7 +235,9 @@ export default {
       ctx.view.setDrawing(drawing);
     }
 
-    function route(again) {
+    // `still`: the nodes keep still, so the routing may take as long as it needs. Otherwise it is
+    // given up past BUDGET ms, and done once they keep still
+    function route(again, still) {
       stale = false;
       let started = performance.now();
       let {scene, links} = sceneOf();
@@ -249,7 +259,18 @@ export default {
       let key = JSON.stringify(scene);
       if (key === seen && again !== true) return;
       seen = key;
-      let result = router(scene, {previous: last});
+      let result = router(scene, {previous: last, deadline: still ? Infinity : started + BUDGET});
+      if (!result) {
+        // (too slow to do while the nodes may move: again once they have kept still a while)
+        seen = '';
+        stale = true;
+        slow = Math.max(slow, 2 * BUDGET);
+        restAt = performance.now() + 2 * slow;
+        // (the links whose nodes moved since the last routing are drawn as `otherwise` meanwhile)
+        markMoved();
+        schedule();
+        return;
+      }
       last = result;
       through = new Map();
       let unrouted = new Set(result.unrouted);

@@ -13,7 +13,7 @@
 // them, push nets apart until no cell is shared. A pair that still crosses twice is untangled.
 // Last, wire spreading moves every run off its track into the middle of the room around it,
 // keeping the topology the router chose. See IDEA.md.
-import {createGrid, COST} from './grid.js';
+import {createGrid, COST, LATE} from './grid.js';
 import {outlineOf, kindNamed, SIDES} from './outline.js';
 import {buildNets, negotiate, refine, untangle, repair, tangleCount, crowded} from './nets.js';
 import {keep, memoOf} from './keep.js';
@@ -30,10 +30,27 @@ const SPREADS = 3;       // after a drag: how many times the nets to route may t
  */
 export function createRouter() {
   const grid = createGrid();
+  grid.deadline = Infinity;
+  // options.deadline: a time (as performance.now() has it) past which the routing is given up:
+  // it then returns null. A page whose nodes still move routes only what it can afford to.
   return function routeScene(scene, options = {}) {
+    grid.deadline = options.deadline === undefined ? Infinity : options.deadline;
+    try {
+      return routeNow(scene, options);
+    } catch (error) {
+      if (error === LATE) return null;
+      throw error;
+    } finally {
+      grid.deadline = Infinity;
+    }
+  };
+
+  function routeNow(scene, options) {
     // (options.phase, if given, hears the time and the search work each phase took)
     let clock = performance.now(), work = 0;
     const phase = name => {
+      // (a routing that is done is kept, late or not)
+      if (name !== 'check' && performance.now() > grid.deadline) throw LATE;
       if (!options.phase) return;
       const now = performance.now();
       options.phase(name, now - clock, grid.work - work);
@@ -104,7 +121,7 @@ export function createRouter() {
     for (const link of links) if (!result.routes[link.id]) fallback(link, tables, result);
     if (options.stats) options.stats({fails: grid.fails, work: grid.work, searches: grid.searches, freeWork: grid.freeWork, tiles: grid.tiles, routed: movable ? movable.size : nets.length, nets: nets.length});
     return withMemo(result, memoOf(grid, nets, outlines));
-  };
+  }
 }
 
 // The memo the next call keeps routes by: on the result, but not enumerable (JSON leaves it out)

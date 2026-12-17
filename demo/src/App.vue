@@ -66,11 +66,42 @@
           </div>
         </div>
       </div>
+      <!-- Ways to draw the links (demo/src/link-ideas): the same layout with other links, measured
+           under the graph -->
+      <div class='buttons idea-bar' v-if='linkIdeas.length'>
+        <label class='graph-picker' title='Ways to draw the links: experiments, not part of the library'>
+          <span class='visually-hidden'>Links</span>
+          <select v-model='linkIdeaId'>
+            <option v-for='option in linkIdeaOptions' :key='option.value' :value='option.value' v-memo='[option.value, option.label]'>{{option.label}}</option>
+          </select>
+        </label>
+        <template v-if='linkIdea'>
+          <label class='idea-toggle'
+            title='Turn these links off and on: straight links on the same drawing, so you can compare'>
+            <input type='checkbox' v-model='linkIdeaOn'> on
+          </label>
+          <help-icon @show='linkAboutOpen = !linkAboutOpen' :class='{open: linkAboutOpen}'></help-icon>
+        </template>
+      </div>
+      <div class='about idea-about' v-if='linkAboutOpen && linkIdea'>
+        <div v-html='linkIdea.description'></div>
+        <p class='idea-source'>An experiment, not part of the library:
+          <a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/link-ideas'>demo/src/link-ideas</a>.
+          The numbers under the graph are measured when the layout stops, the same way for every kind of link.</p>
+        <div v-if='linkIdea.tryGraphs' class='prototype'>
+          <div class='try'>
+            Try on:
+            <a href='#' v-for='name in linkIdea.tryGraphs' :key='name' :class='{current: name === selectedGraph}'
+              @click.prevent='selectedGraph = name'>{{shortGraphName(name)}}</a>
+          </div>
+        </div>
+      </div>
       <div class='stats stats-row'>
         <div v-if='loading' role='status'>Loading {{graphTitle(selectedGraph)}}…</div>
         <div v-else-if='stats' class='stats-text'>
           <div>{{stats.nodes.toLocaleString()}} nodes · {{stats.links.toLocaleString()}} links<span class='placement' v-if='stats.placement'> · {{stats.placement}} start</span></div>
           <div :title='speedTitle'>{{speedLine}}</div>
+          <div v-for='line in linkLines' :key='line' class='link-numbers'>{{line}}</div>
           <div v-if='stats.gpuReasons' class='off-gpu'>Runs on the CPU: {{stats.gpuReasons}}.</div>
           <div v-if='fileError' class='off-gpu file-error' role='alert'>{{fileError}}</div>
           <div v-if='gpuNote' class='off-gpu' role='status'>{{gpuNote}}</div>
@@ -132,6 +163,23 @@
           </a>
         </div>
       </template>
+      <template v-if='linkIdea && (linkIdea.params || []).length'>
+        <div class='section'>
+          Links: {{linkIdea.title}}
+          <small><a href='https://github.com/anvaka/ngraph.forcelayout/tree/main/demo/src/link-ideas'>an idea to try, not part of the library</a></small>
+        </div>
+        <div class='prototype'>
+          <div v-if='!linkIdeaOn' class='off-note'>These links are off: turn them on at the top to use these.</div>
+          <template v-for='param in linkIdea.params' :key='param.key'>
+            <input-select v-if='param.options' :label='param.label' :options='param.options' v-model='linkIdeaParams[param.key]'>
+              {{param.help}}
+            </input-select>
+            <input-value v-else :label='param.label' :step='param.step || "0.1"' v-model='linkIdeaParams[param.key]'>
+              {{param.help}}
+            </input-value>
+          </template>
+        </div>
+      </template>
       <code-settings :settings='layoutSettings' :view-settings='viewSettings' :steps-per-frame='stepsPerFrame' :auto-now='stats ? stats.stepsPerFrame : 0'
         :frame-budget='device.frameBudget' :placement='placement' :backend='backend' :gpu-available='gpuAvailable !== false'
         :gpu-message='gpuMessage' :install-line='installLine' :install-note='installNote' :library-default-label='libraryDefaultLabel'
@@ -159,6 +207,7 @@ import InputSelect from './components/InputSelect.vue';
 import HelpIcon from './components/HelpIcon.vue';
 import LegendRow from './components/LegendRow.vue';
 import prototypes from './prototypes';
+import linkIdeas from './link-ideas';
 import {libraryChoice, deviceKeys, maxAutoSteps, readSignals, pickDefaults, probeWebGPU} from './lib/deviceDefaults';
 import {VIEW_OPTIONS, viewSettings} from './lib/drawing.js';
 
@@ -176,6 +225,7 @@ const DEFAULTS = {
   // nbody, placement, backend and stepsPerFrame have no defaults here: the device picks them
   // (deviceDefaults.js), and they are in the URL only when the link or the visitor sets them
   prototype: 'none',
+  links: 'straight',
 };
 
 // The address keeps only what differs from the defaults, so a shared link says what was changed
@@ -240,6 +290,31 @@ function getPrototypeParams(prototype, fromUrl) {
     params[param.key] = Number.isFinite(saved) ? saved : param.value;
   });
   return params;
+}
+
+// The parameters of a way to draw the links live in the URL as l.<key>
+const LINK_PREFIX = 'l.';
+
+function findLinkIdea(id) {
+  return linkIdeas.find(idea => idea.id === id) || null;
+}
+
+function getLinkParams(idea, fromUrl) {
+  let params = {};
+  if (!idea) return params;
+  (idea.params || []).forEach(param => {
+    let saved = fromUrl ? appState.get(LINK_PREFIX + param.key) : undefined;
+    params[param.key] = Number.isFinite(saved) ? saved : param.value;
+  });
+  return params;
+}
+
+// "0 under nodes · 2,310 crossings (12 sharp) · 1.9 bends a link · 1.25× the length"
+function linkNumbersLine(measured, straight) {
+  let parts = [`${measured.under.toLocaleString()} under nodes`, `${measured.crossings.toLocaleString()} crossings (${measured.sharp.toLocaleString()} sharp)`];
+  if (measured.bends) parts.push(`${(measured.bends / Math.max(1, measured.links)).toFixed(1)} bends a link`);
+  if (straight && straight !== measured && straight.length > 0) parts.push(`${(measured.length / straight.length).toFixed(2)}× the length`);
+  return parts.join(' · ');
 }
 
 export default {
@@ -337,6 +412,37 @@ export default {
     // The idea the layout runs: the picked one, unless it is turned off
     activePrototype() {
       return this.prototypeOn ? this.prototype : null;
+    },
+    linkIdea() {
+      return findLinkIdea(this.linkIdeaId);
+    },
+    // The links the view draws: the picked idea's, unless it is turned off
+    activeLinkIdea() {
+      return this.linkIdeaOn ? this.linkIdea : null;
+    },
+    linkIdeaOptions() {
+      return [{value: 'straight', label: 'Links: straight'}].concat(linkIdeas.map(idea => ({value: idea.id, label: `Links: ${idea.title}`})));
+    },
+    // One value for the watcher, as for the layout ideas
+    linkConfig() {
+      if (!this.activeLinkIdea) return {id: 'straight', params: {}};
+      return {id: this.linkIdeaId, params: {...this.linkIdeaParams}};
+    },
+    // The links in numbers, while a way to draw them is picked: these links, then straight ones on
+    // the same drawing, and what the router did
+    linkLines() {
+      let numbers = this.linkNumbers;
+      if (!this.linkIdea || !numbers) return [];
+      if (numbers.note) return [numbers.note];
+      let lines = [];
+      if (this.linkIdeaOn) {
+        let routed = numbers.routed;
+        if (routed && routed.skipped) lines.push(`Not routed: ${routed.skipped.toLocaleString()} links, more than Most links.`);
+        else if (routed) lines.push(`Routed ${routed.routed.toLocaleString()} links in ${formatSeconds(routed.ms / 1000)}.`);
+        if (numbers.curved) lines.push(`These links: ${linkNumbersLine(numbers.now, numbers.straight)}.`);
+      }
+      lines.push(`Straight links: ${linkNumbersLine(numbers.straight)}.`);
+      return lines;
     },
     prototypeOptions() {
       return [{value: 'none', label: 'Layout idea: none'}].concat(prototypes.map(p => ({value: p.id, label: p.title})));
@@ -589,6 +695,8 @@ export default {
     updateStats() {
       if (!this.scene) return;
       this.stats = this.scene.getStats();
+      // (measured only while a way to draw the links is picked)
+      this.linkNumbers = this.linkIdea ? this.scene.getLinkNumbers() : null;
       // the layout stops by itself once it settles, and runs again when it wakes
       this.isRunning = this.stats.running;
       if (this.stats.gpuError && this.backend === 'webgpu') {
@@ -698,6 +806,37 @@ export default {
         });
       }
     },
+    linkIdeaId(newId, oldId) {
+      let old = findLinkIdea(oldId);
+      if (old) (old.params || []).forEach(param => appState.unset(LINK_PREFIX + param.key));
+      appState.set('links', newId);
+      this.linkIdeaParams = getLinkParams(this.linkIdea, false);
+      // A newly picked way starts on
+      this.linkIdeaOn = true;
+    },
+    linkIdeaOn(on) {
+      if (on) appState.unset('linksOff');
+      else appState.set('linksOff', true);
+    },
+    linkIdeaParams: {
+      deep: true,
+      handler(params) {
+        Object.entries(params).forEach(([key, value]) => {
+          if (Number.isFinite(value)) appState.set(LINK_PREFIX + key, value);
+        });
+      }
+    },
+    linkConfig: {
+      deep: true,
+      handler(config, oldConfig) {
+        clearTimeout(this.linkTimer);
+        // Wait while a value is being typed (an empty input gives NaN)
+        if (!Object.values(config.params).every(Number.isFinite)) return;
+        let apply = () => this.scene.setLinkIdea(this.activeLinkIdea, config.params);
+        if (oldConfig && config.id === oldConfig.id) this.linkTimer = setTimeout(apply, 300);
+        else apply();
+      }
+    },
     prototypeConfig: {
       deep: true,
       handler(config, oldConfig) {
@@ -772,6 +911,12 @@ export default {
       prototypeParams: getPrototypeParams(findPrototype(appState.get('prototype')), true),
       prototypeOn: appState.get('ideaOff') !== true,
       aboutOpen: false,
+      linkIdeas,
+      linkIdeaId: findLinkIdea(appState.get('links')) ? appState.get('links') : 'straight',
+      linkIdeaParams: getLinkParams(findLinkIdea(appState.get('links')), true),
+      linkIdeaOn: appState.get('linksOff') !== true,
+      linkAboutOpen: false,
+      linkNumbers: null,
       gpuAvailable: typeof navigator !== 'undefined' && !!navigator.gpu,
       gpuMessage: '',
       stats: null
@@ -788,6 +933,7 @@ export default {
     });
     this.scene.onFollow(following => { this.following = following; });
     if (this.activePrototype) this.scene.setPrototype(this.activePrototype, this.prototypeParams);
+    if (this.activeLinkIdea) this.scene.setLinkIdea(this.activeLinkIdea, this.linkIdeaParams);
     this.loadNewGraph(this.selectedGraph);
     bus.on('load-graph', this.onGraphLoaded);
     bus.on('file-graph', this.onFileGraph);
@@ -813,6 +959,7 @@ export default {
   beforeUnmount() {
     clearInterval(this.statsTimer);
     clearTimeout(this.paramsTimer);
+    clearTimeout(this.linkTimer);
     if (this.scene) {
       this.scene.dispose();
     }

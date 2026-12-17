@@ -42,6 +42,10 @@ const LOW = TILE - 1;
 const FIRST_TILES = 64;               // tiles the arrays hold at first (they double when full)
 
 // Costs, in steps of one pitch of length
+// Thrown by a search that runs past the grid's deadline (options.deadline of the router): the
+// routing is given up
+export const LATE = {};
+
 export const COST = {
   step: 1,
   bend: 6,          // a via: one bend is worth 3.6 units of length
@@ -126,7 +130,9 @@ export function createGrid() {
     make(Float64Array, states, 'h');
     make(Int32Array, states, 'steps');
     make(Int32Array, states, 'left');
-    make(Int8Array, states, 'origin');
+    // (which source a state was reached from: a node with no named end has a pin on every track of
+    // its sides, hundreds on a large one)
+    make(Int32Array, states, 'origin');
     make(Int32Array, states, 'parent');
     make(Uint32Array, states, 'seen');
     make(Uint32Array, states, 'closed');
