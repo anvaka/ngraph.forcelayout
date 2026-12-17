@@ -421,14 +421,20 @@ its own: the points of the scene it turns at. `{through: points}` draws it:
 view.setDrawing({linkPath: link => ({through: routes.get(link) || []}), linkCorner: {scene: 0.6}});
 ```
 
+The [routes module](../routes) is such a router, for links between the rows of tables.
+
 * **From end to end through the points.** A link leaves its from end for the first point, turns
   at each point with a round corner of `linkCorner` (smaller where a piece beside it is short),
-  and comes from the last point to its to end. Its ends are where they are now: when a node
+  and comes from the last point to its to end. `corners` gives each corner its own radius, in
+  scene units: `{through: points, corners: [0.6, 0, ...]}` (0: sharp, as where links join a line
+  they share; null: `linkCorner`). Its ends are where they are now: when a node
   moves, the piece to its end leans until the route is found again. A route of no points runs
   straight from end to end.
 * **Its ends are the ones nearest the route.** Of the shapes of an end name (a row's left and
   right ends), a link takes the one that costs least against its first point (its last, at its
-  to end), as the way each faces counts: the end the router chose.
+  to end), as the way each faces counts: the end the router chose. An end that is a line along
+  a side (a shape of width 0) is where the route meets it straight, as near as the line allows:
+  a router may move a link off a row's middle to keep it apart from its neighbours.
 * **Up to 14 points** a link (MOST_THROUGH of links.js); past them the route goes straight to its
   end. Its corners share the 64 pieces it is drawn in, 6 each up to 9 corners, fewer past that.
 * **Only as a function of the link.** One route for every link makes no sense, and is an error.

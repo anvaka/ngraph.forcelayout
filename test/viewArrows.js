@@ -202,6 +202,10 @@ test('a link through points runs from border to border through them, with round 
     var route = m.roundRoute([[0, 0], [10, 0], [10, 4], [20, 4]], 1, function (p) { return p; });
     var bus = m.elbowRoute([20, 4], [1, 0], [1, 0], 1, 2);
     near(t, route.long, bus.long, 'the same route as an elbow through the same points', 1e-9);
+    var sharp = m.roundRoute([[0, 0], [10, 0, 0], [10, 4, -1], [20, 4]], 1, function (p) { return p; });
+    // (a right angle of radius 1 is 1.6232 long, where the sharp one goes 2)
+    near(t, sharp.long - route.long, 2 - 1.6232, 'a corner may ask its own radius: 0 is sharp, the other keeps the link\'s', 1e-9);
+    near(t, sharp.corners[0].to - sharp.corners[0].from, 0, 'a sharp corner takes no length of its own', 1e-9);
     t.ok(/void throughRoute\(vec3 origin, vec3 depth, vec2 q, float first, float count, float radius\)/.test(m.LINK_SPAN) && /elbowShape\(radius\);/.test(m.LINK_SPAN), 'the shaders build it as they build an elbow');
     t.end();
   });

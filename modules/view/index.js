@@ -585,6 +585,18 @@ export default function createView(scene, options = {}) {
       linkShapes() {
         return {links: linkData.links, ends: linkData.ends, colors: linkData.colors, places: linkData.places, paths: edges.paths ? linkData.paths : null, path: edges.path, version: linksBuilt};
       },
+      /**
+       * Where `link` ends at its `side` ('from' or 'to') as linkEnd names it: the shapes of its
+       * node's marks that are that end ({x, y, width, height, facing, ...}, from the node's middle,
+       * y up), or null where it ends at the node itself
+       */
+      linkEndShapes(link, side) {
+        let name = settings.linkEnd ? settings.linkEnd(link, side) : null;
+        let endOf = services.get('nodeEnd');
+        if (name === null || name === undefined || !endOf) return null;
+        let node = graph.getNode(side === 'to' ? link.toId : link.fromId);
+        return node ? endOf(node, name) : null;
+      },
       /** An event for the app's listeners (returned, so the module can check defaultPrevented) */
       emit(name, fields) {
         let e = new ViewEvent(name, null, fields);

@@ -213,9 +213,10 @@ function cutRoute(from, to, arrow, size, linkWidth, gap, path, corner) {
   return cutPieces(b0, route, arrow, size, linkWidth, gap);
 }
 
-// A link through points (`through`: [x, y] in the picture, its corners): from its from node's
-// border toward the first point to its to node's border from the last, with round corners of
-// `corner` pixels. (A picture has no row ends: a link leaves its node's border.)
+// A link through points (`through`: [x, y, r] in the picture, its corners, r the radius there or
+// -1): from its from node's border toward the first point to its to node's border from the last,
+// with round corners of `corner` pixels where they ask none. (A picture has no row ends: a link
+// leaves its node's border.)
 function cutThrough(from, to, arrow, size, linkWidth, gap, through, corner) {
   let first = through.length ? through[0] : [to.x, to.y], last = through.length ? through[through.length - 1] : [from.x, from.y];
   let way0 = [first[0] - from.x, first[1] - from.y], way1 = [last[0] - to.x, last[1] - to.y];
@@ -225,7 +226,7 @@ function cutThrough(from, to, arrow, size, linkWidth, gap, through, corner) {
   let reach0 = reach(from, way0[0] / long0, -way0[1] / long0), reach1 = reach(to, way1[0] / long1, -way1[1] / long1);
   let b0 = [from.x + way0[0] / long0 * reach0, from.y + way0[1] / long0 * reach0];
   let b1 = [to.x + way1[0] / long1 * reach1, to.y + way1[1] / long1 * reach1];
-  let points = [b0, ...through, b1].map(p => [p[0] - b0[0], p[1] - b0[1]]);
+  let points = [b0, ...through, b1].map(p => [p[0] - b0[0], p[1] - b0[1], p[2]]);
   return cutPieces(b0, roundRoute(points, corner, p => p), arrow, size, linkWidth, gap);
 }
 
@@ -300,9 +301,10 @@ export function elbowRoute(q, a, b, radius, stub) {
 }
 
 /**
- * A route from the first of `points` through the rest with round corners of `radius` (smaller
- * where a piece beside a corner is short: a piece at an end gives it all of itself, one between
- * two corners half), as the shaders draw it (elbowShape()): {points, long, corners, at(s)}, its
+ * A route from the first of `points` through the rest with round corners of `radius`, or of the
+ * point's third number where it is 0 or more (smaller where a piece beside a corner is short: a
+ * piece at an end gives it all of itself, one between two corners half), as the shaders draw it
+ * (elbowShape()): {points, long, corners, at(s)}, its
  * points, its length, its corners ({point, from, to}: where each is along it) and the point `s`
  * along it. `back` turns a point of `points` into the picture's terms.
  */
@@ -317,7 +319,7 @@ export function roundRoute(points, radius, back) {
     if (size > 0) last = [wx / size, wy / size];
     ways.push(last);
   }
-  let radii = points.map((p, i) => (i === 0 || i === n - 1 ? 0 : Math.min(radius, lengths[i - 1] * (i === 1 ? 1 : 0.5), lengths[i] * (i === n - 2 ? 1 : 0.5))));
+  let radii = points.map((p, i) => (i === 0 || i === n - 1 ? 0 : Math.min(p[2] >= 0 ? p[2] : radius, lengths[i - 1] * (i === 1 ? 1 : 0.5), lengths[i] * (i === n - 2 ? 1 : 0.5))));
   let bends = radii.map((r, i) => (i === 0 || i === n - 1 ? 0 : r * (2 - 0.3768 * (1 - ways[i - 1][0] * ways[i][0] - ways[i - 1][1] * ways[i][1]))));
   let corners = [], long = 0;
   for (let j = 0; j < n - 1; ++j) {
@@ -564,13 +566,19 @@ export const LINK_SPAN = `
   float elbowSeg[ROUTE_MOST - 1];
   float elbowR[ROUTE_MOST];
   float elbowBend[ROUTE_MOST];
-  // The points links run through (pathOf() of links.js: x, y, z, 0), a texel each
+  // (the radius each corner asks for, scene units; below 0: the link's)
+  float elbowAsk[ROUTE_MOST];
+  // The points links run through (pathOf() of links.js: x, y, z, the radius of the corner there
+  // or -1), a texel each
   uniform highp sampler2D throughPoints;
   uniform vec2 throughPointsSize;
-  vec3 throughPoint(float i) {
+  vec4 throughTexel(float i) {
     float y = floor(i / throughPointsSize.x);
     float x = i - y * throughPointsSize.x;
-    return texture2D(throughPoints, vec2((x + 0.5) / throughPointsSize.x, (y + 0.5) / throughPointsSize.y)).xyz;
+    return texture2D(throughPoints, vec2((x + 0.5) / throughPointsSize.x, (y + 0.5) / throughPointsSize.y));
+  }
+  vec3 throughPoint(float i) {
+    return throughTexel(i).xyz;
   }
   void elbowShape(float radius);
   // The elbow that leaves along \`a\` and comes to \`q\` (from where it leaves, both in the plane's
@@ -584,7 +592,10 @@ export const LINK_SPAN = `
     vec2 to = vec2(dot(q, a), a.x * q.y - a.y * q.x);
     vec2 arrive = vec2(dot(b, a), a.x * b.y - a.y * b.x);
     // (the points after the last are the end too)
-    for (int i = 0; i < ROUTE_MOST; ++i) elbowP[i] = to;
+    for (int i = 0; i < ROUTE_MOST; ++i) {
+      elbowP[i] = to;
+      elbowAsk[i] = -1.0;
+    }
     elbowP[0] = vec2(0.0);
     if (abs(arrive.x) > 0.5) {
       if (arrive.x > 0.0 && to.x >= 0.0) {
@@ -632,14 +643,19 @@ export const LINK_SPAN = `
     elbowOrigin = origin;
     elbowDepth = depth;
     elbowAxis = vec2(1.0, 0.0);
-    for (int i = 0; i < ROUTE_MOST; ++i) elbowP[i] = q;
+    for (int i = 0; i < ROUTE_MOST; ++i) {
+      elbowP[i] = q;
+      elbowAsk[i] = -1.0;
+    }
     elbowP[0] = vec2(0.0);
     float inner = min(count, float(ROUTE_MOST - 2));
     elbowCount = inner + 2.0;
     for (int i = 0; i < ROUTE_MOST - 2; ++i) {
       if (float(i) >= inner) break;
-      vec3 way = throughPoint(first + float(i)) - origin;
+      vec4 point = throughTexel(first + float(i));
+      vec3 way = point.xyz - origin;
       elbowP[i + 1] = vec2(dot(way, sideOf()), dot(way, topOf()));
+      elbowAsk[i + 1] = point.w;
     }
     elbowShape(radius);
   }
@@ -665,7 +681,8 @@ export const LINK_SPAN = `
       // all of itself, one between two corners half
       float before = elbowSeg[i - 1] * (i == 1 ? 1.0 : 0.5);
       float after = elbowSeg[i] * (float(i) == elbowCount - 2.0 ? 1.0 : 0.5);
-      elbowR[i] = float(i) < elbowCount - 1.0 ? min(radius, min(before, after)) : 0.0;
+      float asked = elbowAsk[i] >= 0.0 ? elbowAsk[i] : radius;
+      elbowR[i] = float(i) < elbowCount - 1.0 ? min(asked, min(before, after)) : 0.0;
       // (a corner is a quadratic: 1.62 radii long where it turns a right angle)
       elbowBend[i] = elbowR[i] * (2.0 - 0.3768 * (1.0 - dot(elbowD[i - 1], elbowD[i])));
     }
@@ -778,20 +795,23 @@ export const LINK_SPAN = `
 #ifdef LINK_ROUTES
     if (path.x < -2.5) {
       // A route through points ends where it comes nearest them: at the end that costs least
-      // against its first point (and its last), as the ways they face count (endCost())
+      // against its first point (and its last), as the ways they face count (endCost()). An end
+      // that is a line (a row's side) is where the route meets it straight, as near as it can be
       vec3 first = path.w > 0.0 ? throughPoint(path.z) : to.xyz;
       vec3 last = path.w > 0.0 ? throughPoint(path.z + min(path.w, float(ROUTE_MOST - 2)) - 1.0) : from.xyz;
       end0 = vec4(0.0, 0.0, -1.0, -1.0);
       end1 = end0;
       more0 = vec4(0.0);
       more1 = more0;
-      if (places.y > 0.0) end0 = endAgainst(places.x, places.y, from.xyz, first, vec2(0.0), true, more0);
-      if (places.w > 0.0) end1 = endAgainst(places.z, places.w, to.xyz, last, vec2(0.0), true, more1);
+      if (places.y > 0.0) end0 = onEndLine(from.xyz, endAgainst(places.x, places.y, from.xyz, first, vec2(0.0), true, more0), first);
+      if (places.w > 0.0) end1 = onEndLine(to.xyz, endAgainst(places.z, places.w, to.xyz, last, vec2(0.0), true, more1), last);
     } else
 #endif
-    endPair(places, from.xyz, to.xyz, path.x < 0.0, end0, end1, more0, more1);
-    end0 = onEndLine(from.xyz, end0, endPoint(to.xyz, end1));
-    end1 = onEndLine(to.xyz, end1, endPoint(from.xyz, end0));
+    {
+      endPair(places, from.xyz, to.xyz, path.x < 0.0, end0, end1, more0, more1);
+      end0 = onEndLine(from.xyz, end0, endPoint(to.xyz, end1));
+      end1 = onEndLine(to.xyz, end1, endPoint(from.xyz, end0));
+    }
     vec3 start = endPoint(from.xyz, end0);
     vec3 finish = endPoint(to.xyz, end1);
     vec3 line = finish - start;

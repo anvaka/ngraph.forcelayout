@@ -103,8 +103,12 @@ test('a link runs through points of the scene that a router gives', function (t)
     var points = [];
     var path = m.pathOf({through: [[1, 2], [3, 4, 5]]}, 'linkPath', 4, points);
     t.same(path, [m.ROUTES.through, 4, 0, 2], 'a code, the corner, where its points start and how many');
-    t.same(points, [1, 2, 0, 0, 3, 4, 5, 0], 'four numbers a point: x, y, z (0 when not given), 0');
+    t.same(points, [1, 2, 0, -1, 3, 4, 5, -1], 'four numbers a point: x, y, z (0 when not given), and -1: its corner is linkCorner');
     var next = m.pathOf({through: [[6, 7]]}, 'linkPath', 4, points);
+    var sharp = [];
+    m.pathOf({through: [[1, 2], [3, 4], [5, 6]], corners: [0, null, 0.25]}, 'linkPath', 4, sharp);
+    t.same([sharp[3], sharp[7], sharp[11]], [0, -1, 0.25], 'a route may give each corner its radius (scene units; null: linkCorner)');
+    t.throws(() => m.pathOf({through: [[1, 2]], corners: [-1]}), /corners is the radius of the corner at each point/, 'a radius below 0 is an error that says what corners takes');
     t.same(next, [m.ROUTES.through, 4, 2, 1], 'the next link\'s points come after');
     t.ok(m.ROUTES.through < 0 && m.ROUTES.through !== m.ROUTES.curve && m.ROUTES.through !== m.ROUTES.elbow, 'a code of its own, below 0 as the routes are');
     t.notOk(m.isStraight(new Float32Array(path), 0), 'it is not straight');
@@ -127,7 +131,7 @@ test('a link runs through points of the scene that a router gives', function (t)
     each.of(cd, out, 8);
     t.same(Array.from(out.subarray(0, 8)), [m.ROUTES.through, -0.5, 0, 2, m.ROUTES.through, -0.5, 2, 1], 'each link its own points, corners of linkCorner');
     t.same(Array.from(out.subarray(8, 12)), [m.ROUTES.elbow, -0.5, 0, 0], 'and the others as they are');
-    t.same(each.through, [1, 0, 0, 0, 1, 2, 0, 0, 5, 5, 0, 0], 'the points of all of them');
+    t.same(each.through, [1, 0, 0, -1, 1, 2, 0, -1, 5, 5, 0, -1], 'the points of all of them');
     each.of(ab, out, 12);
     t.same(Array.from(out.subarray(12, 16)), Array.from(out.subarray(0, 4)), 'a link written again (the links drawn on top) shares its points');
     t.equal(each.through.length, 12, 'and adds none');

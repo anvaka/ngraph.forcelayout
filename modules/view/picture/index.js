@@ -350,7 +350,7 @@ export function createPicture(graph, layout, options = {}) {
       let code = arrow ? arrow(links[i]) : 0;
       // From border to border, and nothing when the two nodes leave no room between them
       let path = paths.constant || (paths.of(links[i], bend, 0), bend);
-      let through = path[0] === ROUTES.through ? throughOf(paths.through, path[2], path[3]) : null;
+      let through = path[0] === ROUTES.through ? throughOf(paths.through, path[2], path[3], unit) : null;
       if (through && !through.every(Boolean)) continue;
       let cut = cutLink(outlineOf(a), outlineOf(b), code, headPixels(values[1], lineWidth, unit), lineWidth, pixelsOf(gap, unit), path, pixelsOf(path[1], unit), through);
       if (!cut) continue;
@@ -359,15 +359,16 @@ export function createPicture(graph, layout, options = {}) {
     }
   }
 
-  // The points a link runs through (`count` from `first` of `list`: x, y, z, 0 each), where they
-  // are in the picture (null: one is not in it)
-  function throughOf(list, first, count) {
+  // The points a link runs through (`count` from `first` of `list`: x, y, z and the radius of the
+  // corner there, scene units or -1, each), where they are in the picture with that radius in
+  // pixels (`unit` a scene unit; -1: the link's), null where one is not in it
+  function throughOf(list, first, count, unit) {
     let points = [];
     for (let k = 0; k < Math.min(count, MOST_THROUGH); ++k) {
       let at = 4 * (first + k);
       let p = project(list[at], list[at + 1], list[at + 2]);
       if (!p || !(p.scale > 0) || !Number.isFinite(p.x) || !Number.isFinite(p.y)) points.push(null);
-      else points.push(fitted(p.x, p.y));
+      else points.push(fitted(p.x, p.y).concat(list[at + 3] >= 0 ? list[at + 3] * unit : -1));
     }
     return points;
   }

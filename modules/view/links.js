@@ -92,9 +92,11 @@ export const CORNER = 6;
  * link's ends face: [ROUTES.curve, 0, 0, 0], and [ROUTES.elbow, corner, 0, 0], where `corner` is
  * the radius of its corners as lengthOf() gives it. Or `{through: [[x, y], ...]}` (or [x, y, z]):
  * points of the scene the link runs through, in order, from its from end to its to end, with
- * round corners: what a router gives (see throughPoints()). It is [ROUTES.through, corner, first,
- * count], where `first` is where its points start in `points` (a list of numbers, four per point:
- * x, y, z, 0), which it adds them to. `what` names the value in an error.
+ * round corners: what a router gives (see throughPoints()), and `corners`, the radius of the corner
+ * at each point (scene units; null or none: `corner`). It is [ROUTES.through, corner, first,
+ * count], where `first` is where its points start in `through` (a list of numbers, four per point:
+ * x, y, z, and its corner's radius or -1), which it adds them to. `what` names the value in an
+ * error.
  */
 export function pathOf(points, what = 'linkPath', corner = CORNER, through = null) {
   if (points === undefined || points === null) return STRAIGHT.slice();
@@ -102,9 +104,13 @@ export function pathOf(points, what = 'linkPath', corner = CORNER, through = nul
   if (points === 'elbow') return [ROUTES.elbow, corner, 0, 0];
   if (isThrough(points)) {
     let list = throughPoints(points.through, what);
+    let radii = throughCorners(points.corners, what);
     if (!through) return [ROUTES.through, corner, 0, list.length];
     let first = through.length / 4;
-    list.forEach(p => through.push(p[0], p[1], p[2] || 0, 0));
+    list.forEach((p, i) => {
+      let r = radii ? radii[i] : null;
+      through.push(p[0], p[1], p[2] || 0, r === null || r === undefined ? -1 : r);
+    });
     return [ROUTES.through, corner, first, list.length];
   }
   let ok = Array.isArray(points) && points.length <= 2 &&
@@ -137,9 +143,20 @@ function isThrough(value) {
 /**
  * The points of `{through: points}`: each [x, y] or [x, y, z], finite. A route's corners: a link
  * leaves its from end (the end of it nearest the first point, when it may end at more than one
- * place) for the first point, turns at each point with a round corner of linkCorner, and comes
- * from the last to its to end. The first MOST_THROUGH are kept.
+ * place) for the first point, turns at each point with a round corner (of linkCorner, or as
+ * `corners` asks), and comes from the last to its to end. The first MOST_THROUGH are kept.
  */
+/**
+ * The radius of the corner at each point of a route (`corners` of {through, corners}), in scene
+ * units: a number from 0 (sharp: where links join), or null for linkCorner. Null: all linkCorner
+ */
+export function throughCorners(radii, what = 'linkPath') {
+  if (radii === undefined || radii === null) return null;
+  let ok = (Array.isArray(radii) || ArrayBuffer.isView(radii)) && Array.prototype.every.call(radii, r => r === null || (Number.isFinite(r) && r >= 0));
+  if (!ok) throw new Error(`${what}.corners is the radius of the corner at each point the link runs through, in scene units (0: sharp, null: linkCorner). Not ${show(radii)}`);
+  return radii;
+}
+
 export function throughPoints(points, what = 'linkPath') {
   let ok = Array.isArray(points) && points.every(p => (Array.isArray(p) || ArrayBuffer.isView(p)) && (p.length === 2 || p.length === 3) && Array.prototype.every.call(p, Number.isFinite));
   if (!ok) throw new Error(`${what}.through is a list of points of the scene, [x, y] or [x, y, z], that the link runs through. Not ${show(points)}`);
