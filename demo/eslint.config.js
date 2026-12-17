@@ -3,7 +3,8 @@ import pluginVue from 'eslint-plugin-vue';
 import globals from 'globals';
 
 export default [
-  { ignores: ['dist/'] },
+  // (lab/round.workflow.js is a script for Claude Code's Workflow tool: its body ends with a return)
+  { ignores: ['dist/', 'lab/round.workflow.js'] },
   js.configs.recommended,
   ...pluginVue.configs['flat/essential'],
   {

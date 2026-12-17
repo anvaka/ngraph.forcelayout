@@ -17,8 +17,12 @@ export const LINE = 1.6;
 export const PAD = 0.6;
 export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 export const WEIGHT = 500;
-/** Glyphs are measured, and drawn into the atlas, at this many pixels per em */
+/** Glyphs are drawn into the atlas at this many pixels per em */
 export const RASTER = 48;
+// Advances are measured at a size text is read at: a font with optical sizes (system-ui on macOS)
+// spaces its letters wider at small sizes, and a box measured at RASTER would be about 8% too
+// narrow for the browser's text at 13 px
+const MEASURE = 14;
 
 let segmenter;
 
@@ -48,7 +52,7 @@ export function measureFor(font = FONT, weight = WEIGHT) {
   if (known) return known;
   let pen = rulerContext();
   let advances = new Map();
-  let css = `${weight} ${RASTER}px ${font}`;
+  let css = `${weight} ${MEASURE}px ${font}`;
   let measure = {
     measured: !!pen,
     capHeight: 0.72,
@@ -57,7 +61,7 @@ export function measureFor(font = FONT, weight = WEIGHT) {
       if (width !== undefined) return width;
       if (pen) {
         pen.font = css;
-        width = pen.measureText(part).width / RASTER;
+        width = pen.measureText(part).width / MEASURE;
       } else {
         width = estimate(part);
       }
@@ -66,7 +70,7 @@ export function measureFor(font = FONT, weight = WEIGHT) {
     }
   };
   if (pen) {
-    pen.font = css;
+    pen.font = `${weight} ${RASTER}px ${font}`;
     let ascent = pen.measureText('H').actualBoundingBoxAscent;
     if (ascent > 0) measure.capHeight = ascent / RASTER;
   }

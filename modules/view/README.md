@@ -5,8 +5,8 @@ This module draws the graph that an `ngraph.forcelayout` layout moves. It uses W
 [demo](https://anvaka.github.io/ngraph.forcelayout/) and on the
 [map of chess openings](https://anvaka.github.io/ngraph.forcelayout/chess.html).
 
-Nodes are dots, boxes with their names in them, or pictures. Links are lines of a fixed width on
-the screen, with arrow heads if you want them. On top of that you can attach modules: labels,
+Nodes are dots, boxes with their names in them, or pictures. Links are straight, curved or
+right-angled lines of a fixed width on the screen or in the scene, with arrow heads if you want them. On top of that you can attach modules: labels,
 hover, drag, select, tooltips, keyboard and screen reader navigation, search, and a camera that
 keeps the whole drawing in view. They work the same with a mouse, a pen or a finger.
 
@@ -14,7 +14,8 @@ The module is not on npm yet. The [modules page](../README.md#how-to-use-them-to
 install it today.
 
 * [Usage](#usage): a page that draws a graph, then all options and methods
-* What nodes and links look like: [boxes](#boxes), [shapes](#shapes), [arrows](#arrows)
+* What nodes and links look like: [boxes](#boxes), [shapes](#shapes), [links](#links), [arrows](#arrows),
+  [curves](#curves)
 * [Input](#input): the [camera](#camera), [gestures](#gestures),
   [what the user sees](#what-the-user-sees), [events](#events), [picking](#picking),
   [flags](#flags)
@@ -86,7 +87,7 @@ the drawing buffer to the canvas.
   `'box'`, `'rect'`, `'ellipse'`, `'diamond'`, `'hexagon'` or `'triangle'`, see
   [Shapes](#shapes). Default: a number is a disc, and a pair is a box with round corners.
 * `nodeCorner` (0.25): how round the corners of a `'box'` are, their radius as a share of its
-  shorter side (0: square, 0.5: a pill).
+  shorter side (0: square, 0.5: a pill), or `node => share`.
 * `nodeMinSize` (0): the smallest diameter of the smallest node in CSS pixels, at any zoom, so
   nodes (and their colors) stay visible when a big graph is zoomed out. Bigger nodes keep their
   order: a node four times the size of the smallest is at least twice as wide. Picking still uses
@@ -101,10 +102,22 @@ the drawing buffer to the canvas.
 * `blend` (`'normal'`): `'add'` lets links add their light, so where they crowd the drawing glows
   (on a dark background; nodes still cover the links under them). Highlights and layers blend
   normally.
-* `linkWidth` (2): width of links in pixels.
-* `linkArrow`: which end of a link has an arrow head: `true` or `'to'`, `'from'`, `'both'`, or a
-  function of the link that gives one of them. `linkArrowSize`: the length of a head in CSS
-  pixels. See [Arrows](#arrows).
+* `linkWidth` (1): width of links. `linkDash` (null): `[on, off]` for dashed links. Each is one
+  value or `link => value`, and a length is CSS pixels, as every size of the view is (a 2x
+  screen draws a 1-pixel link 2 canvas pixels wide), or `{scene: n}`: scene units, which grow
+  and shrink with the nodes (a lane on a map, passes between two players). See
+  [Links](#links).
+* `linkGap` (0): room between links and their nodes, in CSS pixels or `{scene: n}`.
+* `linkEnd`: `(link, side) => name`, where a link ends at the node on its `side` (`'from'` or
+  `'to'`): a shape of the node's [marks](#where-links-end) that has that end name, or null for
+  the node itself.
+* `linkPath` (null): how links bend, one or two points `[along, across]` they run through,
+  `'curve'` or `'elbow'`, or `link => one of those` or `{through: [[x, y], ...]}` (points of the
+  scene the link runs through: a route). Null: straight. `linkCorner` (6): the radius of an
+  elbow's or a route's corners, CSS pixels or `{scene: n}`. See [Curves](#curves).
+* `linkArrow`: which end of a link has an arrow head: `true` or `'to'`, `'from'`, `'both'`,
+  `'none'`, or a function of the link that gives one of them. `linkArrowSize`: the length of a
+  head, a length or `link => length`. See [Links](#links).
 * `nodeLabel`: `node => text` that stands for a node in tooltips, search and announcements.
   Default: `data.label`, else `data.name`, else the id.
 * `styles`: how flagged nodes and links look (see [Flags](#flags)).
@@ -121,10 +134,15 @@ The view has these methods:
 * `setLayout(layout)`: draw another layout of the same graph, e.g. after a reset or a change of
   dimensions.
 * `setNodeColor(color)`, `setLinkColor(color)`: new colors (a value or a function).
+  `getNodeColor()`: the node color as it was given (undefined: the theme's).
 * `setNodeMinSize(pixels)`: a new `nodeMinSize`.
-* `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, linkArrow, linkArrowSize, nodeRoom,
-  fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back to discs and
-  boxes, and `linkArrow: null` takes the heads off the links.
+* `setDrawing({nodeSize, nodeShape, nodeCorner, linkWidth, linkDash, linkArrow, linkArrowSize,
+  linkGap, linkEnd, linkPath, nodeRoom, fog, blend})`: new drawing options. `nodeShape: null` takes the shapes back
+  to discs and boxes, and `linkArrow: null` takes the heads off the links.
+
+An option the view doesn't take, or a value it can't use, is an error that names it and says
+what it takes (`createView(): linkWidth is a width: CSS pixels, {scene: n}, or link => one of
+those, not '2px'`). A function's answer is checked per node or link, when the view calls it.
 * `hasBoxes()`: whether a node has a width and a height. `staysLevel()`: whether a node's
   outline has a way up (a node with sides, or a dot that is not a disc). `nodeExtent()`: the
   largest half width and half height of any node, `{x, y}` in scene units.
@@ -273,7 +291,29 @@ for the shader and for picking, with the shape's corners for a picture and the p
 name may take. A new shape is added there. Shapes are not registered at run time: the shader
 is compiled once, with the shapes it knows.
 
-## Arrows
+## Links
+
+Every link runs from the border of one node to the border of the other, whatever their shapes,
+so a clear or see-through node shows no link inside it. Each link may have its own width, dashes
+and heads:
+
+``` js
+const view = createView(scene, {graph, layout,
+  linkWidth: link => ({scene: 0.2 * link.data.passes}),   // grows with the zoom, as the nodes do
+  linkDash: link => (link.data.delayed ? [6, 4] : null),  // CSS pixels; or {scene: [on, off]}
+  linkGap: 2                                              // 2 CSS pixels short of each node
+});
+```
+
+* **A length is CSS pixels or scene units.** A number keeps its size on the screen at any zoom;
+  `{scene: n}` is n units of the layout, so it grows and shrinks with the nodes. This goes for
+  `linkWidth`, `linkDash`, `linkArrowSize` and `linkGap`.
+* **One value, or one per link.** A function is called once per link when the view builds its
+  buffers, as `linkColor` is. Without functions every link shares one look and the view keeps
+  no buffer for it.
+* **Dashes are counted along the screen** from where the line starts, after its head.
+
+### Arrows
 
 A link of the graph goes from `fromId` to `toId`. `linkArrow` says which of its ends gets an
 arrow head:
@@ -288,31 +328,124 @@ view.setDrawing({linkArrow: link => link.data.mutual ? 'both' : 'to'}); // or by
 | `true`, `'to'` | at `toId`, where the link points |
 | `'from'` | at `fromId` |
 | `'both'` | at both ends |
-| `'none'`, anything else | none |
+| `'none'`, `false`, `null` | none |
 
-* **A link with a head runs from border to border.** The link looks for the borders of its two
-  nodes along its own line, with the function the nodes are drawn with (see
-  [Shapes](#shapes)), so a head touches a disc, a box, a diamond or a triangle alike, at the
-  size the node has on the screen: the least size in pixels, the room where nodes crowd and
-  the growth of a hovered dot are counted. The line stops where its head begins, so a
-  see-through link is not darker under its head.
-* **A head has its size in pixels,** as a link has its width: `linkArrowSize` CSS pixels long
-  (9, or 4 link widths when that is more) and three quarters as wide, at any zoom.
+Anything else is an error that says what `linkArrow` takes.
+
+* **A head touches the border.** A link looks for the borders of its two nodes along its own
+  line, with the function the nodes are drawn with (see [Shapes](#shapes)), so a head touches a
+  disc, a box, a diamond or a triangle alike, at the size the node has on the screen: the least
+  size in pixels, the room where nodes crowd and the growth of a hovered dot are counted. The
+  line stops where its head begins, so a see-through link is not darker under its head.
+* **A head has its size as a link has its width:** `linkArrowSize` long (9 CSS pixels, or 4 link
+  widths when that is more) and three quarters as wide.
+* **Heads are drawn over what modules draw on nodes,** a badge or a name, so a link's direction
+  shows where a badge sits on the border it points at. Lines stay under them.
 * **Short links lose their heads.** A head is never longer than half of what shows of its link
   between the two nodes, and a head that would be no wider than the line is left out. A large
   graph seen from far away is drawn as lines, and the heads come as you zoom in.
 * **It takes the link's color** and is lit and dimmed with it.
-* **In pictures too.** `createPicture()` and `toSVG()` take `linkArrow` and `linkArrowSize`:
-  a link has its `heads` as triangles, and its line from border to head.
-* **Without `linkArrow` nothing changes:** links are drawn by the plain program, as before. With
-  it the view keeps one more texture, with a row per node (its size, shape and room), and draws
-  the links in up to three calls instead of one. On WordNet's nouns (74,241 nodes, 75,628
-  links) with a head on every link, Chrome still draws 60 frames a second on an Apple M4 Max
-  (a 2800 by 1800 canvas).
+* **In pictures too.** `createPicture()` and `toSVG()` take `linkArrow`, `linkArrowSize`,
+  `linkWidth`, `linkDash`, `linkGap` and `linkPath`: a link has its `heads` as triangles, its
+  line from border to head, its `width`, its `dash`, and its `curve` when it bends.
+* **Cost.** The view keeps a texture with a row per node (its size, shape and room), and draws
+  the lines in one call and the heads of each end in one more. The border of a disc, a pill or a
+  box is found in closed form; other shapes take sixteen halvings. With 50,000 nodes and 200,000
+  links at random places on a 2560 by 1600 canvas (Apple M4 Max), a frame takes 0.9 ms of the GPU
+  without heads and 1.7 ms with a head on every link, discs or boxes.
 
-What arrows don't do yet: a link without a head still runs from middle to middle, under its
-nodes. Links are straight, and there is one head shape. In 3D a link that runs into the depth is
-cut by the node's size across the screen, which is only right for a round node.
+### Curves
+
+`linkPath` bends links. A link runs through one or two points, each `[along, across]`: `along`
+is a share of the way from its from node to its to node (between 0 and 1), and `across` a share
+of that length to the left of that way (to the right when it is below 0):
+
+``` js
+view.setDrawing({
+  // a link that has one back bows to its left, so the two don't cover each other
+  linkPath: link => (graph.getLink(link.toId, link.fromId) ? [[0.5, 0.15]] : null)
+});
+// an S through two points: [[0.3, 0.12], [0.7, -0.12]]
+```
+
+* **One point makes an arc, two an S or a hook.** The link is one cubic curve through the
+  points. Since the points are shares of the link, a curve keeps its shape as the layout moves
+  the nodes, and the GPU bends it, at no cost to the CPU. A point on the line (`across` 0) keeps
+  the link straight.
+* **A curve leaves a node the way it bends,** cut at the node's border there, and its head
+  points the way it comes in. This goes for [named ends](#where-links-end) too.
+* **Widths, dashes, gaps, colors and marks follow the curve.** A [mark on a
+  link](#marks-on-links) at `at` sits at that share of the curve, turned the way it runs there.
+  Dashes are spread over the curve by its parameter, so where it bends hard they are a little
+  uneven.
+* **Cost.** While no link bends, every link is a quad. When one does, every link is a strip of 32
+  pieces (a straight link folds the rest away), and a frame of 200,000 links that all bend takes
+  2.9 ms of the GPU (4.1 ms with heads: a head on a curve is measured on the screen, so it is as
+  long as asked where the curve bends hard into its node).
+* Anything else is an error that says what `linkPath` takes, as with the other options.
+
+`'curve'` and `'elbow'` follow the ways a link's ends face instead of points:
+
+``` js
+// A tree: right angles, round corners, and a curve for the link that is not part of it
+view.setDrawing({linkPath: link => (link.data && link.data.extra ? 'curve' : 'elbow'), linkCorner: 8});
+```
+
+* **An end faces out of its node.** A [named end](#where-links-end) faces out of the side of
+  the port it is on: a row's dot on the right faces right. An end without a side (the node
+  itself, or a shape in the port's middle) faces the other end along the way the link mostly
+  runs: out of the right side of a node when the other is more to the right than it is up or
+  down.
+* **`'curve'`** leaves and enters along those ways, as far out as half the way between its ends:
+  an S between two rows that face each other, a U between two that face the same way.
+* **`'elbow'`** runs in right angles with round corners of `linkCorner` (0: sharp). Its first
+  turn is halfway between its ends, so the links from one node to a row of others share their
+  first piece and their bend, as the lines of an org chart do. Ends that face the same way are
+  joined around both; an end behind the other is reached by going out, past it, and back in.
+  `at` on an elbow is a share of its length.
+* **Ends are chosen as a pair.** Of the shapes of a name, a link takes the two nearest each
+  other, and for a curve or an elbow, an end that faces away from the other costs as much again,
+  so two tables one above the other are joined on one side. Of the two sides, it takes the one
+  that keeps the link inside the drawing: in 2D, a pair costs more by how far the curve would
+  reach past the box of the nodes. A curve or an elbow with up to 16 pairs tries them all; with
+  more, and for other links, the pair is found in three rounds that change one end at a time.
+* **Cost.** The shaders have the code for these paths only while some link takes one, so other
+  links cost what they did. 200,000 elbows take 3.8 ms of the GPU a frame (5 ms with heads).
+* Pictures draw them too: an elbow as lines and quadratic corners in the SVG.
+
+A router (one that keeps links off nodes and apart from each other) gives each link a route of
+its own: the points of the scene it turns at. `{through: points}` draws it:
+
+``` js
+// routes: Map of link => [[x, y], ...], the corners a router found (in the scene's units)
+view.setDrawing({linkPath: link => ({through: routes.get(link) || []}), linkCorner: {scene: 0.6}});
+```
+
+The [routes module](../routes) is such a router, for links between the rows of tables.
+
+* **From end to end through the points.** A link leaves its from end for the first point, turns
+  at each point with a round corner of `linkCorner` (smaller where a piece beside it is short),
+  and comes from the last point to its to end. `corners` gives each corner its own radius, in
+  scene units: `{through: points, corners: [0.6, 0, ...]}` (0: sharp, as where links join a line
+  they share; null: `linkCorner`). Its ends are where they are now: when a node
+  moves, the piece to its end leans until the route is found again. A route of no points runs
+  straight from end to end.
+* **Its ends are the ones nearest the route.** Of the shapes of an end name (a row's left and
+  right ends), a link takes the one that costs least against its first point (its last, at its
+  to end), as the way each faces counts: the end the router chose. An end that is a line along
+  a side (a shape of width 0) is where the route meets it straight, as near as the line allows:
+  a router may move a link off a row's middle to keep it apart from its neighbours.
+* **Up to 14 points** a link (MOST_THROUGH of links.js); past them the route goes straight to its
+  end. Its corners share the 64 pieces it is drawn in, 6 each up to 9 corners, fewer past that.
+* **Only as a function of the link.** One route for every link makes no sense, and is an error.
+* Marks on the link (link marks) and pictures follow the route too. The points are in a texture
+  that is uploaded when the links are built again (setDrawing()), not each frame.
+
+What links don't do yet: there is one head shape, a link to its own node (a loop) is not drawn,
+links are not routed around the nodes in their way, and links that end at one shape lie on each
+other instead of taking the shapes of a name in turn. In 3D a link that runs into the depth is cut
+by the node's size across the screen, which is only right for a round node, and an elbow turns
+in the plane that faces the camera.
 
 ## Input
 
@@ -741,8 +874,318 @@ A source that can't be read is counted in `stats().failed` and listed by `failed
 `stats()` (`{icons, loading, failed, drawn, cell, width, height, close, closeCell}`), `failed()`.
 
 A node that has its name written in it (the names module) has no room of its own for an icon
-yet: give a node one or the other. Pictures of the drawing (`createPicture()`, `toSVG()`) don't
-show icons yet.
+yet: give a node one or the other, or make it of [marks](#marks). Pictures of the drawing
+(`createPicture()`, `toSVG()`) don't show icons yet.
+
+### marks
+
+`view.use(markNodes, {marks, links, background, halo, dark, light, minPixels, fullPixels, pictureMinPixels, pictureFullPixels, cell, maxCell, atlasSize})`:
+nodes made of several marks, a shape, texts and pictures, placed against each other. This is a
+prototype, and its API may change.
+
+``` js
+import createView, {markNodes, nodeMarks, shape, text, picture, around, stack, pin} from 'ngraph.forcelayout.view';
+import addSizes from 'ngraph.forcelayout.sizes';
+
+// The icon in a disc, the name under it
+const look = node => {
+  let disc = shape('disc', {color: '#2f6fde'});
+  around(disc, picture(node.data.icon, {size: 5, tint: 'auto'}), 1.6);
+  pin(text(node.data.label, {size: 2.2}), disc, 'bottom', {gap: 0.7});
+  return disc;
+};
+const marks = nodeMarks(look);
+addSizes(layout, {size: marks.size, room: marks.room});
+const view = createView(scene, {graph, layout});
+view.use(markNodes, {marks});   // the view draws the ports as the marks say
+```
+
+A look is a function of a node. It makes the node's marks, places them with relations, and
+returns its port: the shape the node's links end at. The marks are:
+
+* `shape(kind, {size, color, stroke, sweep, corner, end})`: an outline of [shapes](#shapes). `size` is
+  a number or `[width, height]`; without it a relation sizes the shape. A disc is round. `color`
+  fills it; `0` (or `'#0000'`) leaves it clear.
+  * `stroke: {width, color, dash}` draws a line along the outline, inside it, `width` scene units
+    wide, in `color` (without it the node's color). `dash: [on, off]` cuts it into dashes, in scene
+    units along the outline, stretched a little so they close evenly. A clear shape with a stroke
+    is a ring, a dashed placeholder, a frame. A port's stroke frames what is in it: it is drawn
+    over the marks of the port's layer that lie inside the port, and under those that cross its
+    border (a badge) or lie outside it.
+  * `sweep: [from, to]` draws only the part between two angles around the middle, in degrees
+    clockwise from the top: an arc of a ring is a gauge or a segment of a story ring, a disc's is a
+    pie slice. The stroke of a swept shape runs along its outline only, not along the two cut
+    edges. A port takes a stroke but no sweep (the view draws it whole).
+  * `corner` is the radius of a box's corners in scene units (a `'rect'` with one is a box);
+    without it they take a quarter of the shorter side.
+  * `end: name` lets links end at this shape instead of the port: the view's `linkEnd` says
+    which end of a link goes where (see [Where links end](#where-links-end)).
+  * A shape of no width or height draws nothing (a clear end at a point), and one thinner than
+    a pixel fades with its thickness instead of inking a whole pixel.
+* `text(value, {size, font, weight, color, ink, halo})`: one line. `size` is the font size in scene
+  units. Its box is as wide as the text and 1.2 times as high, with the capitals in the middle: the
+  baseline is half a capital's height under it. `textSize(value, options)` measures a text
+  without making it; it takes the options of `text()`, so one object serves both. Without a `color` the text takes an `ink`: `'auto'` (the default),
+  `'dark'` or `'light'`. `halo: false`: no halo over the background. For an italic,
+  `weight: 'italic 400'`.
+* `picture(source, {size, color, tint})`: what the [icons](#icons) module draws (an SVG, an image's
+  URL, a function that draws), in a box of `size`, keeping its proportions. With a `color` it is
+  drawn in that one color; without one, `tint` is `null` (its own colors), `'auto'`, `'dark'` or
+  `'light'`.
+
+Every mark also takes:
+
+* `layer` (0): every mark of a lower layer is drawn before every mark of a higher one; in a layer,
+  the order they were made in counts. The port is in layer 0, so a mark of layer -1 is under it
+  wherever it was made: a function can add a shadow to any look.
+* `minPixels`: below this size on the screen (CSS pixels: a text's font size, the longer side of a
+  picture or a shape) the mark is not drawn, and it fades in up to 1.4 times that, or give
+  `[from, full]`. A count that is only worth reading up close, or details that drop out of a card
+  as it gets smaller. Without it texts and pictures take the module's thresholds below, and shapes
+  are drawn at any size.
+* `fadeWith`: another mark of the same look, made before this one: the mark fades out and in at
+  the zoom that one does, by its thresholds (its own or the module's) scaled to this mark's size.
+  A chip, a badge, a flag or a leader drops out with its text instead of staying as an empty
+  box: `around(shape('pill', {fadeWith: words}), words)`.
+* `name`: what errors call it.
+
+A mark's `size` is its `[width, height]` in scene units. A shape that `around()` sizes has one
+once the node is laid out: reading it before then is an error that says what to do instead.
+
+A color is `0xRRGGBBAA` or a CSS color: `'#e42313'`, `'#e4231380'`, `'rgb(...)'`, `'rgba(...)'`,
+or (in a browser) a name. A shape without a color has the node's color: the `nodeColor` of the
+view. That goes for the port too, so a page may color nodes by their data and leave the looks
+alone. An option that a mark doesn't take is an error that lists the ones it takes.
+
+The relations are:
+
+* `around(shape, content, pad)`: sizes the shape to the box around `content` (a mark or a list of
+  them) with `pad` around it (a number, or `[across, up and down]`), and puts the content in the
+  shape's middle. A size the shape was given is the least it takes: it grows to hold the content
+  (a badge of a fixed size that a long count widens). A shape is sized by one `around()`. Returns
+  the shape. Placing the shape places its content.
+* `stack(direction, marks, {gap, align})`: puts marks one after another, `'down'`, `'up'`,
+  `'right'` or `'left'`, lined up at their `'center'` (the default), `'start'` (left edges, or top
+  edges in a row), `'end'`, or in a row `'baseline'`: texts of any size stand on one line, and a
+  mark that is not a text stands on it with its bottom. The first stays where it is. Returns the
+  group of them. An empty list is an empty point, so a list from the data may be empty. A `gap`
+  below 0 overlaps the marks, as tight lines of text do.
+* `pin(mark, target, where, {gap, anchor, offset, axis})`: puts a mark at `where` of the target:
+  * `'center'`;
+  * outside one of its sides (`'top'`, `'bottom'`, `'left'`, `'right'`), `gap` from it;
+  * with its middle on a corner (`'top-right'`...), which on a shape is the point of its outline
+    (a badge on a disc sits on the circle), `gap` further out on both axes;
+  * inside (`'inside-top-left'`...), `gap` from the edges;
+  * `[x, y]`, a point of the target's box as shares of its width from the left and its height
+    from the bottom (y goes up here);
+  * or `'baseline'`, the middle of the line its letters stand on (a group's: its first text's).
+
+  `anchor` is the point of the mark that goes there, by the same names or `[x, y]` (without it:
+  the side that faces the target, the same side inside, its own baseline on a baseline, the
+  middle otherwise). An underline: `pin(rule, name, 'baseline', {anchor: 'top', offset: [0, -0.2]})`. `offset` is
+  `[dx, dy]` in scene units, added last. `axis: 'x'` or `'y'` places the mark on that axis only,
+  so another relation can place it on the other: x from one mark, y from another.
+* `group(...marks)`: marks taken as one, placed by the first of them.
+
+The rules come from Bluefish (Pollock et al., UIST 2024), which composes diagrams of relations
+instead of a tree of containers:
+
+* **A mark may be in any number of relations.** So pieces written apart compose: a function that
+  takes any look and pins a badge to its port works on every look.
+* **Each relation sets some coordinates, and only one relation sets each.** `pin()` sets a mark's
+  x and y (or one of them), `around()` its content's x and y and its shape's size, `stack()` those
+  of all marks but the first. A second relation that sets the same coordinate throws when it is
+  made, and names both: `badge: its x is set by around(...) and by pin(...)`. What no relation
+  sets is 0.
+* **No solver.** Each relation runs once, when what it reads is known, so relations can be made in
+  any order. Marks that are placed against each other in a circle throw, and so does a shape that
+  nothing sizes.
+* **Marks are drawn by layer, then in the order they were made,** whatever their kind, the port
+  among them: a mark made after another is drawn over it, and one made before the port is drawn
+  under the port (a glow). A shape that `around()` puts around marks of its layer is drawn under
+  them.
+
+`nodeMarks(look)` lays out each node once, when it is first asked for, and gives the layout and
+the view the same answers: `size(node)` (the port's `[width, height]`), `shape(node)` (its
+outline), `color(node)` and `corner(node)` (the port's own, if it has them), `room(node)` (the box
+around all of the node's marks, from its position: the sizes module keeps other nodes out of it),
+`of(node)` (every mark in the order they are drawn, placed from the port's middle) and
+`refresh(node)` (lay it out again; all nodes without one). A mark that a look makes but doesn't
+tie to the port, or a mark made outside the look (a mark belongs to one node), is an error that
+names it and its node.
+
+The module runs every node's and link's look when it is used, and again on `update()` and
+`refresh()`, so a look that fails throws there and names the node or link it failed on. A node
+or link added later whose look fails is drawn without marks (a node as a dot), its error goes to
+the console once, and the rest are drawn.
+
+* **Part of the node.** The module gives the view the ports' sizes, shapes, colors and corners,
+  and the view draws each port as it draws any node, with its ring and the links that end at it.
+  The module draws the other marks from the node's middle in scene units, so they move, grow and
+  dim with the node, and nothing is computed per frame on the CPU.
+* **Inks that read.** A text or a picture without a color of its own takes the ink that reads on
+  what is drawn under its middle: the topmost shape whose outline holds it, mixed with the
+  see-through ones over that, or a picture of one color. On the node's own color its ink follows
+  the node's when the node is highlighted. Over the background it is in the theme's text color,
+  with a halo of the background's color: give the module the page's `background` (the style
+  module does), or the theme's is taken. `halo` sets another color for it, or `false` for none.
+  Over a picture of its own colors (a photo) a text has no halo, and its ink reads on what is under
+  the picture.
+* **A mark picks its node.** A point on a node's name or badge is on the node, for `pick()`,
+  hover, taps and drags. The labels module puts no label beside a node whose text marks read at
+  the zoom (the largest of them reaches `fullPixels`): farther out, where they fade, the label
+  comes, so a table drawn whole still has its name when its rows are gone. The fit module
+  frames the marks too.
+* **Texts and pictures come with the zoom**, as names and icons do: `minPixels` (5) and
+  `fullPixels` (7) for texts, `pictureMinPixels` (6) and `pictureFullPixels` (10) for pictures,
+  unless a mark has its own `minPixels`.
+* **Cost.** For 10,000 nodes with an icon in a disc and a name under it, laying out the marks takes
+  about 55 ms, and writing 136,000 glyphs and 10,000 pictures for the GPU about 30 ms; frames
+  stay at 60 per second and a pick takes 0.3 ms. A page that uses the view without marks doesn't
+  carry their code.
+
+API: `update(options)`, `refresh()`, `has(node)` (it has a text), `reads(node, scale)` (its largest
+text that fades with the module's thresholds reaches `fullPixels` at `scale` CSS pixels per layout
+unit; the labels module names a node whose text doesn't read), `nameAt(node)` (where that text
+is, `{x, y, t, width, height}` in scene units from the node's middle, for the label that takes
+its place: `t` says how the label grows from it), `at(x, y)` (the node whose mark is at a canvas
+point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`),
+`readableScale()` (the zoom, in pixels per layout unit, at which most of the marks' text shows
+whole: half of its characters or more reach `fullPixels`, so the names and rows decide it and
+not a badge's digits; texts with `minPixels` of their own are left out).
+Give it to the fit, and a drawing opens no smaller than its texts read:
+`view.use(fitLayout, {leastScale: () => drawn.readableScale()})`.
+`mostTextSize(laidOuts)` (exported) is the font size it reads, in scene units, from the nodes'
+`marks.of(node)`: before there is a view, a layout can space its nodes by it (a spring of six
+times the size of the text, say), so no look has to set a spring length.
+
+Recipes:
+
+* **A clear port.** `shape('box', {color: 0})`: links end at its outline and nothing shows, for a
+  node whose body is drawn by other marks (a parallelogram as a picture).
+* **A port placed by a relation.** The port may be pinned or stacked like any mark; the node's
+  middle is the port's middle.
+* **A shadow or a glow for any look.** `node => { let port = look(node); pin(shape('box',
+  {size: port.size, color: '#0003', layer: -1}), port, 'center', {offset: [0.3, -0.3]}); return
+  port; }` (for a port that a relation sizes, `around(shape(...), port, 0.5)` with `layer: -1`).
+* **A badge on a border, one pin.** `pin(badge, card, [1, 1], {anchor: 'center', offset: [-0.5,
+  0]})`: a point of the card, the badge's middle on it, moved a little.
+* **Measure before making.** `textSize()`, or `nameBox(value, size, {font, weight, pad: 0, line:
+  1.2})`, which gives the same box: for column widths, or to choose what to show.
+* **One edge here, the baseline there.** A pin per axis: `pin(label, name, 'baseline', {axis:
+  'y'})` and `pin(label, card, 'inside-left', {axis: 'x', gap: 1})`.
+* **Against the box of several marks.** A group's box is the box around its marks, so
+  `pin(badge, group(port, ...pieces), [1, 1])` puts the badge on the corner of all of them.
+* **A port that holds a few marks.** `around(shape('rect', {color: 0}), [rule, row])`: a clear
+  port as big as what it holds, for links to end at.
+* **A triangle that points down.** A diamond's lower half: `shape('diamond', {sweep: [90,
+  270]})`, in the lower half of the diamond's box.
+* **A port that shows only where a link ends.** Give the node clear ends of size 0 on its border,
+  `pin(shape('rect', {size: 0, color: 0, end: column}), row, 'left', {anchor: 'center'})`, and
+  draw the port as a [mark on the link](#marks-on-links) at `at: 0` and `at: 1`:
+  `{mark: shape('disc', {size: 0.8, stroke: {width: 0.2}}), at: 0}`. An end inside the node's
+  box is hidden by it, because links are drawn under nodes: make the rows as wide as the box.
+* **A head of its own color or shape.** `linkArrow: 'none'`, and the right half of a diamond at
+  the to end, turned with the link, its tip on the border: `{mark: shape('diamond', {size: [2,
+  0.9], sweep: [0, 180], color: '#c33'}), at: 1, offset: [-1, 0], turn: true}`.
+* **Chevrons and crow's feet.** The stroke of a swept shape leaves its cut edges open, so a clear
+  half diamond with a stroke is a chevron. At a link's from end, `{mark: shape('diamond', {size:
+  [1.6, 1], color: 0, stroke: {width: 0.15}, sweep: [0, 180]}), at: 0, turn: true}` is a crow's
+  foot: its toes spread into the node, and the link is the middle one.
+
+#### Where links end
+
+A link ends at the port, unless the view's `linkEnd` names a shape of the node for that end:
+
+``` js
+// A table: every row has a dot on each side, and both dots are the end of the row's column
+const table = node => {
+  let rows = node.data.columns.map(column => {
+    let row = around(shape('rect', {size: [12, 0], color: 0}), text(column, {size: 1.4}), [0.8, 0.4]);
+    pin(shape('disc', {size: 0.9, end: column}), row, 'left', {gap: -0.45});
+    pin(shape('disc', {size: 0.9, end: column}), row, 'right', {gap: -0.45});
+    return row;
+  });
+  return around(shape('box', {stroke: {width: 0.15}}), stack('down', rows), 0);
+};
+const view = createView(scene, {graph, layout,
+  // graph.addLink('orders', 'users', {from: 'user_id', to: 'id'})
+  linkEnd: (link, side) => link.data && link.data[side]   // side is 'from' or 'to'
+});
+view.use(markNodes, {marks: nodeMarks(table)});
+```
+
+* **A name may have several shapes.** The link takes the pair of ends nearest each other, chosen
+  again in every frame as the layout moves: a row's left dot when the other table is on the left.
+  Up to 16 shapes share a name. A [curve or an elbow](#curves) leaves an end the way it faces,
+  out of its side of the port, and prefers ends that face each other.
+* **The link stops at that shape's outline,** as it does at a node's, and its head touches it.
+* **A shape that is a line is an edge to leave from anywhere.** A shape with one side 0, such
+  as `shape('rect', {size: [0, 6], color: 0, end: 'out'})` pinned to a card's right side, ends a
+  link at its point nearest the other end. Links that leave one edge for different nodes spread
+  along it in the order of those nodes, and a link to a node right beside the edge leaves
+  straight across.
+* **`null` is the node itself,** so one end may be a row and the other a whole node.
+* **A name the node doesn't have is an error** that lists the ends it has.
+
+#### Marks on links
+
+`links: linkMarks(look)` puts marks on links. The look is a function of a link: it makes marks
+as a node's look does, and gives where they go, a mark or `{mark, at, offset, turn, clear, side,
+straight}`, or a list of them (nothing, `null` or `[]`: no marks on that link):
+
+``` js
+const links = linkMarks(link => [
+  // a name in the middle, along the link, never upside down
+  {mark: around(shape('box', {color: '#fff'}), text(link.data.name, {size: 1.1}), 0.3), turn: 'readable'},
+  // how many, just off the border at each end, above the line whichever way it runs
+  {mark: text('N', {size: 1.2}), at: 0, offset: [0.6, 0.3], clear: true, side: 'up'},
+  {mark: text('1', {size: 1.2}), at: 1, offset: [-0.6, 0.3], clear: true, side: 'up'},
+  // a diamond that touches the from node, turned with the link
+  {mark: shape('diamond', {size: [1.6, 1]}), at: 0, clear: true, turn: true}
+]);
+view.use(markNodes, {marks: nodeMarks(look), links});
+```
+
+* **`at`** (0.5): where on the part of the link that shows between its nodes' borders, from 0
+  where it leaves its from node to 1 where it meets its to node. The marks of a link that ends
+  at a [named shape](#where-links-end) measure from that shape's border. On a
+  [curve](#curves) `at` is a share of the curve's parameter, on an elbow a share of its
+  length, and along means the way it runs there.
+* **`offset`** (`[0, 0]`): scene units along the link (toward its to node) and across it (to the
+  left of that way), from there. On a curved link the way along follows the curve: the mark is
+  that far along the curve itself and turns the way the curve runs there, so the bars of a key a
+  little way from an end stay on a line that turns soon after its node.
+* **`turn`** (false): false keeps the marks level, as a node's are. `true` turns them with the
+  link, x along it from its from node to its to node. `'readable'` turns them along the link as
+  it reads, left to right on the screen, so a text is never upside down; its `offset` goes along
+  that way, and across it up.
+* **`clear`** (false): `true` makes `offset` a gap from the mark's edge, not from its middle. The
+  mark goes the way the offset goes, and as far again as its box reaches back toward the point;
+  at an end (`at` 0 or 1) with no offset along, it goes into the link. So a word starts 20 px
+  past a port, a label keeps 9 px off a line of any direction, and a head's tip touches its node,
+  whatever their size. Its box is the box around the mark's group, so a disc on a slanted link
+  is cleared by its corner: turn it with the link (`turn: true`) to clear it by its radius.
+* **`side`** (`'left'`): where `offset`'s across goes: `'left'` of the way the link runs, or
+  `'up'`, toward the mark's top (to the right of a line that runs straight up or down). A level
+  word above a line, whichever way the line runs.
+* **`straight`** (false): `true` puts the mark on the straight line between the link's nodes'
+  middles, not on its path. Two links that bow apart (a loop of two nodes) have their middle
+  there, where a loop's name goes.
+* **They follow the link.** The shaders find where the link shows, as they do for the line, so
+  the marks move with the layout at no cost to the CPU. They are drawn over the nodes' marks,
+  as heads are, dim with their link when something is selected, and come to the top with it.
+* **A shape without a color takes the link's.** A text over nothing takes the theme's text
+  color with a halo; over a shape, an ink that reads on it.
+* The marks are laid out from the middle of the mark given, or of the box around a group's
+  marks. A link's marks are laid out once; `refresh()` lays them out again.
+
+Not done yet: marks are flat (in 3D they lie in the node's plane, but a pick of a mark looks at
+z = 0), a text is one line, a mark can't be turned or clipped by another (a link's marks turn
+together), a pick doesn't find marks on links, a mark has no ring of its own when its node is
+pointed at, and pictures of the drawing (`createPicture()`) don't show marks.
+[`demo/src/marks/ROUNDS.md`](../../demo/src/marks/ROUNDS.md) tells what agents found when they
+tested the API on designs made without it.
 
 ### labels
 
@@ -756,6 +1199,14 @@ node labels that stay put while the layout moves.
   first, and zooming in makes room for more, so the hierarchy comes from the ranking and the
   zoom. The top ranks get bigger text (`tiers`: the top 1% at 15 px, the top 10% at 13 px, the
   rest at 12 px). At most `max` labels (default: one per 3,500 square pixels, 30 to 400).
+  A node with marks (`markNodes`) gets no label while its own text reads; when it is too small
+  to read, the label takes the place of the node's name (its largest text) first, so a name is
+  never taken for a neighbour's: it grows from the name the way the name sits in its node (from
+  its left end for a name flush with the node's left side, from its middle for a centred one),
+  and hides the small name under it, leaving the node's border and rules as they are. A table
+  seen from far keeps its name where its title is. A node whose look has no text gets its label
+  over its middle. A schema passes one tier (`tiers: [{size: 12, weight: 600}]`):
+  its tables are not ranked.
 * **Stable.** Placement runs again only every 250 ms (`every`) while the layout or the camera
   moves, and once more when they stop. Labels placed last time go first, on the side of their
   node they had. Selected nodes are always labelled, then the selection's neighbours. Labels fade
@@ -830,11 +1281,15 @@ through it that faces the camera. It works with the layout on the CPU or on WebG
 
 ### select
 
-`view.use(selectNodes, {box})`: a tap selects a node. Shift adds, and Cmd or Ctrl toggles. A tap on
+`view.use(selectNodes, {box, copy})`: a tap selects a node. Shift adds, and Cmd or Ctrl toggles. A tap on
 the background or Escape clears. A long press of a finger or pen on the background, then a drag, draws a box that
 selects the nodes whose disc touches it (a ring shows when the long press takes). Shift-drag
 draws one right away. With Shift, Cmd or Ctrl held the box adds to the selection. Fires `select`
-before a change is kept. API: `get()`, `set(nodesOrIds)`, `clear()`, `has(nodeOrId)`.
+before a change is kept. Cmd+C or Ctrl+C (any copy, the Edit menu's too) copies the selected
+nodes as text when no text on the page is selected and no field has the keys: their labels, one
+a line, or what `copy: nodes => text` returns (`copy: false` leaves copying to the page). It
+fires `copy` (`{nodes, text}`) and says what it copied through the live region. API: `get()`,
+`set(nodesOrIds)`, `clear()`, `has(nodeOrId)`.
 
 ### inspect
 
@@ -878,16 +1333,20 @@ move fires `dragstart`, `drag` and `dragend` with `pointerType: 'keyboard'`. API
 
 ### search
 
-`view.use(searchNodes, {limit, key, placeholder, label, text, detail})`: `/` on the canvas opens a
+`view.use(searchNodes, {limit, key, placeholder, label, text, detail, style})`: `/` on the canvas opens a
 search box (an ARIA combobox, named `label` for screen readers). Typing lists the best matches: a
 node that is named exactly so, then labels that start with the text, then labels with a word that
 does, then labels that contain it, then ids, and nodes with more links first. Case, accents and
 punctuation don't count: "caro kann" finds "Caro-Kann", "grunfeld" finds "Grünfeld". `text(node)`
 gives more of a node to look in, after its label (a string or several: a description, the moves
 of a chess opening; a node comes first when one of them is exactly what was typed), and
-`detail(node)` what a match shows beside its label in place of its number of links. A label that
+`detail(node, query)` what a match shows beside its label in place of its number of links (the
+part of `text` that matched, say: a table found by a column's name shows the column). `style` is
+CSS for the box after the theme's, for a page whose look differs. A label that
 doesn't fit its row wraps, since names often differ at their ends, and the detail then goes under
-it. The list shows `limit` matches (8) and scrolls when they don't fit. Up and Down choose, Enter
+it. The list shows `limit` matches (8) and scrolls when they don't fit. How many matched is
+shown under the list when some are left out or none matched, and is otherwise for screen readers
+only. Up and Down choose, Enter
 or a click goes to the node: it is tapped (so selected, with the select module), and with
 navigate it gets keyboard focus too. The camera brings it into view. With fit, listen to `search`
 and call `fit.zoomTo(e.node)` to bring it close (the demo does). The box goes where the canvas
@@ -896,7 +1355,8 @@ as wide as the screen allows, its rows are 44 pixels high and its text 16 pixels
 page into a field with smaller text), and the list ends above a soft keyboard. Escape gives the
 keys back to the canvas. A query scans every node: about 2.4 ms at 100k nodes (18 ms at 1M),
 after an index built in about 60 ms when the box first opens. Fires `search` ({node, query}).
-API: `open(text)`, `close()`, `find(text)`.
+API: `open(text, under)` (`under`: an element, such as the page's own Find button, that the box opens
+below), `close()`, `find(text)`.
 
 ### fit
 
@@ -915,7 +1375,9 @@ it.
   camera. Neither does a free area that grows a little without making the drawing bigger (a line
   of a phone's panel folding away), so the labels stay where they are.
 * While a node is dragged the camera holds still, so the drawing doesn't shrink under the hand
-  that moves it. It catches up when the node is let go.
+  that moves it. It catches up when the node is let go. When the layout had settled before the
+  node was taken, the drag is the visitor arranging the drawing by hand: the fit stops following,
+  as after a pan, and the camera stays where it is.
 * When the user prefers reduced motion, the camera snaps instead of gliding.
 
 Options, with their defaults:
@@ -925,6 +1387,16 @@ Options, with their defaults:
   labels are on.
 * `maxScale` (12): the closest the fit comes, in pixels per layout unit, so a graph of a few
   nodes isn't blown up.
+* `leastScale` (0: none): the farthest the fit goes, in pixels per layout unit, or a function
+  that gives it. A drawing that would show smaller is framed at its middle at this zoom, and the
+  rest is a pan away: three tables side by side on a phone open at a size their rows read at,
+  where fitting them whole made their texts fade out. markNodes' `readableScale()` gives it.
+  Leave it out for a large graph, whose overview is what the fit is for.
+* `focus` (null): where a drawing that `leastScale` keeps larger than the frame is framed, instead
+  of its middle: a node's id, `[x, y]`, or a function that gives one. The frame shows it as near
+  its middle as the drawing's edges allow, so no part of the screen past them is empty: a tree of
+  dependencies opens with its package at the top. (Only while the camera looks straight down
+  without a roll.)
 * `ease` (0.08): the share of the way to the target the camera goes each frame when it moves in.
   Moving out is immediate, so the drawing is never cut off.
 * `bulk` (0.01) and `bulkSlack` (2): frame the box that leaves out `bulk` of the nodes at each
@@ -933,7 +1405,9 @@ Options, with their defaults:
 * `tilt` (`{theta: 0.6, phi: 0.5}`): how the camera leans the first time it fits a 3D layout,
   in radians from straight above and around the vertical axis. `null` keeps it as it is.
 * `orient` (1.25) and `orientTime` (400 ms): a settled 2D drawing turns to the long side of what
-  shows when that makes it at least this much larger by area. `false` never turns.
+  shows when that makes it at least this much larger by area. `false` never turns. While nodes
+  are boxes the view stays level, so their names read level: turn the layout itself with
+  [`sizes.turn()`](../sizes#usage) instead.
 * `minRoom` (120): pixels the free area needs each way before the fit moves into it.
 * `key` (`'0'`): the key on the canvas that fits again. `null`: none.
 * `follow` (true): whether the fit follows the drawing from the start.
@@ -1041,7 +1515,9 @@ canvas (each is its own path).
 | `nodeColor`, `linkColor`, `nodeSize` | the style's | `0xRRGGBBAA` or a function of the node or link; `nodeSize` is `node => diameter` in layout units, or `node => [width, height]` for a [box](#boxes) |
 | `nodeShape` | | The shape of each node, a name or `node => name`, as in the [view](#shapes) |
 | `nodeCorner` | 0.25 | How round a box's corners are, as in the view |
-| `linkArrow`, `linkArrowSize` | none, 9 | Which end of a link has an [arrow head](#arrows), and a head's length in pixels, as in the view |
+| `linkArrow`, `linkArrowSize` | none, 9 | Which end of a link has an [arrow head](#arrows), and a head's length, as in the view |
+| `linkWidth`, `linkDash`, `linkGap` | the style's, none, 0 | As in the view ([Links](#links)); a scene unit is as many pixels as it is in the link's middle |
+| `linkPath` | null | How links bend, as in the view ([Curves](#curves)); the SVG draws a link that bends as a cubic, and an elbow or a route as lines and corners. A route leaves its nodes' borders toward its first and last points (a picture has no named ends) |
 | `names` | `true` | The names in the boxes, as the [names module](#names) writes them, or its options (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). `false`: boxes without names |
 | `background` | the style's | `false`: a see-through picture (colors still suit the style's background) |
 | `labels` | `false` | `true`, or options of the labels module: `importance`, `max`, `tiers`, `text`, `font`, `padding`, `spacing`, `gap`, `haloWidth`, `maxLength` |
@@ -1053,7 +1529,7 @@ Without a page, colors are `#rrggbb` or `#rgb` (names such as `'white'` need a b
 
 `createPicture(graph, layout, options)` returns what `toSVG` draws, in pixels, for another
 drawer (a 2D canvas, a PDF): `{width, height, background, theme, linkWidth, font, links: [{x1,
-y1, x2, y2, color, opacity, link, heads}], nodes: [{x, y, radius, color, opacity, node}], labels: [{x,
+y1, x2, y2, color, opacity, link, heads, width, dash, curve}], nodes: [{x, y, radius, color, opacity, node}], labels: [{x,
 y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}`.
 `pictureToSVG(picture, {precision, title})` writes it (`precision`: decimals of coordinates, 1).
 
@@ -1093,8 +1569,8 @@ use the same copy of w-gl (the demo's `vite.config.js` dedupes it).
 
 ## Not done yet
 
-Names on more than one line and shaped text (Arabic, Devanagari) in boxes, links without a head
-that end at a node's border, curved links, shapes of your own at run time, an icon beside a name
+Names on more than one line and shaped text (Arabic, Devanagari) in boxes, links that loop back
+to their node, links routed around nodes, shapes of your own at run time, an icon beside a name
 in one box, an image that fills its node (cut by the node's outline), icons in pictures, a shape
 that turns with the view, group (cluster) labels over the node labels, zoom ranges fixed once the layout settles (so
 zooming in never removes a label), picking links, cooperative gestures

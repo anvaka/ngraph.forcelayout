@@ -27,8 +27,8 @@
 //   under the pointer, cyan (the page's focus color) when focused or found by search, amber when
 //   selected; lit links in one light color. On a light background: near black, dark cyan, dark
 //   amber, and dark lit links.
-// - **`background`** (any CSS color): the scene's clear color, the rings' halo and the labels'
-//   halo. It also picks the view's theme (see theme.js): a background that black text reads
+// - **`background`** (any CSS color): the scene's clear color, the rings' halo, the labels'
+//   halo, and the background the marks module chooses inks for. It also picks the view's theme (see theme.js): a background that black text reads
 //   better on than white text is light, and then links, label text, the rings and the panels of
 //   the other modules (tooltip, search, help) are dark on light.
 // - In 3D, `fog` fades the far side of the drawing.
@@ -37,7 +37,7 @@
 // background), background ('#0e1624'),
 // unit (1), ink (0.25; 0.35 on a light background), alpha ([0.05 / 255, 0.5]), crossLinks (0.6, alpha share of links between
 // categories), minSize (3.5), room (0.7), fog (0.3), rings (true), dim (0.3: the alpha of what
-// isn't selected or next to it, while something is selected), linkWidth (2).
+// isn't selected or next to it, while something is selected), linkWidth (1, CSS pixels).
 //
 // API: legend(), colorOf(node) (0xRRGGBBAA), linkAlpha(), nodeMinSize(), update(options) (reads
 // the data again, with new options when given), dispose().
@@ -70,7 +70,7 @@ const DEFAULTS = {
   fog: 0.3,
   rings: true,
   dim: 0.3,
-  linkWidth: 2
+  linkWidth: 1
 };
 
 export default {
@@ -80,11 +80,12 @@ export default {
     let view = ctx.view, graph = ctx.graph;
     let colors = null;
     let alpha = settings.alpha[1], minSize = settings.minSize;
-    let timer = 0, at = 0, labelsStyled = false;
+    let timer = 0, at = 0, labelsStyled = false, marksStyled = false;
 
     apply();
     ctx.onFrame(change => {
       if (!labelsStyled) styleLabels();
+      if (!marksStyled) styleMarks();
       if (change.positions || change.camera) schedule();
     });
     ctx.onCamera(schedule);
@@ -142,7 +143,7 @@ export default {
         });
       }
       view.setStyles(styles);
-      labelsStyled = false;
+      labelsStyled = marksStyled = false;
       schedule();
     }
 
@@ -155,6 +156,15 @@ export default {
       // punching dark boxes into the drawing
       let background = backgroundOf(settings.background);
       labels.update({color: THEMES[themeOf(background)].text, halo: (toRGBA(background) & 0xffffff00 | 0xb3) >>> 0, haloWidth: 2});
+    }
+
+    // The marks module (attached before or after this one) chooses the inks of texts for the
+    // background, and gives them its halo
+    function styleMarks() {
+      let marks = view.getModule && view.getModule('marks');
+      if (!marks) return;
+      marksStyled = true;
+      marks.update({background: backgroundOf(settings.background)});
     }
 
     function schedule() {

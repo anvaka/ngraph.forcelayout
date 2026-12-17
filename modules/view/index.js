@@ -17,10 +17,12 @@
 // wheel and keys go through one input layer, which modules share with the camera.
 import {Element} from 'w-gl';
 import {getCapabilities, setBufferData, createFloatTexture} from './gl.js';
-import {createNodeProgram, createEdgeProgram, createArrowProgram} from './programs.js';
+import {createNodeProgram, createLinkProgram} from './programs.js';
 import {TEXTURE_WIDTH, textureRows, packPositions, collectNodes, collectEdges} from './positions.js';
-import {shapeName} from './shapes.js';
-import {arrowOf, headSize} from './arrows.js';
+import {shapeName, kindOf, KINDS} from './shapes.js';
+import {arrowOf, MOST_ENDS} from './arrows.js';
+import {linkLook, gapOf, linkPaths, isStraight, isRouted, isThroughAny, STRAIGHT} from './links.js';
+import {checkOptions, VIEW_OPTIONS, DRAWING_OPTIONS} from './options.js';
 import {createProjector, ORIGIN, Z_NORMAL} from './math.js';
 import {pickNode, nodesInRect, projectAll, depthNear, shownMiddle} from './pick.js';
 import {createFlags, layoutFlags, SELECTED} from './flags.js';
@@ -47,9 +49,19 @@ const DEFAULTS = {
   // By default the theme's: 0x90f8fcff and 0xffffff10 on dark
   nodeColor: undefined,
   linkColor: undefined,
-  linkWidth: 2,
+  linkWidth: 1,
   linkArrow: undefined,
   linkArrowSize: undefined,
+  linkDash: null,
+  linkGap: 0,
+  // (link, 'from' | 'to') => the name of an end a module gives the node (markNodes: a shape's
+  // `end`), or null for the node itself
+  linkEnd: null,
+  // Points links run through, [along, across] (see linkPaths() of links.js), 'curve', 'elbow',
+  // or link => one of those
+  linkPath: null,
+  // The radius of an elbow's corners: CSS pixels or {scene: n} (null: CORNER of links.js)
+  linkCorner: null,
   // Size of a node in scene units: a number is the diameter of a disc, [width, height] a box
   nodeSize: node => (node.data && node.data.size) || 1,
   // How round a box's corners are: their radius as a share of its shorter side (0 to 0.5)
@@ -120,13 +132,23 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  * - `nodeShape`: the outline drawn in that room, a name or `node => name`: 'disc', 'pill', 'box',
  *   'rect', 'ellipse', 'diamond', 'hexagon' or 'triangle' (shapes.js). Without one a number is
  *   a disc and a pair is a box with round corners (`nodeCorner`: their radius as a share of the
- *   shorter side, 0.25).
- * - `linkWidth`: width of links in pixels.
+ *   shorter side, 0.25, or `node => share`).
+ * - `linkWidth`: width of links (1), `linkDash`: [on, off] for dashed links (null: solid),
+ *   `linkArrowSize`: the length of an arrow head (9, or 4 link widths when that is more). Each
+ *   is one value or `link => value`, and a length is CSS pixels or `{scene: n}`, scene units
+ *   (links.js). `linkGap`: room between a link and its nodes (0).
+ * - `linkEnd`: `(link, side) => name`, side 'from' or 'to': where the link ends at that node, by
+ *   the name of a shape of its marks (shape(kind, {end: name}), see the marks module); null or
+ *   nothing: the node itself.
+ * - `linkPath`: how links bend: null (straight), one or two points [along, across] a link runs
+ *   through (along: a share of the way from its from end to its to end; across: a share of that
+ *   length to its left), 'curve' or 'elbow' (they follow the ways the link's ends face: see
+ *   linkRoute() of arrows.js), or `link => one of those` or {through: [[x, y], ...]} (points of
+ *   the scene the link runs through, from its from end to its to end: a router's route).
+ *   `linkCorner`: the radius of an elbow's or a route's corners, CSS pixels or {scene: n} (6).
  * - `linkArrow`: which end of a link has an arrow head: true or 'to' (where the link points, its
- *   `toId`), 'from', 'both', or nothing; or `link => one of those`. A link with a head is drawn
- *   from border to border of its nodes, whatever their shapes, and its head ends at the border
- *   (arrows.js). `linkArrowSize`: the length of a head in CSS pixels (9, or 4 link widths when
- *   that is more).
+ *   `toId`), 'from', 'both', or nothing; or `link => one of those`. Links are drawn from border to
+ *   border of their nodes, whatever their shapes, and a head ends at the border (arrows.js).
  * - `nodeLabel`: `node => text` that stands for a node in tooltips, search and announcements
  *   (default: `data.label`, `data.name`, or the id).
  * - `styles`: how flagged nodes look (STYLES above).
@@ -141,7 +163,8 @@ const ON_TOP_LIMITS = {nodes: 1000, links: 100000};
  *   `(x, y) => boolean` that says whether a canvas point (CSS pixels) is hidden.
  *
  * Functions are called once per node or link when the view builds its buffers (the first frame,
- * graph changes, setLayout(), setNodeColor(), refresh()), never on every frame.
+ * graph changes, setLayout(), setNodeColor(), refresh()), never on every frame. An option the view
+ * doesn't take, or a value it can't use, is an error that says what it takes (options.js).
  */
 export default function createView(scene, options = {}) {
   let gl = scene.getGL();
@@ -150,8 +173,9 @@ export default function createView(scene, options = {}) {
   if (!graph) throw new Error('createView() needs a graph');
   let canvas = scene.getDrawContext().canvas;
 
+  checkOptions(options, VIEW_OPTIONS, 'createView()');
   let settings = {...DEFAULTS};
-  ['theme', 'nodeColor', 'linkColor', 'linkWidth', 'linkArrow', 'linkArrowSize', 'nodeSize', 'nodeShape', 'nodeCorner', 'nodeLabel', 'nodeMinSize', 'nodeRoom', 'blend', 'fog'].forEach(name => {
+  Object.keys(DEFAULTS).forEach(name => {
     if (options[name] !== undefined) settings[name] = options[name];
   });
   let theme = themeValues(settings.theme);
@@ -164,16 +188,22 @@ export default function createView(scene, options = {}) {
     selectedColor: new Float32Array(4), selectedSize: new Float32Array(2),
     pointedRing: new Float32Array(4), selectedRing: new Float32Array(4), focusedRing: new Float32Array(4), ringHalo: new Float32Array(4),
     ringSize: new Float32Array(2),
-    litAlpha: 1, litColor: new Float32Array(4), dimAlpha: 1, minSize: 0, corner: 0.25, fog: new Float32Array([0, 1, 1])
+    litAlpha: 1, litColor: new Float32Array(4), dimAlpha: 1, minSize: 0, corner: 0.25, fog: new Float32Array([0, 1, 1]),
+    // 2D: the box of the drawing out to its nodes' sides (left, bottom, right, top), which a link
+    // that goes around its nodes stays inside when it can (endCost() of arrows.js). Empty in 3D
+    drawing: new Float32Array([0, 0, -1, -1])
   };
 
   let nodeProgram = createNodeProgram(gl, instancing);
-  let edgeProgram = createEdgeProgram(gl, instancing);
-  // Made when the first link gets a head
-  let arrowProgram = null;
-  // What a link has to know of the nodes it points at, a row per node as the positions: width,
-  // height (0: a dot), shape and room. Kept only while links have heads
+  let linkProgram = createLinkProgram(gl, instancing);
+  // What a link has to know of the nodes it ends at, a row per node as the positions: width,
+  // height (0: a dot), shape and room
   let outlines = {texture: null, rows: 0, data: null, stale: true};
+  // The shapes links end at when linkEnd names them (see endsOf())
+  let endShapes = {texture: null, width: TEXTURE_WIDTH, rows: 0, of: null, uploaded: 0};
+  // The points links run through (linkPath's {through: points}), and the paths as linkPaths()
+  // gave them, for the links drawn on top (they share the points)
+  let routePoints = {texture: null, width: TEXTURE_WIDTH, rows: 0, paths: null};
   // `hasDepth`: the layout has a third axis, so nodes are drawn with depth (see programs.js)
   let positions = {texture: null, width: TEXTURE_WIDTH, rows: 0, data: null, hasDepth: false};
   // `rooms` is set while `roomBuffer` holds a room for every node
@@ -187,18 +217,22 @@ export default function createView(scene, options = {}) {
   let bounds = {cx: 0, cy: 0, cz: 0, radius: 0, box: [0, 0, 0, 0, 0, 0], at: -1, found: false};
   // How many times the positions were packed for the GPU
   let packed = 0;
-  // `heads`: which ends any link has a head at (0: none, see collectEdges), `head`: a head's length
-  let edges = {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: gl.createBuffer(), width: settings.linkWidth, heads: 0, head: 0};
+  // Links as programs.js draws them: `heads`, which ends any link has a head at (0: none, see
+  // collectEdges); `arrows` and `looks`, buffers, or null when every link has no head or `look`
+  let edges = createEdges();
   // Nodes and links drawn again on top (see flags.js)
   let top = {
     nodes: {count: 0, rows: gl.createBuffer(), shapes: gl.createBuffer(), kinds: gl.createBuffer(), colors: gl.createBuffer()},
-    edges: {count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: gl.createBuffer(), width: settings.linkWidth, heads: 0, head: 0}
+    edges: createEdges()
   };
   // What the last build read: the node of each row, sizes, shapes and colors (see collectNodes)
-  let nodeData = {nodes: [], sizes: new Float32Array(0), shapes: new Float32Array(0), kinds: new Float32Array(0), colors: new Uint32Array(0),
-    maxSize: 0, smallest: 0, boxed: 0, cornered: 0, extent: {x: 0, y: 0}};
+  let nodeData = {nodes: [], sizes: new Float32Array(0), shapes: new Float32Array(0), kinds: new Float32Array(0), corners: new Float32Array(0),
+    outlines: new Float32Array(0), colors: new Uint32Array(0), maxSize: 0, smallest: 0, boxed: 0, cornered: 0, extent: {x: 0, y: 0}};
   // Counts the builds of the nodes, for modules that draw something per node (names)
   let nodesBuilt = 0;
+  // What the last build of the links read (see collectEdges), and how many builds there were
+  let linkData = {links: [], ends: new Float32Array(0), colors: new Uint32Array(0), places: null};
+  let linksBuilt = 0;
 
   // What the next frame has to bring up to date
   let structureDirty = true, nodesDirty = true, edgesDirty = true, positionsDirty = true;
@@ -259,6 +293,8 @@ export default function createView(scene, options = {}) {
   let api = {
     setLayout,
     setNodeColor,
+    /** The node color as the page gave it (a color, a function, or undefined: the theme's) */
+    getNodeColor: () => settings.nodeColor,
     setLinkColor,
     setNodeMinSize,
     setDrawing,
@@ -298,10 +334,14 @@ export default function createView(scene, options = {}) {
       if (layout) build();
       return nodeData.boxed > 0 || nodeData.cornered > 0;
     },
-    /** The largest half width and half height of any node, in scene units: {x, y} */
+    /**
+     * How far any node reaches past its middle along x and along y, in scene units: {x, y}.
+     * Half the widest and the highest node, or more where a module draws parts of nodes beside
+     * them (the marks module: a name under a disc)
+     */
     nodeExtent() {
       if (layout) build();
-      return {x: nodeData.extent.x, y: nodeData.extent.y};
+      return reachOfNodes();
     },
     getCamera: () => camera && camera.controls,
     /** The camera's input options now (see camera.js); null when the view takes no input */
@@ -333,28 +373,31 @@ export default function createView(scene, options = {}) {
 
   /**
    * New drawing settings, any of `nodeSize`, `nodeShape`, `nodeCorner`, `linkWidth`, `linkArrow`,
-   * `linkArrowSize`, `nodeRoom`, `fog`, `blend` (as in the options): what they change is built
+   * `linkArrowSize`, `linkDash`, `linkGap`, `linkEnd`, `linkPath`, `linkCorner`, `nodeRoom`, `fog`, `blend` (as in the options): what they change is built
    * again at the next frame. `nodeShape: null` takes the shapes back to discs and boxes, and
    * `linkArrow: null` takes the heads off the links.
    */
   function setDrawing(drawing) {
-    ['nodeSize', 'nodeShape', 'nodeCorner', 'linkWidth', 'linkArrow', 'linkArrowSize', 'nodeRoom', 'fog', 'blend'].forEach(name => {
+    checkOptions(drawing, DRAWING_OPTIONS, 'setDrawing()');
+    DRAWING_OPTIONS.forEach(name => {
       if (drawing[name] !== undefined) settings[name] = drawing[name];
     });
-    if (drawing.nodeSize !== undefined || drawing.nodeShape !== undefined) nodesDirty = true;
-    if (drawing.linkWidth !== undefined || drawing.linkArrow !== undefined || drawing.linkArrowSize !== undefined) edgesDirty = true;
+    if (drawing.nodeSize !== undefined || drawing.nodeShape !== undefined || drawing.nodeCorner !== undefined) nodesDirty = true;
+    if (['linkWidth', 'linkArrow', 'linkArrowSize', 'linkDash', 'linkGap', 'linkEnd', 'linkPath', 'linkCorner'].some(name => drawing[name] !== undefined)) edgesDirty = true;
     rooms.stale = true;
     outlines.stale = true;
     scene.renderFrame();
   }
 
   function setNodeColor(color) {
+    checkOptions({nodeColor: color}, ['nodeColor'], 'setNodeColor()');
     settings.nodeColor = color;
     nodesDirty = true;
     scene.renderFrame();
   }
 
   function setLinkColor(color) {
+    checkOptions({linkColor: color}, ['linkColor'], 'setLinkColor()');
     settings.linkColor = color;
     edgesDirty = true;
     scene.renderFrame();
@@ -473,6 +516,11 @@ export default function createView(scene, options = {}) {
       },
       labelOf,
       reveal,
+      /** Stops a reveal() that is still gliding: a camera move asked for after it takes over */
+      stopReveal() {
+        if (revealFrame) cancelAnimationFrame(revealFrame);
+        revealFrame = 0;
+      },
       visibleArea,
       /** Every node's place on the canvas this frame: {nodes, x, y, onScreen} (see screenPositions) */
       screenPositions,
@@ -492,8 +540,8 @@ export default function createView(scene, options = {}) {
       fromScreen,
       /**
        * Where `nodes` are drawn now, for a few of them (one read of the camera for all):
-       * [{x, y, radius} or null], in CSS pixels; `radius` is the disc's as sized (not as flags
-       * enlarge it). A box has `width` and `height` too, and its radius is half its diagonal.
+       * [{x, y, radius, scale} or null], in CSS pixels; `radius` is the disc's as sized (not as
+       * flags enlarge it), `scale` the CSS pixels a scene unit takes there. A box has `width` and `height` too, and its radius is half its diagonal.
        * Null behind the camera or for nodes that have no row.
        */
       discsOf(list) {
@@ -506,7 +554,7 @@ export default function createView(scene, options = {}) {
           if (!pos || !projector.toScreen(pos.x, pos.y || 0, pos.z || 0, out)) return null;
           let size = row < nodeData.sizes.length ? nodeData.sizes[row] : 1;
           let scale = projector.pixelsPerUnit(out.w);
-          let disc = {x: out.x, y: out.y, radius: size * 0.5 * scale};
+          let disc = {x: out.x, y: out.y, radius: size * 0.5 * scale, scale};
           // A node with sides: those in pixels too (its radius is that of the circle around it)
           let sided = nodeData.shapes[2 * row + 1] > 0;
           if (sided) {
@@ -526,6 +574,28 @@ export default function createView(scene, options = {}) {
       nodeShapes() {
         if (layout) build();
         return {nodes: nodeData.nodes, shapes: nodeData.shapes, kinds: nodeData.kinds, colors: nodeData.colors, boxed: nodeData.boxed, version: nodesBuilt};
+      },
+      /**
+       * The links as the view draws them: `links` in order, the rows of their nodes (`ends`, two
+       * per link), their `colors`, `places` (four per link, where they end: see LINK_SPAN of
+       * arrows.js; null when every link ends at its nodes) and `paths` (four per link, how they
+       * bend; null: `path` for every link). `version` changes when they do. Read inside a frame
+       * (onFrame), when they are up to date
+       */
+      linkShapes() {
+        return {links: linkData.links, ends: linkData.ends, colors: linkData.colors, places: linkData.places, paths: edges.paths ? linkData.paths : null, path: edges.path, version: linksBuilt};
+      },
+      /**
+       * Where `link` ends at its `side` ('from' or 'to') as linkEnd names it: the shapes of its
+       * node's marks that are that end ({x, y, width, height, facing, ...}, from the node's middle,
+       * y up), or null where it ends at the node itself
+       */
+      linkEndShapes(link, side) {
+        let name = settings.linkEnd ? settings.linkEnd(link, side) : null;
+        let endOf = services.get('nodeEnd');
+        if (name === null || name === undefined || !endOf) return null;
+        let node = graph.getNode(side === 'to' ? link.toId : link.fromId);
+        return node ? endOf(node, name) : null;
       },
       /** An event for the app's listeners (returned, so the module can check defaultPrevented) */
       emit(name, fields) {
@@ -567,7 +637,9 @@ export default function createView(scene, options = {}) {
        * instancing, positions (the texture, see positions.js), nodes (the view's buffers with a
        * row, a shape and a room per node, and their count), mvp, drawContext, style and time.
        * A layer with `top: true` is drawn after the highlighted nodes, which are drawn over the
-       * other layers. `layer.dispose()` runs when the module goes.
+       * other layers. One with `under: true` is drawn before the nodes instead, over the links
+       * (with `top: true` too: before the highlighted nodes). `layer.dispose()` runs when the
+       * module goes.
        */
       addLayer(layer) {
         if (layer.order === undefined) layer.order = 0;
@@ -638,6 +710,16 @@ export default function createView(scene, options = {}) {
           x: labelled.x, y: labelled.y, radius: labelled.radius, label: true};
       }
     }
+    // A mark of a node (marks module: its name, its badge) is part of the node, as its outline is
+    let marks = hit && hit.inside ? null : services.get('markTargets');
+    let marked = marks ? marks.at(x, y) : null;
+    if (marked) {
+      let row = rowOf(marked.node.id);
+      if (row >= 0 && nodeData.nodes[row]) {
+        return {node: nodeData.nodes[row], row, distance: 0, inside: true, covers: 1, clear: true, gap: 0,
+          x: marked.x, y: marked.y, radius: marked.radius, mark: true};
+      }
+    }
     if (!hit) return null;
     hit.node = nodeData.nodes[hit.row];
     hit.clear = (hit.inside && hit.covers === 1) || hit.gap >= margin;
@@ -659,7 +741,7 @@ export default function createView(scene, options = {}) {
       pos: store.pos, D: store.D, count: Math.min(store.n, nodes.count),
       sizes: nodeData.sizes, maxSize: nodeData.maxSize, projector,
       shapes: nodeData.boxed ? nodeData.shapes : null,
-      kinds: nodeData.kinds, corner: settings.nodeCorner,
+      kinds: nodeData.kinds, corners: nodeData.corners,
       // Discs as drawn: at least nodeMinSize pixels wide, at most their room (see pick.js)
       minPixels: settings.nodeMinSize || 0, baseSize: nodeData.minSize || 1,
       rooms: settings.nodeRoom > 0 && nodes.rooms ? rooms.data : null
@@ -872,6 +954,10 @@ export default function createView(scene, options = {}) {
     oldLayout.simulator.off('topology', onTopology);
   }
 
+  function drawLayers(frame, under, onTop) {
+    layers.forEach(layer => { if (!layer.under === !under && !layer.top === !onTop) layer.draw(frame); });
+  }
+
   function draw(_gl, drawContext) {
     prepare();
     updateStyle(drawContext);
@@ -882,21 +968,27 @@ export default function createView(scene, options = {}) {
     let mvp = element.modelViewProjection;
     let add = settings.blend === 'add';
     if (add) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    drawEdges(edges, 0, mvp, drawContext);
+    linkProgram.drawLines(edges, positions, outlines.texture, mvp, drawContext, style, 0);
     // Nodes cover the links under them, also in additive light (no spokes inside a disc)
     if (add) gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    top.edges.width = edges.width;
     // The links of highlighted nodes go over the other nodes, so a dot on their way doesn't cut
     // them. Boxes are read, not passed over: with boxes they stay under every node
-    if (nodeData.boxed) drawEdges(top.edges, 1, mvp, drawContext);
+    if (nodeData.boxed) linkProgram.drawLines(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
+    // (`links`: what marks on links read of them, see marks/anchor.js)
+    let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, links: {outlines: outlines.texture, endShapes: edges.endShapes, through: edges.through}, time: performance.now()} : null;
+    drawLayers(frame, true, false);
     nodeProgram.draw(nodes, positions, mvp, drawContext, style, 0);
-    if (!nodeData.boxed) drawEdges(top.edges, 1, mvp, drawContext);
-    let frame = layers.length ? {gl, instancing, nodes, positions, mvp, drawContext, style, time: performance.now()} : null;
-    layers.forEach(layer => { if (!layer.top) layer.draw(frame); });
+    if (!nodeData.boxed) linkProgram.drawLines(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
+    drawLayers(frame, false, false);
+    // Heads go over what modules draw on nodes (a badge, a name), so a link's direction shows
+    // where a badge sits on the border it points at
+    linkProgram.drawHeads(edges, positions, outlines.texture, mvp, drawContext, style, 0);
+    linkProgram.drawHeads(top.edges, positions, outlines.texture, mvp, drawContext, style, 1);
     // Highlighted nodes last, over the labels too: a found or selected node is never under a label
+    drawLayers(frame, true, true);
     nodeProgram.draw(top.nodes, positions, mvp, drawContext, style, 1);
     // ...and what belongs on them (a name in a highlighted box)
-    layers.forEach(layer => { if (layer.top) layer.draw(frame); });
+    drawLayers(frame, false, true);
     // A frame hook (or an app listener it called) changed something after it was read, or a
     // layer animates: the scene ignores renderFrame() inside a frame, so ask again once it's over
     if (structureDirty || nodesDirty || edgesDirty || positionsDirty || flagsDirty || cameraMoved || animating) {
@@ -905,14 +997,22 @@ export default function createView(scene, options = {}) {
     }
   }
 
-  // Plain lines, or lines that end at their nodes' borders with heads, when a link has one
-  function drawEdges(list, pass, mvp, drawContext) {
-    // (a link's width is in the canvas's pixels, a head's length in CSS pixels)
-    let ratio = drawContext.pixelRatio || 1;
-    list.head = headSize(settings.linkArrowSize, edges.width / ratio) * ratio;
-    if (!edges.heads) return edgeProgram.draw(list, positions, mvp, drawContext, style, pass);
-    if (!arrowProgram) arrowProgram = createArrowProgram(gl, instancing);
-    arrowProgram.draw(list, positions, outlines.texture, mvp, drawContext, style, pass);
+  function createEdges() {
+    return {
+      count: 0, ends: gl.createBuffer(), colors: gl.createBuffer(), arrows: null, looks: null, places: null, paths: null,
+      look: new Float32Array([1, 0, 0, 0]), path: new Float32Array(STRAIGHT), curved: false, routed: false, heads: 0, gap: 0
+    };
+  }
+
+  // A buffer of `edges`, made when it is first needed and deleted when it is not
+  function edgeBuffer(list, name, data) {
+    if (!data) {
+      if (list[name]) gl.deleteBuffer(list[name]);
+      list[name] = null;
+      return;
+    }
+    if (!list[name]) list[name] = gl.createBuffer();
+    setBufferData(gl, list[name], data);
   }
 
   function prepare() {
@@ -940,11 +1040,10 @@ export default function createView(scene, options = {}) {
     if (moved) rooms.stale = true;
     if (settings.nodeRoom > 0 && rooms.stale) measureRooms();
     if (textureDirty) uploadTexture();
-    if (edges.heads && outlines.stale) uploadOutlines();
+    if (edges.count && outlines.stale) uploadOutlines();
   }
 
-  // What the links with heads read of their nodes: the sizes, shapes and rooms the nodes are
-  // drawn with
+  // What links read of their nodes: the sizes, shapes and rooms the nodes are drawn with
   function uploadOutlines() {
     let rows = positions.rows;
     if (!outlines.texture || outlines.rows !== rows) {
@@ -958,7 +1057,7 @@ export default function createView(scene, options = {}) {
     for (let i = 0; i < count; ++i) {
       data[4 * i] = nodeData.shapes[2 * i];
       data[4 * i + 1] = nodeData.shapes[2 * i + 1];
-      data[4 * i + 2] = nodeData.kinds[i];
+      data[4 * i + 2] = nodeData.outlines[i];
       data[4 * i + 3] = room ? room[i] : 0;
     }
     let used = textureRows(count);
@@ -990,8 +1089,12 @@ export default function createView(scene, options = {}) {
     let defaultColor = colorOf ? theme.nodeColor : color;
     let shape = settings.nodeShape;
     let shapeOf = typeof shape === 'function' ? shape : shape ? () => shape : null;
-    let built = collectNodes(graph, layout, colorOf, sizeOf, defaultColor, shapeOf);
+    let built = collectNodes(graph, layout, colorOf, sizeOf, defaultColor, shapeOf, settings.nodeCorner);
     let count = built.sizes.length;
+    // What the shaders know a node's outline by: its kind, and for a box the share of its shorter
+    // side that its corners take (0 to 0.5) after the point
+    built.outlines = new Float32Array(count);
+    for (let i = 0; i < count; ++i) built.outlines[i] = built.kinds[i] + (built.kinds[i] === KINDS.box ? built.corners[i] : 0);
 
     if (count > nodes.rowCount) {
       // Row numbers 0..n-1: node i of the drawing is body i of the layout
@@ -1001,10 +1104,12 @@ export default function createView(scene, options = {}) {
       nodes.rowCount = count;
     }
     setBufferData(gl, nodes.shapes, built.shapes);
-    setBufferData(gl, nodes.kinds, built.kinds);
+    setBufferData(gl, nodes.kinds, built.outlines);
     setBufferData(gl, nodes.colors, built.colors);
     nodes.count = count;
     nodesBuilt += 1;
+    // Links that end at marks of the nodes end where those are now
+    if (settings.linkEnd) edgesDirty = true;
     nodes.rooms = null;
     outlines.stale = true;
     let smallest = Infinity;
@@ -1087,6 +1192,14 @@ export default function createView(scene, options = {}) {
   // What the camera keeps in reach (see limits.js): the box around the nodes out to their sides,
   // the smallest node, and the part of the canvas that shows, as last measured (measuring takes
   // milliseconds, and a gesture can't wait for it). Null before anything is drawn
+  // The node extent, and what modules that draw parts of nodes add to it (service 'nodeReach':
+  // () => {x, y})
+  function reachOfNodes() {
+    let more = services.get('nodeReach');
+    let parts = more ? more() : null;
+    return {x: Math.max(nodeData.extent.x, parts ? parts.x : 0), y: Math.max(nodeData.extent.y, parts ? parts.y : 0)};
+  }
+
   function toKeep() {
     if (!layout || !nodes.count || !packed) return null;
     if (bounds.at !== packed) updateBounds();
@@ -1094,7 +1207,8 @@ export default function createView(scene, options = {}) {
     let b = bounds.box;
     // Nodes reach past their middles: in 2D boxes lie along the axes, in 3D they face the viewer
     let side = positions.hasDepth ? nodeData.maxSize / 2 : 0;
-    let x = Math.max(nodeData.extent.x, side), y = Math.max(nodeData.extent.y, side);
+    let parts = reachOfNodes();
+    let x = Math.max(parts.x, side), y = Math.max(parts.y, side);
     let drawContext = scene.getDrawContext();
     let width = drawContext.width / drawContext.pixelRatio, height = drawContext.height / drawContext.pixelRatio;
     let area = visibility && visibility.last();
@@ -1105,6 +1219,24 @@ export default function createView(scene, options = {}) {
       smallest: nodeData.smallest,
       free: open && open.width > 0 && open.height > 0 ? open : {x: 0, y: 0, width, height}
     };
+  }
+
+  // The box a link that goes around its nodes stays inside when it can (style.drawing)
+  function updateDrawingBox() {
+    let box = style.drawing;
+    // (only links that choose among ends read it)
+    let choose = edges.places && !positions.hasDepth;
+    if (choose && layout && nodes.count && packed && bounds.at !== packed) updateBounds();
+    if (!choose || !bounds.found) {
+      box[0] = box[1] = 0;
+      box[2] = box[3] = -1;
+      return;
+    }
+    let parts = reachOfNodes(), b = bounds.box;
+    box[0] = b[0] - parts.x;
+    box[1] = b[1] - parts.y;
+    box[2] = b[3] + parts.x;
+    box[3] = b[4] + parts.y;
   }
 
   // Fog runs from the nearest to the farthest point of the drawing's box, as the camera sees it
@@ -1126,17 +1258,120 @@ export default function createView(scene, options = {}) {
 
   function buildEdges() {
     let colorOf = linkColorOf();
-    let built = collectEdges(graph, layout, colorOf, theme.linkColor, arrowOf(settings.linkArrow));
+    let look = linkLook(settings);
+    endShapes.of = endsOf();
+    endShapes.uploaded = 0;
+    let path = linkPaths(settings.linkPath, settings.linkCorner);
+    routePoints.paths = path;
+    let built = collectEdges(graph, layout, colorOf, theme.linkColor, arrowOf(settings.linkArrow), look.of, endShapes.of, path.of);
     setBufferData(gl, edges.ends, built.ends);
     setBufferData(gl, edges.colors, built.colors);
-    if (built.heads) setBufferData(gl, edges.arrows, built.arrows);
-    // The links drawn on top have heads at the same ends
-    if (built.heads !== edges.heads) flagsDirty = true;
+    edgeBuffer(edges, 'arrows', built.heads ? built.arrows : null);
+    edgeBuffer(edges, 'looks', built.looks);
+    edgeBuffer(edges, 'places', built.places);
+    // (when no link bends, every link is drawn straight in one piece)
+    let curved = path.of ? bends(built.paths) : path.curved;
+    edgeBuffer(edges, 'paths', curved ? built.paths : null);
+    edges.path = top.edges.path = path.constant || new Float32Array(STRAIGHT);
+    edges.curved = top.edges.curved = curved;
+    // (and only when some link follows the ways its ends face do the shaders have that code)
+    edges.routed = top.edges.routed = path.of ? isRouted(built.paths) : path.routed;
+    uploadEndShapes();
+    uploadThrough(path.of && curved && isThroughAny(built.paths) ? path.through : null);
+    linkData = built;
+    linksBuilt += 1;
+    // The links drawn on top have heads at the same ends, and look the same
     edges.heads = top.edges.heads = built.heads;
+    if (look.constant) edges.look = top.edges.look = look.constant;
+    edges.gap = top.edges.gap = gapOf(settings.linkGap);
     edges.count = built.count;
-    edges.width = settings.linkWidth;
+    outlines.stale = true;
     edgesDirty = false;
     flagsDirty = true;
+  }
+
+  // Writes where a link ends, for collectEdges(): at each of its nodes the first of the shapes
+  // it may end at and how many there are (0: the node itself), into `places` from `at`. Those
+  // shapes are listed once per node and name, in `data` (8 floats each: x, y, width, height,
+  // outline, and the way it faces: x, y), for the texture the shaders read. Null without linkEnd. The names come from a
+  // module's 'nodeEnd' (markNodes)
+  function endsOf() {
+    let nameOf = settings.linkEnd;
+    if (!nameOf) return null;
+    let endOf = services.get('nodeEnd');
+    if (!endOf) throw new Error('linkEnd names where a link ends among the marks of a node, and no module gives nodes such ends: markNodes does (shape(kind, {end: name}))');
+    let listed = new Map();
+    let data = [];
+    let write = (link, places, at) => {
+      for (let side = 0; side < 2; ++side) {
+        let name = nameOf(link, side ? 'to' : 'from');
+        let id = side ? link.toId : link.fromId;
+        if (name === null || name === undefined) {
+          places[at + 2 * side] = places[at + 2 * side + 1] = 0;
+          continue;
+        }
+        if (typeof name !== 'string') throw new Error(`linkEnd of link ${link.fromId} → ${link.toId} gave ${String(name)} for its ${side ? 'to' : 'from'} end: it gives the name of an end (shape(kind, {end: name})), or null for the node itself`);
+        let key = id + '\u0000' + name;
+        let range = listed.get(key);
+        if (!range) {
+          let shapes = endOf(graph.getNode(id), name);
+          if (shapes.length > MOST_ENDS) throw new Error(`Node ${id} has ${shapes.length} shapes that are the end ${name}: a link chooses among ${MOST_ENDS} at most`);
+          listed.set(key, range = [data.length / 8, shapes.length]);
+          shapes.forEach(shape => {
+            // (a disc wider than high is a pill; a box has the share its corners take)
+            let kind = kindOf(shape.kind === 'disc' ? 'pill' : shape.kind, true);
+            let least = Math.min(shape.width, shape.height);
+            let outline = kind + (kind === KINDS.box && least > 0 ? Math.min(shape.radius / least, 0.499) : 0);
+            // (and the way it faces, y up: see facingOf() of marks/compose.js)
+            let facing = shape.facing || [0, 0];
+            data.push(shape.x, shape.y, shape.width, shape.height, outline, facing[0], facing[1], 0);
+          });
+        }
+        places[at + 2 * side] = range[0];
+        places[at + 2 * side + 1] = range[1];
+      }
+    };
+    write.data = data;
+    return write;
+  }
+
+  // The shapes links end at, two texels each, for both drawings of links
+  function uploadEndShapes() {
+    let data = endShapes.of ? endShapes.of.data : null;
+    edges.endShapes = top.edges.endShapes = data && data.length ? endShapes : null;
+    if (!data || !data.length || data.length === endShapes.uploaded) return;
+    let rows = textureRows(data.length / 4);
+    if (!endShapes.texture || endShapes.rows !== rows) {
+      if (endShapes.texture) gl.deleteTexture(endShapes.texture);
+      endShapes.texture = createFloatTexture(gl, TEXTURE_WIDTH, rows);
+      endShapes.rows = rows;
+    }
+    let texels = new Float32Array(TEXTURE_WIDTH * rows * 4);
+    texels.set(data);
+    gl.bindTexture(gl.TEXTURE_2D, endShapes.texture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXTURE_WIDTH, rows, gl.RGBA, gl.FLOAT, texels);
+    endShapes.uploaded = data.length;
+  }
+
+  // The points links run through, a texel each (x, y, z, 0), for both drawings of links
+  function uploadThrough(data) {
+    edges.through = top.edges.through = data && data.length ? routePoints : null;
+    if (!edges.through) return;
+    let rows = textureRows(data.length / 4);
+    if (!routePoints.texture || routePoints.rows !== rows) {
+      if (routePoints.texture) gl.deleteTexture(routePoints.texture);
+      routePoints.texture = createFloatTexture(gl, TEXTURE_WIDTH, rows);
+      routePoints.rows = rows;
+    }
+    let texels = new Float32Array(TEXTURE_WIDTH * rows * 4);
+    texels.set(data);
+    gl.bindTexture(gl.TEXTURE_2D, routePoints.texture);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TEXTURE_WIDTH, rows, gl.RGBA, gl.FLOAT, texels);
+  }
+
+  function bends(paths) {
+    for (let at = 0; at < paths.length; at += 4) if (!isStraight(paths, at)) return true;
+    return false;
   }
 
   function linkColorOf() {
@@ -1177,7 +1412,7 @@ export default function createView(scene, options = {}) {
     let kinds = new Float32Array(topRows.length);
     for (let i = 0; i < topRows.length; ++i) {
       rows[i] = topRows[i];
-      kinds[i] = nodeData.kinds[topRows[i]];
+      kinds[i] = nodeData.outlines[topRows[i]];
       shapes[2 * i] = nodeData.shapes[2 * topRows[i]];
       shapes[2 * i + 1] = nodeData.shapes[2 * topRows[i] + 1];
       colors[i] = nodeData.colors[topRows[i]];
@@ -1190,9 +1425,17 @@ export default function createView(scene, options = {}) {
 
     let colorOf = linkColorOf();
     let arrow = edges.heads ? arrowOf(settings.linkArrow) : null;
+    let look = edges.looks ? linkLook(settings).of : null;
+    // (the same list of shapes as all links: these links are among them)
+    let end = edges.places ? endShapes.of : null;
+    // (the paths of all links: these links are among them, and share their points)
+    let path = edges.paths && routePoints.paths ? routePoints.paths.of : null;
+    let paths = path ? new Float32Array(laid.topLinks.length * 4) : null;
     let ends = new Float32Array(laid.topLinks.length * 2);
     let linkColors = new Uint32Array(laid.topLinks.length);
     let arrows = arrow ? new Float32Array(laid.topLinks.length) : null;
+    let looks = look ? new Float32Array(laid.topLinks.length * 4) : null;
+    let places = end ? new Float32Array(laid.topLinks.length * 4) : null;
     let k = 0;
     laid.topLinks.forEach(link => {
       let from = rowOf(link.fromId), to = rowOf(link.toId);
@@ -1201,11 +1444,18 @@ export default function createView(scene, options = {}) {
       ends[2 * k + 1] = to;
       linkColors[k] = colorOf(link) || theme.linkColor;
       if (arrows) arrows[k] = arrow(link);
+      if (looks) look(link, looks, 4 * k);
+      if (places) end(link, places, 4 * k);
+      if (paths) path(link, paths, 4 * k);
       k += 1;
     });
     setBufferData(gl, top.edges.ends, ends.subarray(0, 2 * k));
     setBufferData(gl, top.edges.colors, linkColors.subarray(0, k));
-    if (arrows) setBufferData(gl, top.edges.arrows, arrows.subarray(0, k));
+    edgeBuffer(top.edges, 'arrows', arrows && arrows.subarray(0, k));
+    edgeBuffer(top.edges, 'looks', looks && looks.subarray(0, 4 * k));
+    edgeBuffer(top.edges, 'places', places && places.subarray(0, 4 * k));
+    edgeBuffer(top.edges, 'paths', paths && paths.subarray(0, 4 * k));
+    uploadEndShapes();
     top.edges.count = k;
 
     flagsDirty = false;
@@ -1230,7 +1480,6 @@ export default function createView(scene, options = {}) {
     style.selectedSize[1] = styles.selectedMinSize * ratio;
     style.minSize = (settings.nodeMinSize || 0) * ratio;
     style.baseSize = nodeData.minSize || 1;
-    style.corner = settings.nodeCorner;
     style.litAlpha = styles.litLinkAlpha;
     toRGBA(styles.litLinkColor || 0, style.litColor);
     toRGBA(styles.pointedRing || 0, style.pointedRing);
@@ -1240,17 +1489,19 @@ export default function createView(scene, options = {}) {
     style.ringSize[0] = (styles.ringGap || 0) * ratio;
     style.ringSize[1] = (styles.ringWidth || 0) * ratio;
     updateFog();
+    updateDrawingBox();
     style.dimAlpha = flags.count(SELECTED) ? styles.dimAlpha : 1;
   }
 
   function disposeGL() {
     nodeProgram.dispose();
-    edgeProgram.dispose();
-    if (arrowProgram) arrowProgram.dispose();
+    linkProgram.dispose();
     if (outlines.texture) gl.deleteTexture(outlines.texture);
+    if (endShapes.texture) gl.deleteTexture(endShapes.texture);
+    if (routePoints.texture) gl.deleteTexture(routePoints.texture);
     clearTimeout(rooms.timer);
-    [nodes.rows, nodes.shapes, nodes.kinds, nodes.colors, roomBuffer, edges.ends, edges.colors, edges.arrows,
-      top.nodes.rows, top.nodes.shapes, top.nodes.kinds, top.nodes.colors, top.edges.ends, top.edges.colors, top.edges.arrows
+    [nodes.rows, nodes.shapes, nodes.kinds, nodes.colors, roomBuffer, edges.ends, edges.colors, edges.arrows, edges.looks, edges.places, edges.paths,
+      top.nodes.rows, top.nodes.shapes, top.nodes.kinds, top.nodes.colors, top.edges.ends, top.edges.colors, top.edges.arrows, top.edges.looks, top.edges.places, top.edges.paths
     ].forEach(buffer => gl.deleteBuffer(buffer));
     if (positions.texture) gl.deleteTexture(positions.texture);
     positions.texture = null;
@@ -1318,11 +1569,13 @@ export {default as dragNodes} from './modules/drag.js';
 export {default as selectNodes} from './modules/select.js';
 export {default as inspectNodes, describeNode} from './modules/inspect.js';
 export {default as navigateNodes, nearestInDirection, neighboursOf} from './modules/navigate.js';
-export {default as searchNodes, buildSearchIndex, findNodes} from './modules/search.js';
+export {default as searchNodes, buildSearchIndex, findNodes, searchable} from './modules/search.js';
 export {default as labelNodes} from './modules/labels.js';
 export {default as nameNodes} from './modules/names.js';
 export {default as iconNodes} from './modules/icons.js';
 export {nameBox} from './names/text.js';
+export {default as markNodes} from './modules/marks.js';
+export {shape, text, textSize, picture, group, around, stack, pin, layOut, nodeMarks, linkMarks, mostTextSize} from './marks/compose.js';
 export {default as pulseNodes} from './modules/pulse.js';
 export {default as styleNodes, PALETTE, OTHER, colorsOf, sizeByLinks, linkCrowding, readable, parseColor} from './modules/style.js';
 export {default as fitLayout, layoutBounds} from './modules/fit.js';

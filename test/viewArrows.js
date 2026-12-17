@@ -7,6 +7,7 @@ var arrows = import('../modules/view/arrows.js');
 var shapes = import('../modules/view/shapes.js');
 var positions = import('../modules/view/positions.js');
 var picture = import('../modules/view/picture/index.js');
+var links = import('../modules/view/links.js');
 
 function near(t, found, wanted, message, within) {
   t.ok(Math.abs(found - wanted) < (within || 1e-3), message + ' (' + found + ' for ' + wanted + ')');
@@ -20,27 +21,33 @@ test('linkArrow says which end of a link has a head', function (t) {
     t.equal(m.arrowCode('from'), A.from);
     t.equal(m.arrowCode('both'), A.both);
     t.equal(A.both, A.to | A.from, 'both ends are the two ends');
-    [false, undefined, null, 0, 1, 'none', 'toString', 'sideways', {}].forEach(function (value) {
+    [false, undefined, null, 0, 'none'].forEach(function (value) {
       t.equal(m.arrowCode(value), 0, String(value) + ' is no head');
+    });
+    [1, 'toString', 'sideways', {}].forEach(function (value) {
+      t.throws(function () { m.arrowCode(value); }, /linkArrow is true, 'to', 'from', 'both', or 'none'/, String(value) + ' is an error that says what it takes');
     });
 
     t.equal(m.arrowOf(undefined), null, 'without linkArrow no link is asked');
     t.equal(m.arrowOf(false), null);
-    t.equal(m.arrowOf('nowhere'), null);
+    t.throws(function () { m.arrowOf('nowhere'); }, /not 'nowhere'/);
     t.equal(m.arrowOf(true)({}), A.to, 'one value is for every link');
     var byLink = m.arrowOf(function (link) { return link.data; });
     t.equal(byLink({data: 'both'}), A.both, 'a function is asked for each link');
     t.equal(byLink({data: undefined}), 0);
+    t.throws(function () { byLink({data: 'up', fromId: 'a', toId: 'b'}); }, /linkArrow of link a → b is true/, 'a wrong value names its link');
     t.end();
   });
 });
 
 test('a head has its size in pixels, and a short link has none', function (t) {
-  return arrows.then(function (m) {
-    t.equal(m.headSize(undefined, 2), 9, 'the default');
-    t.equal(m.headSize(undefined, 5), 20, 'four widths of a wide link');
-    t.equal(m.headSize(14, 2), 14, 'the size that was asked for');
-    t.equal(m.headSize(0, 2), 9, 'a size of 0 is none');
+  return Promise.all([arrows, links]).then(function (loaded) {
+    var m = loaded[0], l = loaded[1];
+    t.equal(l.headPixels(0, 2, 1), 9, 'the default');
+    t.equal(l.headPixels(0, 5, 1), 20, 'four widths of a wide link');
+    t.equal(l.headPixels(14, 2, 1), 14, 'the size that was asked for');
+    t.equal(l.headPixels(0, 2, 1, 2), 18, 'CSS pixels, so twice as many on a 2x screen');
+    t.equal(l.headPixels(l.lengthOf({scene: 3}), 2, 10), 30, 'scene units, as many pixels as the zoom makes them');
 
     t.equal(m.headLength(10, 100, 2), 10, 'a long link: the whole head');
     t.equal(m.headLength(10, 12, 2), 6, 'never more than half of what shows of the link');
@@ -58,6 +65,15 @@ test('the border of every shape is where its distance is 0', function (t) {
     near(t, m.borderAlong(K.rect, 1, 0, 4, 2, 0), 4, 'a rectangle: half its width');
     near(t, m.borderAlong(K.rect, 0, -1, 4, 2, 0), 2, 'half its height');
     near(t, m.borderAlong(K.rect, 4, 2, 4, 2, 0), Math.hypot(4, 2), 'its corner');
+    // A box with round corners is found in closed form: the distance there is 0, in every direction
+    [[K.disc, 3, 3, 3], [K.disc, 6, 2, 2], [K.box, 5, 3, 1], [K.rect, 4, 2, 0]].forEach(function (shape) {
+      for (var a = 0; a < 2 * Math.PI; a += 0.13) {
+        var reach = m.borderAlong(shape[0], Math.cos(a), Math.sin(a), shape[1], shape[2], shape[3]);
+        var off = m.shapeDistance(shape[0], Math.cos(a) * reach, Math.sin(a) * reach, shape[1], shape[2], shape[3]);
+        if (Math.abs(off) > 1e-9) t.fail('kind ' + shape[0] + ' at ' + a.toFixed(2) + ': ' + off);
+      }
+    });
+    t.pass('boxes, pills and circles: on the border in every direction');
     t.ok(m.borderAlong(K.box, 4, 2, 4, 2, 1) < Math.hypot(4, 2) - 0.3, 'a round corner is nearer');
     near(t, m.borderAlong(K.diamond, 1, 0, 4, 2, 0), 4, 'a diamond: its point');
     near(t, m.borderAlong(K.diamond, 2, 1, 4, 2, 0), Math.hypot(2, 1), 'the middle of its side');
@@ -84,6 +100,145 @@ test('the border of every shape is where its distance is 0', function (t) {
   });
 });
 
+test('a link that bends leaves each node the way it bends, and its head points that way', function (t) {
+  return Promise.all([arrows, shapes, links]).then(function (loaded) {
+    var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS;
+    var a = {x: 0, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25};
+    var b = {x: 100, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25};
+    // An arc to the scene's left: up in the scene, so up the picture too (its y runs down)
+    var path = loaded[2].pathOf([[0.5, 0.2]]);
+    var plain = m.cutLink(a, b, 0, 10, 2, 0, path);
+    near(t, Math.hypot(plain.x1, plain.y1), 5, 'it starts on the border of a');
+    near(t, Math.hypot(plain.x2 - 100, plain.y2), 5, 'and ends on the border of b');
+    t.ok(plain.y1 < 0 && plain.y2 < 0, 'both ends on the side it bends to');
+    t.equal(plain.curve.length, 4, 'a cubic');
+    t.ok(plain.curve[1] < -10, 'that bends up the picture');
+    near(t, plain.y1 / plain.x1, plain.curve[1] / plain.curve[0], 'it leaves a the way the curve does', 1e-6);
+    var straight = m.cutLink(a, b, 0, 10, 2, 0, loaded[2].STRAIGHT);
+    t.notOk(straight.curve, 'a straight path is a line');
+    var headed = m.cutLink(a, b, A.to, 10, 2, 0, path);
+    t.equal(headed.heads.length, 1);
+    var tip = headed.heads[0];
+    near(t, Math.hypot(tip[0] - 100, tip[1]), 5, 'the tip touches the border');
+    var base = [(tip[2] + tip[4]) / 2, (tip[3] + tip[5]) / 2];
+    near(t, Math.hypot(base[0] - tip[0], base[1] - tip[1]), 10, 'as long as asked', 0.05);
+    // Where the curve bends hard near its end, pixels into t by the speed at the end is off:
+    // the head is measured and moved (fitHead(), fitHeads in the shaders)
+    var tight = m.cutLink(a, {x: 30, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25}, A.to, 10, 2, 0, loaded[2].pathOf([[0.5, 0.6]]));
+    var bent = tight.heads[0];
+    near(t, Math.hypot((bent[2] + bent[4]) / 2 - bent[0], (bent[3] + bent[5]) / 2 - bent[1]), 10, 'and on a curve that bends hard into its node', 0.1);
+    // Curves that turn into their node at the last moment, as a link into a table's row does when
+    // the other table is above: two steps of a secant made these heads 22, 4 and 15.5 long
+    [[[0.8, -1], [0.99, 0]], [[0.8, 1], [0.95, 0]], [[0.8, 1], [0.9, 0.3]]].forEach(function (bends) {
+      var hooked = m.cutLink(a, b, A.to, 10, 2, 0, loaded[2].pathOf(bends)).heads[0];
+      near(t, Math.hypot((hooked[2] + hooked[4]) / 2 - hooked[0], (hooked[3] + hooked[5]) / 2 - hooked[1]), 10, 'and on one that turns into its node at the last moment (' + JSON.stringify(bends) + ')', 0.2);
+    });
+    t.ok(/fitHeads/.test(m.LINK_ENDS), 'the shaders measure their heads too');
+    near(t, Math.hypot(headed.x2 - base[0], headed.y2 - base[1]), 0, 'the line stops at its base');
+    t.ok(base[1] < tip[1], 'it comes down onto b, as the arc does');
+    t.equal(m.cutLink(a, {x: 6, y: 0, kind: K.disc, hx: 5, hy: 5, corner: 0.25}, 0, 10, 2, 0, path), null, 'nodes that overlap show no curve');
+    t.end();
+  });
+});
+
+test('an elbow runs in right angles from the way its start faces to the way it comes in', function (t) {
+  return arrows.then(function (m) {
+    // Its points, and that each piece runs along an axis
+    var check = function (route, message) {
+      var p = route.points;
+      for (var i = 1; i < p.length; ++i) {
+        t.ok(Math.abs(p[i][0] - p[i - 1][0]) < 1e-9 || Math.abs(p[i][1] - p[i - 1][1]) < 1e-9, message + ': piece ' + i + ' runs along an axis');
+      }
+      near(t, route.at(0)[0], 0, message + ': it starts where it leaves');
+      var end = route.at(route.long);
+      near(t, Math.hypot(end[0] - p[p.length - 1][0], end[1] - p[p.length - 1][1]), 0, message + ': and ends at its end');
+      return p;
+    };
+    var across = check(m.elbowRoute([10, 4], [1, 0], [1, 0], 1, 2), 'across');
+    t.same(across, [[0, 0], [5, 0], [5, 4], [10, 4]], 'out halfway, over, and on: links between the same two rows share the bend');
+    var around = check(m.elbowRoute([2, 6], [1, 0], [-1, 0], 1, 3), 'around');
+    t.same(around, [[0, 0], [5, 0], [5, 6], [2, 6]], 'two ends that face the same way: out past both, and back in');
+    var behind = check(m.elbowRoute([-10, 6], [1, 0], [1, 0], 1, 2), 'behind');
+    t.same(behind, [[0, 0], [2, 0], [2, 3], [-12, 3], [-12, 6], [-10, 6]], 'an end behind the start: out, over halfway, back past it, and in');
+    var turn = check(m.elbowRoute([5, 5], [1, 0], [0, 1], 1, 2), 'turn');
+    t.same(turn, [[0, 0], [5, 0], [5, 5]], 'one corner when the ways allow it');
+    var under = check(m.elbowRoute([5, -5], [1, 0], [0, 1], 1, 2), 'under');
+    t.same(under, [[0, 0], [2.5, 0], [2.5, -7], [5, -7], [5, -5]], 'or it goes past the end to come in the way it faces');
+    var down = check(m.elbowRoute([4, 10], [0, 1], [0, 1], 1, 2), 'down');
+    t.same(down, [[0, 0], [0, 5], [4, 5], [4, 10]], 'the same when it leaves along y');
+
+    // Round corners: a quadratic in the corner of each right angle, no rounder than the pieces allow
+    t.equal(across.length, 4);
+    var bus = m.elbowRoute([10, 4], [1, 0], [1, 0], 1, 2);
+    t.equal(bus.corners.length, 2);
+    near(t, bus.long, 5 - 1 + 4 - 2 + 5 - 1 + 2 * 1.6232, 'as long as its pieces and its corners', 1e-3);
+    var mid = bus.at(bus.corners[0].from + (bus.corners[0].to - bus.corners[0].from) / 2);
+    near(t, Math.hypot(mid[0] - 4.75, mid[1] - 0.25), 0, 'the middle of a corner is halfway from its point to the middle of its ends', 1e-9);
+    var tight = m.elbowRoute([10, 1], [1, 0], [1, 0], 5, 2);
+    near(t, tight.corners[0].to - tight.corners[0].from, 0.5 * 1.6232, 'a corner no bigger than half the piece between two corners', 1e-3);
+    var sharp = m.elbowRoute([10, 4], [1, 0], [1, 0], 0, 2);
+    near(t, sharp.long, 14, 'a radius of 0: sharp corners');
+    t.end();
+  });
+});
+
+test('a link through points runs from border to border through them, with round corners', function (t) {
+  return Promise.all([arrows, shapes, links]).then(function (loaded) {
+    var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS, L = loaded[2];
+    var a = {x: 0, y: 0, kind: K.rect, hx: 10, hy: 5, corner: 0};
+    var b = {x: 100, y: 40, kind: K.rect, hx: 10, hy: 5, corner: 0};
+    var path = L.pathOf({through: [[30, 0], [30, 40]]}, 'linkPath', 4, []);
+    var cut = m.cutLink(a, b, 0, 10, 2, 0, path, 4, [[30, 0], [30, 40]]);
+    t.same([cut.x1, cut.y1, cut.x2, cut.y2], [10, 0, 90, 40], 'it leaves its from node toward the first point, and comes to its to node from the last');
+    var corners = cut.route.filter(function (piece) { return piece[0] === 'Q'; });
+    t.same(corners.map(function (piece) { return [piece[1], piece[2]]; }), [[30, 0], [30, 40]], 'turning at each point');
+    near(t, corners[0][3], 30, 'round: each corner ends a radius past its point', 1e-9);
+    near(t, corners[0][4], 4, '', 1e-9);
+    var headed = m.cutLink(a, b, A.to, 10, 2, 0, path, 4, [[30, 0], [30, 40]]);
+    t.same([headed.heads[0][0], headed.heads[0][1]], [90, 40], 'a head touches the border');
+    near(t, headed.x2, 80, 'the line stops at its base');
+    var none = m.cutLink(a, b, 0, 10, 2, 0, L.pathOf({through: []}, 'linkPath', 4, []), 4, []);
+    near(t, Math.hypot(none.x2 - none.x1, none.y2 - none.y1), Math.hypot(100, 40) - 2 * 10 * Math.hypot(100, 40) / 100, 'no points: straight from border to border', 1e-6);
+    var route = m.roundRoute([[0, 0], [10, 0], [10, 4], [20, 4]], 1, function (p) { return p; });
+    var bus = m.elbowRoute([20, 4], [1, 0], [1, 0], 1, 2);
+    near(t, route.long, bus.long, 'the same route as an elbow through the same points', 1e-9);
+    var sharp = m.roundRoute([[0, 0], [10, 0, 0], [10, 4, -1], [20, 4]], 1, function (p) { return p; });
+    // (a right angle of radius 1 is 1.6232 long, where the sharp one goes 2)
+    near(t, sharp.long - route.long, 2 - 1.6232, 'a corner may ask its own radius: 0 is sharp, the other keeps the link\'s', 1e-9);
+    near(t, sharp.corners[0].to - sharp.corners[0].from, 0, 'a sharp corner takes no length of its own', 1e-9);
+    t.ok(/void throughRoute\(vec3 origin, vec3 depth, vec2 q, float first, float count, float radius\)/.test(m.LINK_SPAN) && /elbowShape\(radius\);/.test(m.LINK_SPAN), 'the shaders build it as they build an elbow');
+    t.end();
+  });
+});
+
+test('a curve or an elbow leaves and enters its nodes along the way the link mostly runs', function (t) {
+  return Promise.all([arrows, shapes, links]).then(function (loaded) {
+    var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS, L = loaded[2];
+    // Two boxes, the second right of the first and lower in the picture (y down)
+    var a = {x: 0, y: 0, kind: K.rect, hx: 10, hy: 5, corner: 0.25};
+    var b = {x: 100, y: 40, kind: K.rect, hx: 10, hy: 5, corner: 0.25};
+    var elbow = m.cutLink(a, b, 0, 10, 2, 0, L.pathOf('elbow'), 4);
+    t.same([elbow.x1, elbow.y1, elbow.x2, elbow.y2], [10, 0, 90, 40], 'from the middle of the side of one to that of the other');
+    t.ok(elbow.route.some(function (piece) { return piece[0] === 'Q'; }), 'with round corners');
+    near(t, elbow.route[0][1], 46, 'the first corner starts its radius before the bend halfway');
+    var headed = m.cutLink(a, b, A.to, 10, 2, 0, L.pathOf('elbow'), 4);
+    t.same([headed.heads[0][0], headed.heads[0][1]], [90, 40], 'a head touches the border');
+    near(t, headed.heads[0][3] + headed.heads[0][5], 80, 'and comes in level, as the last piece runs');
+    near(t, headed.x2, 80, 'the line stops at its base');
+    var tall = m.cutLink(a, {x: 30, y: 100, kind: K.rect, hx: 10, hy: 5, corner: 0.25}, 0, 10, 2, 0, L.pathOf('elbow'), 4);
+    t.same([tall.x1, tall.y1, tall.x2, tall.y2], [0, 5, 30, 95], 'a link that runs mostly down leaves the bottom and comes in at the top');
+    var curve = m.cutLink(a, b, 0, 10, 2, 0, L.pathOf('curve'));
+    t.same([curve.x1, curve.y1, curve.x2, curve.y2], [10, 0, 90, 40], 'a curve leaves and enters at the same points');
+    t.same([curve.curve[1], curve.curve[3]], [0, 40], 'level, the way the ends face');
+    t.same([curve.curve[0], curve.curve[2]], [50, 50], 'half as far as the other end lies along that way: an S that never overshoots its ends');
+    var close = m.cutLink(a, {x: 30, y: 0, kind: K.rect, hx: 10, hy: 5, corner: 0.25}, 0, 10, 2, 0, L.pathOf('curve'));
+    t.same([close.curve[0], close.curve[2]], [22, 8], 'and at least 12 pixels, so the way it leaves shows');
+    t.ok(/q1 = q0 \+ way0 \* curveReach\(gone, face0, least\)/.test(m.LINK_SPAN) && /q2 = q3 \+ way1 \* curveReach\(-gone, face1, least\)/.test(m.LINK_SPAN), 'the shaders reach out the same way');
+    t.ok(/pastDrawing\(at\.xy \+ curveReach\(run, face, stub\)/.test(m.LINK_SPAN), 'and the choice of ends measures that reach');
+    t.end();
+  });
+});
+
 test('a link is cut at the borders of the nodes it points at', function (t) {
   return Promise.all([arrows, shapes]).then(function (loaded) {
     var m = loaded[0], K = loaded[1].KINDS, A = m.ARROWS;
@@ -91,7 +246,13 @@ test('a link is cut at the borders of the nodes it points at', function (t) {
     var box = {x: 100, y: 0, kind: K.rect, hx: 10, hy: 4, corner: 0.25};
 
     var plain = m.cutLink(disc, box, 0, 10, 2);
-    t.same([plain.x1, plain.y1, plain.x2, plain.y2, plain.heads.length], [0, 0, 100, 0, 0], 'no head: from middle to middle');
+    near(t, plain.x1, 5, 'no head: from border to border too');
+    near(t, plain.x2, 90, 'to the border of the box');
+    t.same([plain.y1, plain.y2, plain.heads.length], [0, 0, 0]);
+    var apart = m.cutLink(disc, box, 0, 10, 2, 3);
+    near(t, apart.x1, 8, 'a gap leaves room at each end');
+    near(t, apart.x2, 87, 'both of them');
+    t.equal(m.cutLink(disc, {x: 12, y: 0, kind: K.rect, hx: 10, hy: 4, corner: 0}, 0, 10, 2), null, 'nodes that overlap show no link');
 
     var to = m.cutLink(disc, box, A.to, 10, 2);
     near(t, to.x1, 5, 'it starts at the border of its first node');
@@ -126,6 +287,11 @@ test('a link is cut at the borders of the nodes it points at', function (t) {
     t.equal(m.cutLink(disc, {x: 12, y: 0, kind: K.rect, hx: 10, hy: 4, corner: 0}, A.both, 10, 2), null, 'nodes that overlap leave nothing of the link');
     t.equal(m.cutLink(disc, disc, A.to, 10, 2), null, 'and so do two nodes on one spot');
     t.ok(/linkEnds/.test(m.LINK_ENDS), 'the shader has the same rules');
+    // Which of a node's ends a link takes is up to the shaders (pictures join nodes): a few pairs
+    // are all tried, and a link that goes around its nodes stays inside the drawing's box
+    t.ok(/pairs <= 16\.0/.test(m.LINK_SPAN), 'up to 16 pairs of ends are all tried');
+    t.ok(/end0 = onEndLine\(from\.xyz, end0/.test(m.LINK_SPAN), 'an end that is a line is its point nearest the other end');
+    t.ok(/pastDrawing\(at\.xy/.test(m.LINK_SPAN) && /uniform vec4 drawing/.test(m.LINK_SPAN), 'a pair that reaches past the drawing costs more');
     t.end();
   });
 });
@@ -170,9 +336,19 @@ test('a picture has the heads, and the SVG draws them', function (t) {
     var positionOf = function (node) { return place[node.id]; };
 
     var plain = m.createPicture(graph, positionOf, options);
-    t.equal(plain.links[0].heads, undefined, 'without linkArrow a link is a line');
-    t.equal(plain.links[0].x2, 150);
+    t.same(plain.links[0].heads, [], 'without linkArrow a link is a line');
+    t.equal(plain.links[0].x2, 145, 'that ends at the border too');
+    var spaced = m.createPicture(graph, positionOf, Object.assign({linkGap: 3, linkDash: [4, 2], linkWidth: function (link) { return link.toId === 'c' ? {scene: 3} : 1; }}, options));
+    t.equal(spaced.links[0].x2, 142, 'a gap at each end');
+    t.same([spaced.links[0].width, spaced.links[1].width], [1, 3], 'widths per link, in pixels or scene units');
+    t.ok(/stroke-width="3" stroke-dasharray="4 2"/.test(m.pictureToSVG(spaced)), 'the SVG has the widths and the dashes');
+    var bent = m.createPicture(graph, positionOf, Object.assign({linkPath: function (link) { return link.toId === 'b' ? [[0.5, 0.25]] : null; }}, options));
+    t.ok(bent.links[0].curve && !bent.links[1].curve, 'a link that bends has a curve, a straight one has none');
+    t.ok(/<path d="M[^"]*C[^"]*"\/>/.test(m.pictureToSVG(bent)) && /<path d="M[^"]*L[^"]*"\/>/.test(m.pictureToSVG(bent)), 'the SVG draws a cubic and a line');
     t.notOk(/polygon/.test(m.pictureToSVG(plain)));
+    var aside = function (node) { return node.id === 'c' ? {x: 160, y: 100} : place[node.id]; };
+    var elbows = m.createPicture(graph, aside, Object.assign({linkPath: 'elbow', linkCorner: 8}, options));
+    t.ok(elbows.links[1].route && /<path d="M[^"]*Q[^"]*"\/>/.test(m.pictureToSVG(elbows)), 'an elbow is lines and corners');
 
     var drawn = m.createPicture(graph, positionOf, Object.assign({linkArrow: true}, options));
     var first = drawn.links[0], second = drawn.links[1];
@@ -188,7 +364,7 @@ test('a picture has the heads, and the SVG draws them', function (t) {
     t.equal(sized.links[0].heads.length, 2);
     near(t, sized.links[0].x1, 75, 'a head of the size that was asked for');
     var some = m.createPicture(graph, positionOf, Object.assign({linkArrow: function (link) { return link.toId === 'c' && 'from'; }}, options));
-    t.equal(some.links[0].heads, undefined, 'a function chooses the links');
+    t.same(some.links[0].heads, [], 'a function chooses the links');
     near(t, some.links[1].heads[0][1], 55, 'and the end');
 
     // Nodes that overlap leave nothing of the link between them

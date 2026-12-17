@@ -34,7 +34,8 @@ const planePoint = [0, 0, 0], stepX = [0, 0, 0], stepY = [0, 0, 0];
  * - optional `shapes`: two numbers per row, a disc's diameter and 0 or a box's width and height
  *   (as collectNodes() gives them). Without it every node is a disc;
  * - optional `kinds`: the outline of each row (KINDS of shapes.js; without it a node with sides
- *   is a box), and `corner`, the view's `nodeCorner` (without it boxes have square corners);
+ *   is a box), and `corners`, the radius of each box's corners as a share of its shorter side
+ *   (without it boxes have square corners);
  * - `projector`: the camera of this frame (see math.js);
  * - optional, as the view draws the discs: `minPixels` (the smallest drawn diameter in pixels),
  *   `baseSize` (the size drawn `minPixels` wide; larger sizes grow by the square root) and
@@ -105,7 +106,7 @@ export function projectAll(state) {
   let m = projector.mvp, width = projector.width, height = projector.height;
   // NaN: behind the camera
   let xs = new Float32Array(count).fill(NaN), ys = new Float32Array(count).fill(NaN), visible = new Uint8Array(count);
-  let radius = new Float32Array(count);
+  let radius = new Float32Array(count), scale = new Float32Array(count);
   for (let i = 0, j = 0; i < count; ++i, j += D) {
     let x = pos[j], y = D > 1 ? pos[j + 1] : 0, z = D > 2 ? pos[j + 2] : 0;
     let w = m[3] * x + m[7] * y + m[11] * z + m[15];
@@ -114,10 +115,11 @@ export function projectAll(state) {
     let py = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * 0.5 * height;
     xs[i] = px;
     ys[i] = py;
-    radius[i] = sizes ? sizes[i] * 0.5 * projector.pixelsPerUnit(w) : 0;
+    scale[i] = projector.pixelsPerUnit(w);
+    radius[i] = sizes ? sizes[i] * 0.5 * scale[i] : 0;
     visible[i] = px >= 0 && py >= 0 && px <= width && py <= height ? 1 : 0;
   }
-  return {x: xs, y: ys, radius, onScreen: visible, width, height};
+  return {x: xs, y: ys, radius, scale, onScreen: visible, width, height};
 }
 
 // How many nodes depthNear() looks at, at most (every k-th of more)
@@ -330,7 +332,7 @@ export function boxHalf(state, row, pixelsPerUnit, out) {
 // its middle, y up (below 0 inside it)
 function boxDistance(state, row, x, y, box) {
   let kind = state.kinds ? state.kinds[row] : KINDS.rect;
-  return shapeDistance(kind, x, y, box.x, box.y, cornerRadius(kind, box.x, box.y, state.corner));
+  return shapeDistance(kind, x, y, box.x, box.y, cornerRadius(kind, box.x, box.y, state.corners ? state.corners[row] : 0));
 }
 
 // The smallest diameter in pixels the view draws a node of `size` at (the node shader's rule)

@@ -9,7 +9,10 @@ You can see it in action in the [live demo](https://anvaka.github.io/ngraph.forc
 out real graphs right in your browser, on the CPU or with the WebGPU add-on, and you can drop your
 own `.dot` or `.json` file there. I also made a
 [map of chess openings](https://anvaka.github.io/ngraph.forcelayout/chess.html) with it: 3,866 named
-openings, and each node is a board.
+openings, and each node is a board. The
+[schema page](https://anvaka.github.io/ngraph.forcelayout/schema.html) draws a database from its
+SQL, each table a box of its columns and each foreign key a link from row to row; paste your own
+`CREATE TABLE` statements there.
 
 The library uses quad tree to speed up computation of long-distance forces.
 
@@ -18,7 +21,8 @@ This repository is part of [ngraph family](https://github.com/anvaka/ngraph), an
 
 The layout only computes positions. To draw the graph you can use any renderer you like, or the
 [view module](modules/view) from this repository. There are a few more [add-on modules](modules)
-here: node sizes, a WebGPU engine and a good first placement. They are not on npm yet, and the
+here: node sizes, nodes made of marks, links that point one way, a WebGPU engine and a good first
+placement. They are not on npm yet, and the
 [modules page](modules) says how to use them today.
 
 # API

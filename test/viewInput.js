@@ -674,6 +674,63 @@ test('select: taps select, Shift adds, Cmd toggles, the background clears', func
   });
 });
 
+test('select: a copy takes the selected nodes when no text on the page is selected', function (t) {
+  return Promise.all([select, flags]).then(function (mods) {
+    var selectNodes = mods[0].default, f = mods[1];
+    var graph = createGraph();
+    graph.addLink('a', 'b');
+    var listeners = {}, said = [], fired = [];
+    var doc = {
+      selection: '',
+      activeElement: null,
+      body: {},
+      getSelection: function () { return this.selection; },
+      addEventListener: function (name, fn) { listeners[name] = fn; },
+      removeEventListener: function (name, fn) { if (listeners[name] === fn) delete listeners[name]; }
+    };
+    var canvas = {ownerDocument: doc};
+    doc.activeElement = canvas;
+    function attach(options) {
+      return selectNodes.attach({
+        graph: graph, flags: f.createFlags(function () {}),
+        input: {add: function () {}, cancel: function () {}},
+        scene: {getDrawContext: function () { return {canvas: canvas}; }},
+        labelOf: function (node) { return 'node ' + node.id; },
+        get: function (name) { return name === 'announce' ? function (text) { said.push(text); } : null; },
+        emit: function (name, fields) { fired.push(name); return Object.assign({defaultPrevented: false}, fields); }
+      }, options);
+    }
+    function copy() {
+      var e = {data: null, prevented: false, clipboardData: {setData: function (type, text) { e.data = [type, text]; }}, preventDefault: function () { this.prevented = true; }};
+      listeners.copy(e);
+      return e;
+    }
+    var api = attach({});
+    t.equal(copy().data, null, 'nothing selected: the page copies as it would');
+    api.set(['a', 'b']);
+    var e = copy();
+    t.same(e.data, ['text/plain', 'node a\nnode b'], 'the labels, one a line');
+    t.ok(e.prevented);
+    t.same(said, ['Copied 2 nodes.']);
+    t.ok(fired.indexOf('copy') >= 0, 'fires copy');
+    doc.selection = 'some words';
+    t.equal(copy().data, null, 'text selected on the page goes first');
+    doc.selection = '';
+    doc.activeElement = {tagName: 'INPUT'};
+    t.equal(copy().data, null, 'so does a field');
+    doc.activeElement = canvas;
+    api.dispose();
+    t.notOk(listeners.copy, 'dispose stops listening');
+
+    api = attach({copy: function (nodes) { return nodes.map(function (node) { return node.id.toUpperCase(); }).join(','); }});
+    api.set(['b']);
+    t.same(copy().data, ['text/plain', 'B'], 'the page says what to copy');
+    api.dispose();
+    attach({copy: false});
+    t.notOk(listeners.copy, 'copy: false leaves copying to the page');
+  });
+});
+
 test('select: a long press on the background starts a box for any pointer, without Shift it replaces', function (t) {
   return Promise.all([select, flags]).then(function (mods) {
     var selectNodes = mods[0].default, f = mods[1];
@@ -875,6 +932,21 @@ test('placeLabels: spacing keeps the nodes of labels apart, wider than tall', fu
     t.equal(m.placeLabels(near, options).length, 2, 'forced');
     // Without spacing, as before
     t.equal(m.placeLabels(row, {width: 800, height: 600, gap: 3, padding: 2}).length, 5);
+  });
+});
+
+test('placeLabels: a label over its node goes over the node\'s name, growing from it as the name sits', function (t) {
+  return place.then(function (m) {
+    var options = {width: 400, height: 300, gap: 3, padding: 2};
+    // No name: over the middle
+    var placed = m.placeLabels([{row: 0, x: 200, y: 150, radius: 30, width: 60, height: 16, over: true}], options);
+    t.same([placed[0].anchor, placed[0].x, placed[0].y], ['over', 170, 142]);
+    // A name flush left at the top (t 0): the label's left edge at the name's, its middle on the name's
+    placed = m.placeLabels([{row: 0, x: 200, y: 150, radius: 30, width: 60, height: 16, over: true, name: {x: -25, y: -20, t: 0}}], options);
+    t.same([placed[0].x, placed[0].y], [175, 122]);
+    // A centred name (t 0.5) grows both ways
+    placed = m.placeLabels([{row: 0, x: 200, y: 150, radius: 30, width: 60, height: 16, over: true, name: {x: 0, y: -20, t: 0.5}}], options);
+    t.same([placed[0].x, placed[0].y], [170, 122]);
   });
 });
 

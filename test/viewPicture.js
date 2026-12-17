@@ -53,8 +53,10 @@ test('picture: nodes, links and colors as the style module gives them, fitted to
     t.equal(across.color, '#ffffff', 'a link between groups is neutral');
     t.ok(across.opacity < inside.opacity, 'and fainter');
     t.ok(inside.opacity > 0.3, 'a few links are drawn bright');
-    t.equal(inside.x1, byId.a.x);
-    t.equal(inside.y2, byId.b.y);
+    // (from border to border: the link leaves a's disc toward b, and reaches b's)
+    var length = Math.hypot(byId.b.x - byId.a.x, byId.b.y - byId.a.y);
+    t.ok(Math.abs(Math.hypot(inside.x1 - byId.a.x, inside.y1 - byId.a.y) - byId.a.radius) < 1e-6, 'a link starts at its node\'s border');
+    t.ok(Math.abs(Math.hypot(inside.x2 - inside.x1, inside.y2 - inside.y1) - (length - byId.a.radius - byId.b.radius)) < 1e-6, 'and ends at the other\'s');
   });
 });
 

@@ -48,15 +48,19 @@ export function packPositions(pos, D, n, out) {
  * the names in shapes.js; without one a number is a disc and a pair is a box.
  *
  * Returns {colors: Uint32Array, sizes: Float32Array, shapes: Float32Array, kinds: Float32Array,
- * nodes, maxSize, boxed, extent} with one entry per body: `nodes[row]` is the graph's node of
- * that row. `shapes` has two numbers per row: a dot's diameter and 0, or a box's width and
- * height. `kinds[row]` is the outline drawn there (KINDS of shapes.js). `sizes[row]` is the
+ * corners: Float32Array, nodes, maxSize, boxed, extent} with one entry per body: `nodes[row]`
+ * is the graph's node of that row. `shapes` has two numbers per row: a dot's diameter and 0, or
+ * a box's width and height. `kinds[row]` is the outline drawn there (KINDS of shapes.js), and
+ * `corners[row]` the radius of a box's corners as a share of its shorter side (`corner`: a
+ * number or `node => number`, as the view's `nodeCorner`). `sizes[row]` is the
  * diameter of the circle that holds the node (a dot's own, a box's diagonal), `maxSize` the
  * largest of them, `boxed` how many nodes have a width and a height, `cornered` how many dots
  * are not discs, and `extent` the largest half width and half height of any node.
  */
-export function collectNodes(graph, layout, color, size, defaultColor, shape) {
+export function collectNodes(graph, layout, color, size, defaultColor, shape, corner = 0.25) {
   let count = layout.simulator.store.n;
+  let cornerOf = typeof corner === 'function' ? corner : () => corner;
+  let corners = new Float32Array(count);
   let colors = new Uint32Array(count);
   let sizes = new Float32Array(count);
   let shapes = new Float32Array(2 * count);
@@ -69,6 +73,7 @@ export function collectNodes(graph, layout, color, size, defaultColor, shape) {
     let own = size(node);
     let width, height;
     kinds[row] = kindOf(shape ? shape(node) : undefined, isBox(own));
+    corners[row] = Math.min(Math.max(+cornerOf(node) || 0, 0), 0.5);
     if (isBox(own)) {
       width = Math.max(+own[0] || 0, 0);
       height = Math.max(+own[1] || 0, 0);
@@ -90,7 +95,7 @@ export function collectNodes(graph, layout, color, size, defaultColor, shape) {
     if (width > 2 * extentX) extentX = width / 2;
     if (height > 2 * extentY) extentY = height / 2;
   });
-  return {colors, sizes, shapes, kinds, nodes, maxSize, boxed, cornered, extent: {x: extentX, y: extentY}};
+  return {colors, sizes, shapes, kinds, corners, nodes, maxSize, boxed, cornered, extent: {x: extentX, y: extentY}};
 }
 
 /** Whether a node's size is a box, `[width, height]`, and not the diameter of a dot */
@@ -103,15 +108,24 @@ export function isBox(size) {
  * link colors. `color(link)` gives a link's color; 0 (or none) means `defaultColor`. With
  * `arrow(link)` (a number of ARROWS, see arrows.js) also `arrows`, a float per link, and
  * `heads`: which ends any link has a head at (bit 1: where links point, bit 2: where they start).
+ * With `look(link, out, at)` (see links.js) also `looks`, four floats per link. With
+ * `end(link, places, at)` (index.js) also `places`: where each end of a link is, four floats per
+ * link. With `path(link, out, at)` (linkPaths() of links.js) also `paths`, four floats per link.
+ * `links`: the links in that order.
  */
-export function collectEdges(graph, layout, color, defaultColor, arrow) {
+export function collectEdges(graph, layout, color, defaultColor, arrow, look, end, path) {
   let count = graph.getLinksCount();
   let ends = new Float32Array(count * 2);
   let colors = new Uint32Array(count);
   let arrows = arrow ? new Float32Array(count) : null;
+  let looks = look ? new Float32Array(count * 4) : null;
+  let places = end ? new Float32Array(count * 4) : null;
+  let paths = path ? new Float32Array(count * 4) : null;
+  let links = new Array(count);
   let heads = 0;
   let k = 0;
   graph.forEachLink(link => {
+    links[k] = link;
     ends[2 * k] = layout.getBody(link.fromId).index;
     ends[2 * k + 1] = layout.getBody(link.toId).index;
     colors[k] = (color && color(link)) || defaultColor;
@@ -119,8 +133,15 @@ export function collectEdges(graph, layout, color, defaultColor, arrow) {
       arrows[k] = arrow(link);
       heads |= arrows[k];
     }
+    if (looks) look(link, looks, 4 * k);
+    if (places) end(link, places, 4 * k);
+    if (paths) path(link, paths, 4 * k);
     k += 1;
   });
   // Links can be fewer than getLinksCount() says while a graph change is in flight
-  return {ends: ends.subarray(0, 2 * k), colors: colors.subarray(0, k), arrows: arrows && arrows.subarray(0, k), heads, count: k};
+  return {
+    ends: ends.subarray(0, 2 * k), colors: colors.subarray(0, k), arrows: arrows && arrows.subarray(0, k),
+    looks: looks && looks.subarray(0, 4 * k), places: places && places.subarray(0, 4 * k), paths: paths && paths.subarray(0, 4 * k), heads, count: k,
+    links: k < count ? links.slice(0, k) : links
+  };
 }

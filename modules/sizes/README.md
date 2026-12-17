@@ -67,6 +67,13 @@ view.use(nameNodes);
   half of the room. A layout of points that gets sizes starts from the right scale then.
 * `springs`, `charge` (true): `false` leaves out the springs between borders (1 above), or the
   larger charges (2).
+* `room(node)`: the box that no other node may cover, when that is more than the node's size:
+  `[lowest x, lowest y, highest x, highest y]` from the node's position (in 3D
+  `[x0, y0, z0, x1, y1, z1]`), or nothing for the node's size. A disc with its name under it
+  has a room as wide as the name and as high as both, below the disc's middle. The springs still
+  end at the border of the node's size, where the links end, and the push, `separate()` and
+  `spread()` keep the rooms apart, along the line between the middles of the rooms. The view's
+  `nodeMarks()` gives a node's room from the marks it is made of.
 * `pairs` (`'auto'`): how the CPU finds the nodes that are close, for the push. The push is a
   pair formula either way, so another engine (WebGPU) runs it whatever this says, and the
   layout stays on that engine.
@@ -87,6 +94,32 @@ It returns an object with these methods:
 * `overlaps()`: the number of pairs that overlap or are closer than the margin.
 * `refresh()`: reads the sizes of all nodes again, after they changed.
 * `spread()`: see the option. Returns how many times farther apart the nodes are now.
+* `turn(frame, { gain })`: turns the drawing about its middle to the angle at which it shows
+  largest in a frame of that shape (`width / height`, or `[width, height]`), and separates the
+  nodes again. A force layout has no up, so a drawing that settled wide stands up on a phone held
+  upright. Only the positions turn: boxes and rooms stay level, so names still read, and a
+  settled layout stays settled, because springs and repulsion don't change with a turn. It turns
+  only when that shows the drawing at least `gain` (1.1) times larger, and not in 3D (the camera
+  can turn there) or with pinned nodes. Returns the angle in radians. A layout whose links point
+  one way ([flow](../flow)) doesn't need it: give the flow the screen's long side instead.
+
+  ``` js
+  while (!layout.step());
+  sizes.turn([canvas.clientWidth, canvas.clientHeight]);
+  ```
+* `pack(frame, { gap })`: brings together the parts of the graph that no link joins (its
+  connected components). A force layout pushes them apart without end, so the files of a code
+  base whose folders don't import each other settle as islands a screen apart. Each part moves as
+  a whole and keeps its shape. They go in rows, the tallest first, left to right and top to
+  bottom, `gap` apart (the layout's spring length), in the row width that shows them largest in a
+  frame of that shape (`width / height`, or `[width, height]`; 1 without it). Not in 3D or with
+  pinned nodes. Returns the number of parts it packed, 0 when it moved nothing.
+
+  ``` js
+  while (!layout.step());
+  sizes.turn([canvas.clientWidth, canvas.clientHeight]);
+  sizes.pack([canvas.clientWidth, canvas.clientHeight]);
+  ```
 * `pairs()`: `'grid'` or `'levels'`, the form of the push now.
 * `dispose()`: takes the module out of the layout.
 
@@ -107,7 +140,9 @@ The springs, the charges and the push are formulas of the simulator:
   direction. A disc next to a box counts as the box around it.
 
 The module adds body columns `sizeHalf` (half of every side, D numbers), `sizeRound` (1 for a
-disc), `sizeSide` and `sizeCharge`.
+disc), `sizeSide` and `sizeCharge`. With rooms it adds `roomHalf` (half of every side of the
+room), `roomShift` (where the room's middle is from the node's position) and `roomRound` (1 when
+the room is the node's disc), and the push is the same formula between the rooms.
 
 `separate()` works in sweeps. Nodes that overlap, directly or through others, are a clump. A
 clump of three or more grows about its center, along each axis by what its pairs need on

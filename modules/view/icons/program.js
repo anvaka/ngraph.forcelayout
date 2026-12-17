@@ -12,6 +12,23 @@ import {POSITION_OF, NODE_SIDES, FOG, uprightOf} from '../programs.js';
 /** Floats per node: where its icon is in the atlas (4), then its width, height, lift and tone */
 export const STRIDE = 8;
 
+/**
+ * GLSL: how much of a picture of the atlas shows at `uv`, its part of the atlas `box` (left,
+ * top, right, bottom). Nothing in the outer pixel of its quad: there, a smaller level of the
+ * texture's mipmaps mixes in the picture of the next cell (the MARGIN of layout.js keeps them
+ * apart at full size only). Needs GL_OES_standard_derivatives; without it all shows.
+ */
+export const EDGE_MASK = `
+  float edgeMask(vec2 uv, vec4 box) {
+  #ifdef GL_OES_standard_derivatives
+    vec2 inner = min(uv - box.xy, box.zw - uv) / max(fwidth(uv), vec2(1e-9));
+    return clamp(2.0 * min(inner.x, inner.y) - 1.0, 0.0, 1.0);
+  #else
+    return 1.0;
+  #endif
+  }
+`;
+
 // (The shaders are put together when a program is made, so a page that draws no icons, and
 // whose bundler sees that, carries none of their text.)
 const vertex = () => `
@@ -43,6 +60,7 @@ const vertex = () => `
   attribute vec4 place;
 
   varying vec2 vUv;
+  varying vec4 vBox;
   varying vec4 vInk;
   varying float vOwn;
 
@@ -80,6 +98,7 @@ const vertex = () => `
     gl_Position = modelViewProjection * vec4(middle + side * local.x + top * local.y, 1.0);
     // The atlas's rows go down, the icon's go up
     vUv = vec2(mix(uv.x, uv.z, point.x + 0.5), mix(uv.w, uv.y, point.y + 0.5));
+    vBox = uv;
 
     float pointed = isPointed(flags);
     float selected = hasFlag(flags, 2.0);
@@ -96,16 +115,20 @@ const vertex = () => `
   }`;
 
 const fragment = () => `
+  #extension GL_OES_standard_derivatives : enable
   precision highp float;
   uniform sampler2D atlas;
   varying vec2 vUv;
+  varying vec4 vBox;
   varying vec4 vInk;
   varying float vOwn;
+  ${EDGE_MASK}
   void main() {
     // (color times alpha: what is around an icon's edge is no color at all, not black)
     vec4 texel = texture2D(atlas, vUv);
-    if (texel.a <= 0.0) discard;
-    gl_FragColor = vec4(mix(vInk.rgb, texel.rgb / texel.a, vOwn), texel.a * vInk.a);
+    float alpha = texel.a * edgeMask(vUv, vBox);
+    if (alpha <= 0.0) discard;
+    gl_FragColor = vec4(mix(vInk.rgb, texel.rgb / texel.a, vOwn), alpha * vInk.a);
   }`;
 
 export function createIconProgram(gl, instancing) {

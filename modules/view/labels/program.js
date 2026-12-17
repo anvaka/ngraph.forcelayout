@@ -6,7 +6,7 @@ import {createProgram, createBuffer} from '../gl.js';
 import {POSITION_OF} from '../programs.js';
 
 // Floats per label (see LabelBuffer in labels.js)
-export const STRIDE = 13;
+export const STRIDE = 18;
 
 const VERTEX = `
   precision highp float;
@@ -23,17 +23,25 @@ const VERTEX = `
   uniform vec2 rings;
   ${POSITION_OF}
   attribute vec2 corner; // per vertex, 0..1
-  // row, diameter in scene units, side (0 right, 1 left, 2 above, 3 below), and the text's tone
+  // row, diameter in scene units, side (0 right, 1 left, 2 above, 3 below, 4 over its middle), and the text's tone
   // (0 to 1), or below 0 for a label in front: -1 at its own place, -2 over the others on a plate
   attribute vec4 node;
   attribute vec2 box;    // width, height in CSS pixels
   attribute vec4 uv;     // the image in the atlas: left, top, right, bottom
   attribute vec3 fade;   // start (seconds), alpha at the start, alpha at the end
+  // Over its node's name: the point of the name that stays put (scene units from the node's
+  // middle, y up) and how far along the label's width it is (0.5 and 0 0: the node's middle),
+  // and the name's width and height (scene units)
+  attribute vec3 name;
+  attribute vec2 nameSize;
 
   varying vec2 vUv;
   varying float vAlpha;
   varying float vTone;
   varying float vFront;
+  varying float vPlate;
+  varying vec2 vLocal;
+  varying vec4 vName;
   void main() {
     vec4 position = positionOf(node.x);
     vec4 clip = modelViewProjection * vec4(position.xyz, 1.0);
@@ -60,7 +68,8 @@ const VERTEX = `
     if (node.z < 0.5) origin = center + vec2(r, -0.5 * size.y);
     else if (node.z < 1.5) origin = center + vec2(-r - size.x, -0.5 * size.y);
     else if (node.z < 2.5) origin = center + vec2(-0.5 * size.x, r);
-    else origin = center + vec2(-0.5 * size.x, -r - size.y);
+    else if (node.z < 3.5) origin = center + vec2(-0.5 * size.x, -r - size.y);
+    else origin = center + vec2(name.x * scale - name.z * size.x, name.y * scale - 0.5 * size.y);
     // On whole device pixels, so the image maps texel to pixel
     origin = floor(origin + 0.5);
     vec2 at = origin + corner * size;
@@ -76,6 +85,14 @@ const VERTEX = `
     // over the others (-2) is at full brightness on a plate (vTone -1)
     vTone = node.w < -1.5 ? -1.0 : front > 0.5 || isPointed(flags) + hasFlag(flags, 2.0) > 0.5 ? 1.0 : node.w;
     vFront = front;
+    vPlate = node.w < -1.5 ? 1.0 : 0.0;
+    // A label over its node's name takes its place: it hides the name, too small to read here,
+    // on a plate of the name's own box (device pixels in the label's box), and leaves the rest
+    // of the node (its border, its rules) as it is
+    vLocal = corner * size;
+    vec2 named = node.z > 3.5 ? nameSize * scale : vec2(0.0);
+    vec2 nameFrom = vec2(name.z * (size.x - named.x), 0.5 * (size.y - named.y));
+    vName = vec4(nameFrom, nameFrom + named);
   }`;
 
 const FRAGMENT = `
@@ -87,12 +104,15 @@ const FRAGMENT = `
   varying float vAlpha;
   varying float vTone;
   varying float vFront;
+  varying float vPlate;
+  varying vec2 vLocal;
+  varying vec4 vName;
   void main() {
     // Premultiplied: red is the text's coverage, green the halo's where the text isn't
     vec4 texel = texture2D(atlas, vUv);
     float text = texel.r;
     // A label over the others sits on a plate: its whole box in the halo's color
-    float plate = vTone < 0.0 ? 1.0 : 0.0;
+    float plate = max(vPlate, step(vName.x, vLocal.x) * step(vLocal.x, vName.z) * step(vName.y, vLocal.y) * step(vLocal.y, vName.w));
     // A label in front at its own place knocks out what is under its text with a full halo (its
     // node's lit links are brighter than a resting halo hides), and leaves the rest of the drawing
     float haloAlpha = vFront > 0.5 ? 1.0 : haloColor.a;
@@ -108,7 +128,7 @@ const FRAGMENT = `
 const QUAD = new Float32Array([0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0]);
 
 export function createLabelProgram(gl, instancing) {
-  let info = createProgram(gl, VERTEX, FRAGMENT, ['corner', 'node', 'box', 'uv', 'fade'], [
+  let info = createProgram(gl, VERTEX, FRAGMENT, ['corner', 'node', 'box', 'uv', 'fade', 'name', 'nameSize'], [
     'modelViewProjection', 'positions', 'positionsSize', 'resolution', 'pixelRatio', 'gap', 'time',
     'fadeDuration', 'dimAlpha', 'pointedSize', 'selectedSize', 'rings', 'atlas', 'textColor', 'haloColor'
   ]);
@@ -167,9 +187,11 @@ export function createLabelProgram(gl, instancing) {
       perInstance(a.box, 2, stride, 4 * 4);
       perInstance(a.uv, 4, stride, 6 * 4);
       perInstance(a.fade, 3, stride, 10 * 4);
+      perInstance(a.name, 3, stride, 13 * 4);
+      perInstance(a.nameSize, 2, stride, 16 * 4);
       gl.disable(gl.DEPTH_TEST);
       instancing.drawArraysInstancedANGLE(gl.TRIANGLES, 0, 6, look.count);
-      [a.corner, a.node, a.box, a.uv, a.fade].forEach(location => {
+      [a.corner, a.node, a.box, a.uv, a.fade, a.name, a.nameSize].forEach(location => {
         instancing.vertexAttribDivisorANGLE(location, 0);
         gl.disableVertexAttribArray(location);
       });

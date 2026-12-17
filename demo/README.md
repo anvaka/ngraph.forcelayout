@@ -25,6 +25,12 @@ The map's layout is computed ahead of time, so the page shows it at once.
 `public/graphs/data/chess-openings.layout.json`. Run it again after the openings or
 `src/chess/shape.js` change. Without the file the page runs the layout itself.
 
+A third page, `marks.html` (the code is in `src/marks/`), shows nodes made of several marks: a
+shape, texts and pictures, placed by the relations of the view's marks module. It has five looks
+on two small graphs, a network of what makes a city flood (icons drawn for the page) and a tree
+of 18 chess openings, and shows the code of the chosen look. `?look=` names the look in the
+address (`icon`, `pill`, `lines`, `badge`, `card`).
+
 
 ### Compiles and hot-reloads for development
 

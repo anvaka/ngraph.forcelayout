@@ -413,8 +413,208 @@ test('nodes that touch several others come to rest', function (t) {
   });
 });
 
+// A disc of `diameter` with a box under it (a name), from the node's position: [lowest x,
+// lowest y, highest x, highest y]. The name is `wide` across and `high` tall, `gap` below the disc
+function discAndName(diameter, wide, high, gap) {
+  var r = diameter / 2, w = Math.max(r, wide / 2);
+  return [-w, -r - gap - high, w, r];
+}
+
+// Pairs of rooms that are closer than the margin, over all pairs: rooms are boxes
+function roomOverlapsOf(layout, roomOf, margin) {
+  var count = 0;
+  var ids = [];
+  layout.graph.forEachNode(function (node) { ids.push(node); });
+  for (var i = 0; i < ids.length; ++i) {
+    for (var j = i + 1; j < ids.length; ++j) {
+      var a = layout.getNodePosition(ids[i].id), b = layout.getNodePosition(ids[j].id);
+      var ra = roomOf(ids[i]), rb = roomOf(ids[j]);
+      var apart = a.x + ra[2] + margin <= b.x + rb[0] || b.x + rb[2] + margin <= a.x + ra[0] ||
+        a.y + ra[3] + margin <= b.y + rb[1] || b.y + rb[3] + margin <= a.y + ra[1];
+      if (!apart) count++;
+    }
+  }
+  return count;
+}
+
+test('a room off the middle of a node keeps others out, and links still end at the node', function (t) {
+  return sizes.then(function (addSizes) {
+    // Two discs 4 across, one above the other: the discs are 6 apart and don't touch, but the
+    // name under the upper one, 10 wide and 3 high, covers the lower disc
+    var layout = pairLayout([0, 0], [0, 6]);
+    var room = function () { return discAndName(4, 10, 3, 1); };
+    var added = addSizes(layout, { size: function () { return 4; }, room: room, margin: 1, spread: false, separate: false });
+    var store = layout.simulator.store;
+    t.same(Array.from(store.roomHalf.subarray(0, 2)), [5, 4], 'half of the room: 10 by 8');
+    t.same(Array.from(store.roomShift.subarray(0, 2)), [0, -2], 'the middle of the room is under the disc');
+    t.equal(store.sizeRound[0], 1, 'the node itself is still a disc');
+    t.equal(added.overlaps(), 1, 'the name of the upper node covers the lower node');
+    var result = added.separate();
+    t.equal(result.overlaps, 0);
+    t.equal(added.overlaps(), 0);
+    t.equal(roomOverlapsOf(layout, room, 1), 0, 'the rooms are apart');
+    var a = layout.getNodePosition('a'), b = layout.getNodePosition('b');
+    // The upper room reaches 6 below its node, the lower one 2 above its own, and the margin is 1
+    t.ok(Math.abs(b.y - a.y) >= 9 - 1e-6, 'the upper node is above the name of the other: ' + (b.y - a.y));
+
+    // The push runs along the line between the middles of the rooms, also over levels
+    ['grid', 'levels'].forEach(function (pairs) {
+      var close = pairLayout([0, 0], [0.5, 6]);
+      addSizes(close, { size: function () { return 4; }, room: room, pairs: pairs, springs: false, charge: false, spread: false, separate: false });
+      close.simulator.store.force.fill(0);
+      close.step();
+      var s = close.simulator.store;
+      t.ok(s.pos[3] - s.pos[1] > 6, pairs + ': the nodes moved apart along y: ' + (s.pos[3] - s.pos[1]));
+    });
+
+    // Springs still run from border to border of the discs: a link of length 10 between two
+    // nodes whose rooms are wide puts the discs 4 + 10 apart, side by side
+    var springy = pairLayout([0, 0], [30, 0], { springLength: 10 });
+    addSizes(springy, { size: function () { return 4; }, room: function () { return discAndName(4, 6, 3, 1); }, charge: false, spread: false });
+    settle(springy);
+    t.ok(Math.abs(distance(springy) - 14) < 0.1, 'the spring is the part of the link between the discs: ' + distance(springy).toFixed(3));
+  });
+});
+
+test('a layout with rooms settles without overlaps, and nodes without a room keep their size', function (t) {
+  return sizes.then(function (addSizes) {
+    var graph = createGraph();
+    for (var i = 0; i < 30; ++i) {
+      graph.addLink(i, (i + 1) % 30);
+      graph.addLink(i, 'hub');
+    }
+    var layout = createLayout(graph);
+    var roomOf = function (node) { return node.id === 'hub' ? null : discAndName(6, 8 + (node.id % 4) * 6, 3, 1); };
+    var added = addSizes(layout, { size: function () { return 6; }, room: roomOf, margin: 1 });
+    var steps = settle(layout);
+    t.ok(steps < 5000, 'settled after ' + steps + ' steps');
+    t.equal(added.overlaps(), 0, 'no rooms overlap');
+    var boxOf = function (node) { return roomOf(node) || [-3, -3, 3, 3]; };
+    t.equal(roomOverlapsOf(layout, boxOf, 1), 0);
+    var store = layout.simulator.store;
+    var hub = layout.getBody('hub').index;
+    t.equal(store.roomRound[hub], 1, 'the hub has no room of its own: it is its disc');
+    t.equal(store.roomHalf[2 * hub], 3);
+
+    var fresh = function () { return pairLayout([0, 0], [10, 0]); };
+    t.throws(function () { addSizes(fresh(), { size: function () { return 6; }, room: 5 }); }, /room should be a function/);
+    t.throws(function () { addSizes(fresh(), { size: function () { return 6; }, room: function () { return [0, 0, 1]; } }); }, /lowest coordinates/);
+    t.throws(function () { addSizes(fresh(), { size: function () { return 6; }, room: function () { return [1, 0, 0, 1]; } }); }, /lowest to its highest/);
+  });
+});
+
 // What the WebGPU planner says about these stages is in modules/gpu/test/sizes.js: loading the
 // GPU module here would count its files in the coverage of this run.
+
+test('turn() stands a drawing up in a frame of its shape', function (t) {
+  return sizes.then(function (addSizes) {
+    // Three tables in a row: wide boxes, each with its name above it (a room off its middle)
+    var graph = createGraph();
+    graph.addLink(1, 2);
+    graph.addLink(2, 3);
+    var layout = createLayout(graph, { springLength: 10 });
+    var s = addSizes(layout, { size: function () { return [18, 10]; }, room: function () { return [-9, -5, 9, 9]; }, margin: 2 });
+    [[-40, -10], [0, 0], [40, 10]].forEach(function (p, i) { layout.setNodePosition(i + 1, p[0], p[1]); });
+    settle(layout);
+    // How many pixels a unit takes when the boxes are fitted into a frame
+    var scaleIn = function (width, height) {
+      var left = Infinity, right = -Infinity, low = Infinity, high = -Infinity;
+      graph.forEachNode(function (node) {
+        var p = layout.getNodePosition(node.id);
+        left = Math.min(left, p.x - 9); right = Math.max(right, p.x + 9);
+        low = Math.min(low, p.y - 5); high = Math.max(high, p.y + 9);
+      });
+      return Math.min(width / (right - left), height / (high - low));
+    };
+    // First it lies down along a wide screen, then it stands up on a phone
+    s.turn(900 / 640);
+    t.equal(s.turn([900, 640]), 0, 'a drawing that was turned to a frame stays in it');
+    var before = scaleIn(390, 792);
+    var angle = s.turn([390, 792]);
+    t.ok(Math.abs(angle) > 0.3, 'on a phone held upright it turns: ' + (angle * 180 / Math.PI).toFixed(0) + ' degrees');
+    t.ok(scaleIn(390, 792) > 1.5 * before, 'and shows larger: ' + before.toFixed(1) + ' to ' + scaleIn(390, 792).toFixed(1) + ' px a unit');
+    t.equal(s.overlaps(), 0, 'no boxes overlap after it');
+    t.equal(s.turn([390, 792]), 0, 'turned once, it stays');
+    t.ok(layout.step(), 'the springs and the repulsion did not change: the layout is still settled');
+
+    layout.pinNode(graph.getNode(1), true);
+    t.equal(s.turn([792, 390]), 0, 'a pinned node holds it');
+    t.throws(function () { s.turn(0); }, /shape of the frame/);
+    t.throws(function () { s.turn([390]); }, /shape of the frame/);
+
+    var deep = createGraph();
+    deep.addLink(1, 2);
+    var layout3 = createLayout(deep, { dimensions: 3 });
+    t.equal(addSizes(layout3, { size: function () { return 2; } }).turn(0.5), 0, 'in 3D the camera turns, not the layout');
+  });
+});
+
+test('pack() brings the parts of a graph together, each whole', function (t) {
+  return sizes.then(function (addSizes) {
+    // A chain, a pair and two lone nodes, a long way apart, as a force layout leaves them
+    var graph = createGraph();
+    graph.addLink(1, 2);
+    graph.addLink(2, 3);
+    graph.addLink(4, 5);
+    graph.addNode(6);
+    graph.addNode(7);
+    var layout = createLayout(graph, { springLength: 10 });
+    var s = addSizes(layout, { size: function () { return [8, 4]; }, margin: 1, separate: false });
+    var start = { 1: [0, 0], 2: [20, 0], 3: [40, 0], 4: [500, 300], 5: [500, 320], 6: [-400, 900], 7: [800, -700] };
+    Object.keys(start).forEach(function (id) { layout.setNodePosition(Number(id), start[id][0], start[id][1]); });
+    var parts = [[1, 2, 3], [4, 5], [6], [7]];
+    var at = function (id) { var p = layout.getNodePosition(id); return [p.x, p.y]; };
+    var boxOf = function (part) {
+      var box = [Infinity, Infinity, -Infinity, -Infinity];
+      part.forEach(function (id) {
+        var p = at(id);
+        box = [Math.min(box[0], p[0] - 4), Math.min(box[1], p[1] - 2), Math.max(box[2], p[0] + 4), Math.max(box[3], p[1] + 2)];
+      });
+      return box;
+    };
+    var all = function () { return boxOf([1, 2, 3, 4, 5, 6, 7]); };
+
+    t.equal(s.pack([900, 640]), 4, 'four parts');
+    var box = all();
+    t.ok(box[2] - box[0] < 120 && box[3] - box[1] < 80, 'they are close now: ' + (box[2] - box[0]).toFixed(0) + ' by ' + (box[3] - box[1]).toFixed(0));
+    t.ok((box[2] - box[0]) / (box[3] - box[1]) > 1, 'and wider than tall, as the frame is');
+    parts.forEach(function (part) {
+      var dx = at(part[0])[0] - start[part[0]][0], dy = at(part[0])[1] - start[part[0]][1];
+      t.ok(part.every(function (id) { return Math.abs(at(id)[0] - start[id][0] - dx) < 1e-9 && Math.abs(at(id)[1] - start[id][1] - dy) < 1e-9; }), 'part ' + part.join('-') + ' moved whole');
+    });
+    var apart = true;
+    for (var i = 0; i < parts.length; i++) {
+      for (var j = i + 1; j < parts.length; j++) {
+        var a = boxOf(parts[i]), b = boxOf(parts[j]);
+        var gapX = Math.max(b[0] - a[2], a[0] - b[2]), gapY = Math.max(b[1] - a[3], a[1] - b[3]);
+        if (Math.max(gapX, gapY) < 10 - 1e-9) apart = false;
+      }
+    }
+    t.ok(apart, 'every two parts are at least the spring length apart');
+    t.equal(s.overlaps(), 0, 'nothing overlaps');
+    var tall = s.pack([390, 792]);
+    box = all();
+    t.ok(tall === 4 && (box[3] - box[1]) > (box[2] - box[0]), 'for a phone held upright they stand in a column');
+    t.equal(s.pack(1, { gap: 2 }), 4, 'a gap of its own');
+
+    graph.removeNode(6);
+    graph.removeNode(7);
+    graph.addLink(3, 4);
+    // (the layout reads a change of the graph when it steps)
+    layout.step();
+    t.equal(s.pack(), 0, 'one part: nothing moves');
+    graph.addNode(8);
+    layout.step();
+    layout.pinNode(graph.getNode(1), true);
+    t.equal(s.pack(), 0, 'a pinned node holds the parts where they are');
+    t.throws(function () { s.pack(0); }, /shape of the frame/);
+    t.throws(function () { s.pack(1, { gap: -1 }); }, /gap between the parts/);
+    var deep = createGraph();
+    deep.addNode(1);
+    deep.addNode(2);
+    t.equal(addSizes(createLayout(deep, { dimensions: 3 }), { size: function () { return 2; } }).pack(), 0, 'not in 3D');
+  });
+});
 
 test('sizes are checked', function (t) {
   return sizes.then(function (addSizes) {

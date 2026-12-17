@@ -345,12 +345,15 @@ export default {
       let placed = placeLabels(list, {
         width: screen.width, height: screen.height, gap: settings.gap, padding: paddingFor(settings.padding, screen), slack: SLACK, max,
         spacing,
-        // No new name prints over one still fading out, or over a node that is large
+        // No new name prints over one still fading out, or over a node that is large (a name over
+        // its own node's middle may reach over the blank edges of its neighbours)
         blocked: fadingOut.length || large.length ?
-          box => (covered && covered(box)) || overlapsAny(box, fadingOut) || overlapsAny(box, large) : covered
+          (box, over) => (covered && covered(box)) || overlapsAny(box, fadingOut) || (!over && overlapsAny(box, large)) : covered
       });
       let waiting = placed.length;
       placed = withoutOverprint(placed, screen);
+      let byRow = new Map(list.map(c => [c.row, c]));
+      placed.forEach(p => { p.nameAt = p.anchor === 'over' && byRow.has(p.row) ? byRow.get(p.row).nameAt : null; });
       // Labels that wait for a dropped one to fade come at the next placement: make sure there is
       // one, also when nothing moves any more
       if (placed.length < waiting) schedule(settings.fade + 20);
@@ -377,6 +380,13 @@ export default {
         let body = ctx.layout.getBody(node.id);
         let row = body ? body.index : -1;
         if (row < 0 || row >= screen.x.length || !screen.onScreen[row]) return;
+        if (namesItself(node, () => screen.scale[row])) return;
+        // A node that holds text too small to read from here: its name goes over its middle, where
+        // the text would be, so it can't be taken for a neighbour's
+        let names = ctx.get('names');
+        let over = !!(names && names.reads && names.has(node));
+        // ... over the node's own name when the module says where it is: the label takes its place
+        let name = over && names.nameAt ? names.nameAt(node) : null;
         if (widths) {
           let wide = sidesOn(screen, widths, row)[0];
           // Large enough to say what it is itself
@@ -393,7 +403,10 @@ export default {
           row, node, tier, x: screen.x[row], y: screen.y[row], radius,
           width: size.width, height: size.height,
           anchor: anchor || (previous && previous.to > 0 && !previous.frontOnly ? previous.anchor : null),
-          forced
+          forced,
+          over,
+          name: name && {x: name.x * screen.scale[row], y: -name.y * screen.scale[row], t: name.t},
+          nameAt: name
         });
       };
       let selected = ctx.flags.ids(SELECTED);
@@ -470,6 +483,8 @@ export default {
           label.placedAt = now;
         }
         label.anchor = p.anchor;
+        // Over its node's name: where that is (scene units), as the shader places it
+        label.nameAt = p.nameAt || null;
         label.frontOnly = false;
         setTier(label, label.front ? frontTier(node) : ranked.tier[p.row]);
         // Where its box sits beside its node (CSS pixels), for the fade-out test
@@ -529,6 +544,7 @@ export default {
       ids.forEach(id => {
         let node = graph.getNode(id);
         if (!node || !textOf(node) || !ctx.layout.getBody(id)) return;
+        if (namesItself(node, () => scaleAt(node))) return;
         let label = shown.get(id);
         if (!label) {
           label = {node, from: 0, to: 0, start: time, placedAt: now};
@@ -614,7 +630,9 @@ export default {
         let disc = discs[i];
         if (!disc) return;
         let size = sizeOf(label.node, label.tier);
-        boxBeside({x: disc.x, y: disc.y, radius: drawnRadius(label.node, disc.radius, !!label.front), width: size.width, height: size.height},
+        let name = label.anchor === 'over' && label.nameAt;
+        boxBeside({x: disc.x, y: disc.y, radius: drawnRadius(label.node, disc.radius, !!label.front), width: size.width, height: size.height,
+          name: name && {x: name.x * disc.scale, y: -name.y * disc.scale, t: name.t}},
           label.anchor, settings.gap, box);
         out.push({label, node: label.node, x: box.x, y: box.y, width: box.width, height: box.height,
           disc: {x: disc.x, y: disc.y, radius: disc.radius}, front: !!label.front});
@@ -654,6 +672,13 @@ export default {
         data[o + 10] = label.start;
         data[o + 11] = label.from;
         data[o + 12] = label.to;
+        // Over its node's name: where the name is and how the label grows from it (see nameAt)
+        let name = label.anchor === 'over' && label.nameAt;
+        data[o + 13] = name ? name.x : 0;
+        data[o + 14] = name ? name.y : 0;
+        data[o + 15] = name ? name.t : 0.5;
+        data[o + 16] = name ? name.width : 0;
+        data[o + 17] = name ? name.height : 0;
         count += 1;
       });
       program.update(data, count);
@@ -706,10 +731,22 @@ export default {
       return known;
     }
 
-    function textOf(node) {
-      // A node that has its name in its box (the names module) needs no label beside it
+    // Whether a node says what it is itself, so it needs no label beside it: its name in its box
+    // (the names module), or a text of its marks that reads at this zoom (`scale()`: CSS pixels
+    // per layout unit at the node). Far enough out the marks' texts fade, and the label comes
+    function namesItself(node, scale) {
       let names = ctx.get('names');
-      if (names && names.has(node)) return '';
+      if (!names) return false;
+      return names.reads ? names.reads(node, scale()) : names.has(node);
+    }
+
+    function scaleAt(node) {
+      let at = ctx.layout.getNodePosition(node.id);
+      let screen = at && ctx.view.toScreen(at.x, at.y || 0, at.z || 0);
+      return screen ? screen.scale : 0;
+    }
+
+    function textOf(node) {
       let text = settings.text ? settings.text(node) : ctx.labelOf(node);
       if (!text) return '';
       let max = settings.maxLength;

@@ -28,7 +28,9 @@ export default defineConfig({
   resolve: {
     // Add-ons that live next to the library in this repository, imported by their package names
     alias: {
+      'ngraph.forcelayout.flow': path.join(libraryRoot, 'modules/flow/index.js'),
       'ngraph.forcelayout.pivot': path.join(libraryRoot, 'modules/pivot/index.js'),
+      'ngraph.forcelayout.routes': path.join(libraryRoot, 'modules/routes/index.js'),
       'ngraph.forcelayout.gpu': path.join(libraryRoot, 'modules/gpu/index.js'),
       'ngraph.forcelayout.sizes': path.join(libraryRoot, 'modules/sizes/index.js'),
       'ngraph.forcelayout.view': path.join(libraryRoot, 'modules/view/index.js')
@@ -38,12 +40,15 @@ export default defineConfig({
   },
   // The dev server may serve files from the whole repository, not only demo/
   server: { port: 8080, host: true, fs: { allow: [libraryRoot] } },
-  // Two pages: the demo, and the chess openings map (chess.html), which stands on its own
+  // Four pages: the demo, the chess openings map (chess.html), which stands on its own, the
+  // nodes made of marks (marks.html), and a database schema drawn with all of it (schema.html)
   build: {
     rolldownOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
-        chess: fileURLToPath(new URL('./chess.html', import.meta.url))
+        chess: fileURLToPath(new URL('./chess.html', import.meta.url)),
+        marks: fileURLToPath(new URL('./marks.html', import.meta.url)),
+        schema: fileURLToPath(new URL('./schema.html', import.meta.url))
       }
     }
   }

@@ -12,7 +12,7 @@
 // `createPicture(graph, layout, options)` returns what to draw, in pixels:
 //
 //   {width, height, background, theme, linkWidth, font,
-//    links:  [{x1, y1, x2, y2, color, opacity, link, heads}],
+//    links:  [{x1, y1, x2, y2, color, opacity, link, heads, width, dash, curve}],
 //    nodes:  [{x, y, radius, color, opacity, node}],
 //    names:  [{x, y, text, size, weight, color, node}],
 //    labels: [{x, y, anchor, text, size, weight, color, halo, haloOpacity, haloWidth, node, box}]}
@@ -41,8 +41,11 @@
 //   (`node => diameter` in layout units, or `node => [width, height]` for a box): instead of
 //   the style's. `nodeShape` (a name or `node => name`: 'disc', 'pill', 'box', 'rect',
 //   'ellipse', 'diamond', 'hexagon', 'triangle') and `nodeCorner` (0.25, how round a box's
-//   corners are), as in the view. `linkArrow` (true, 'to', 'from', 'both', or `link => one of
-//   those`) and `linkArrowSize` (a head's length in pixels), as in the view too.
+//   corners are, or `node => that`), as in the view. `linkArrow` (true, 'to', 'from', 'both', or `link => one of
+//   those`), `linkWidth` (the style's without it), `linkDash`, `linkArrowSize`, `linkGap` and
+//   `linkPath` and `linkCorner`, as in the view too (a length in scene units is as many pixels as
+//   a unit is in the link's middle; a link that bends has its inner control points in `curve`,
+//   and an elbow its pieces in `route`).
 // - `names` (true): the names in the boxes, as the names module writes them; or its options
 //   (`text`, `font`, `weight`, `pad`, `line`, `dark`, `light`). false: boxes without names.
 // - `background`: false leaves the picture see-through (the colors still suit the style's
@@ -61,7 +64,8 @@ import {computeRooms} from '../room.js';
 import {isBox} from '../positions.js';
 import {measureFor, fitText, roomFor, FONT, WEIGHT} from '../names/text.js';
 import {KINDS, kindOf, shapeName, cornerRadius, shapePoints} from '../shapes.js';
-import {arrowOf, headSize, cutLink} from '../arrows.js';
+import {arrowOf, cutLink} from '../arrows.js';
+import {linkLook, linkPaths, gapOf, pixelsOf, headPixels, ROUTES, MOST_THROUGH} from '../links.js';
 import {THEMES, themeOf} from '../theme.js';
 import {pictureToSVG} from './svg.js';
 import {estimateWidth} from './measure.js';
@@ -82,6 +86,11 @@ const DEFAULTS = {
   nodeShape: undefined,
   linkArrow: undefined,
   linkArrowSize: undefined,
+  linkWidth: undefined,
+  linkDash: null,
+  linkGap: 0,
+  linkPath: null,
+  linkCorner: null,
   names: true,
   background: undefined,
   labels: false,
@@ -97,7 +106,7 @@ const DEFAULTS = {
 };
 
 // The style module's defaults that the picture reads (see modules/style.js)
-const STYLE = {background: '#0e1624', unit: 1, alpha: [0.05 / 255, 0.5], minSize: 3.5, room: 0.7, linkWidth: 2};
+const STYLE = {background: '#0e1624', unit: 1, alpha: [0.05 / 255, 0.5], minSize: 3.5, room: 0.7, linkWidth: 1};
 // How many candidates (per label wanted) placement looks at, as the labels module
 const LOOK_AT = 12;
 
@@ -147,6 +156,9 @@ export function createPicture(graph, layout, options = {}) {
   let project = settings.project || ((x, y) => ({x, y: -y, scale: 1}));
   let data = new Float64Array(n * 4);
   let px = new Float64Array(n), py = new Float64Array(n), scale = new Float64Array(n);
+  // A projected point where fitTo() moved and scaled what was projected (the points links run
+  // through follow the nodes)
+  let fitted = (x, y) => [x, y];
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity, seen = 0;
   for (let i = 0; i < n; ++i) {
     let at = places[i], z = at.z || 0;
@@ -245,6 +257,11 @@ export function createPicture(graph, layout, options = {}) {
     let roomX = Math.max(1, width - 2 * padX), roomY = Math.max(1, height - 2 * padY);
     let f = w > 0 && h > 0 ? Math.min(roomX / w, roomY / h) : w > 0 ? roomX / w : h > 0 ? roomY / h : 1;
     let cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+    let before = fitted;
+    fitted = (x, y) => {
+      let [a, b] = before(x, y);
+      return [(a - cx) * f + width / 2, (b - cy) * f + height / 2];
+    };
     for (let i = 0; i < n; ++i) {
       if (!(scale[i] > 0)) continue;
       px[i] = (px[i] - cx) * f + width / 2;
@@ -312,7 +329,12 @@ export function createPicture(graph, layout, options = {}) {
     }
     let colorFn = typeof colorOf === 'function' ? colorOf : () => colorOf;
     let arrow = arrowOf(settings.linkArrow);
-    let head = headSize(settings.linkArrowSize, style.linkWidth);
+    // Widths, dashes and heads as the view draws them (links.js): a scene unit is as many pixels
+    // as it is in the middle of the link
+    let look = linkLook({linkWidth: settings.linkWidth === undefined ? style.linkWidth : settings.linkWidth, linkArrowSize: settings.linkArrowSize, linkDash: settings.linkDash});
+    let gap = gapOf(settings.linkGap);
+    let paths = linkPaths(settings.linkPath, settings.linkCorner);
+    let own = new Float32Array(4), bend = new Float32Array(4);
     for (let i = 0; i < links.length; ++i) {
       let a = from[i], b = to[i];
       if (a === b) continue;
@@ -320,16 +342,40 @@ export function createPicture(graph, layout, options = {}) {
       if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > width || Math.max(y1, y2) < 0 || Math.min(y1, y2) > height) continue;
       let color = colorFn(links[i]) >>> 0;
       if (!(color & 0xff)) continue;
-      let item = {x1, y1, x2, y2, color: hexOf(color), opacity: (color & 0xff) / 255, link: links[i]};
+      let values = look.constant || (look.of(links[i], own, 0), own);
+      let unit = (scale[a] + scale[b]) / 2;
+      let lineWidth = pixelsOf(values[0], unit);
+      let item = {x1, y1, x2, y2, color: hexOf(color), opacity: (color & 0xff) / 255, link: links[i], width: lineWidth};
+      if (values[2]) item.dash = [pixelsOf(values[2], unit), pixelsOf(values[3], unit)];
       let code = arrow ? arrow(links[i]) : 0;
-      if (code) {
-        // From border to border, and nothing when the two nodes leave no room between them
-        let cut = cutLink(outlineOf(a), outlineOf(b), code, head, style.linkWidth);
-        if (!cut) continue;
-        Object.assign(item, cut);
-      }
+      // From border to border, and nothing when the two nodes leave no room between them
+      let path = paths.constant || (paths.of(links[i], bend, 0), bend);
+      let through = path[0] === ROUTES.through ? throughOf(paths.through, path[2], path[3], unit) : null;
+      if (through && !through.every(Boolean)) continue;
+      let cut = cutLink(outlineOf(a), outlineOf(b), code, headPixels(values[1], lineWidth, unit), lineWidth, pixelsOf(gap, unit), path, pixelsOf(path[1], unit), through);
+      if (!cut) continue;
+      Object.assign(item, cut);
       picture.links.push(item);
     }
+  }
+
+  // The points a link runs through (`count` from `first` of `list`: x, y, z and the radius of the
+  // corner there, scene units or -1, each), where they are in the picture with that radius in
+  // pixels (`unit` a scene unit; -1: the link's), null where one is not in it
+  function throughOf(list, first, count, unit) {
+    let points = [];
+    for (let k = 0; k < Math.min(count, MOST_THROUGH); ++k) {
+      let at = 4 * (first + k);
+      let p = project(list[at], list[at + 1], list[at + 2]);
+      if (!p || !(p.scale > 0) || !Number.isFinite(p.x) || !Number.isFinite(p.y)) points.push(null);
+      else points.push(fitted(p.x, p.y).concat(list[at + 3] >= 0 ? list[at + 3] * unit : -1));
+    }
+    return points;
+  }
+
+  // How round a box's corners are, a share of its shorter side
+  function cornerOf(node) {
+    return typeof settings.nodeCorner === 'function' ? settings.nodeCorner(node) : settings.nodeCorner;
   }
 
   // A node as a link that points at it sees it: its middle, its shape and half its sides
@@ -338,7 +384,7 @@ export function createPicture(graph, layout, options = {}) {
     let shape = settings.nodeShape;
     let name = typeof shape === 'function' ? shape(nodes[i]) : shape || undefined;
     return {
-      x: px[i], y: py[i], kind: kindOf(name, sided), corner: settings.nodeCorner,
+      x: px[i], y: py[i], kind: kindOf(name, sided), corner: cornerOf(nodes[i]),
       hx: sided ? halfWidth[i] : radius[i], hy: sided ? halfHeight[i] : radius[i]
     };
   }
@@ -363,13 +409,13 @@ export function createPicture(graph, layout, options = {}) {
       if (!sided) {
         let dot = {x: px[i], y: py[i], radius: radius[i], color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]};
         // A dot that is not a disc: its outline in the square around it
-        if (kind !== KINDS.disc) outline(dot, kind, radius[i], radius[i], settings.nodeCorner);
+        if (kind !== KINDS.disc) outline(dot, kind, radius[i], radius[i], cornerOf(nodes[i]));
         picture.nodes.push(dot);
         return;
       }
       let w = 2 * halfWidth[i], h = 2 * halfHeight[i];
       let item = {x: px[i], y: py[i], width: w, height: h, corner: 0, color: hexOf(color), opacity: (color & 0xff) / 255, node: nodes[i]};
-      outline(item, kind, w / 2, h / 2, settings.nodeCorner);
+      outline(item, kind, w / 2, h / 2, cornerOf(nodes[i]));
       picture.nodes.push(item);
       if (!names) return;
       let text = names.text ? names.text(nodes[i]) : settings.nodeLabel(nodes[i]);
