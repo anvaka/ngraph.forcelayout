@@ -30,6 +30,7 @@ export default defineConfig({
     alias: {
       'ngraph.forcelayout.flow': path.join(libraryRoot, 'modules/flow/index.js'),
       'ngraph.forcelayout.pivot': path.join(libraryRoot, 'modules/pivot/index.js'),
+      'ngraph.forcelayout.routes': path.join(libraryRoot, 'modules/routes/index.js'),
       'ngraph.forcelayout.gpu': path.join(libraryRoot, 'modules/gpu/index.js'),
       'ngraph.forcelayout.sizes': path.join(libraryRoot, 'modules/sizes/index.js'),
       'ngraph.forcelayout.view': path.join(libraryRoot, 'modules/view/index.js')

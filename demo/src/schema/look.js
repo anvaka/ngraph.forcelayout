@@ -55,8 +55,10 @@ export function tableLook(node) {
     }
     pin(text(types[i], TYPE), row, 'inside-right', {gap: PAD});
     if (joined.has(column.name)) {
+      // A link ends on a line along the row's side, short of its edges: where it meets a row
+      // straight, and lines that reach one row stay apart
       for (const side of ['left', 'right']) {
-        pin(shape('rect', {size: 0, color: 0, end: column.name}), row, side, {anchor: 'center'});
+        pin(shape('rect', {size: [0, ROW - 0.6], color: 0, end: column.name}), row, side, {anchor: 'center'});
       }
     }
     return row;

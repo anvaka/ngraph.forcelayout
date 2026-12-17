@@ -17,7 +17,7 @@
     },
     "overrides": [
         {
-            "files": ["test/gridfield.js", "test/sizes.js", "test/flow.js", "test/view.js", "test/viewInput.js", "test/viewFit.js", "test/viewRoom.js", "test/viewStyle.js", "test/viewPicture.js", "test/viewBoxes.js", "test/viewShapes.js", "test/viewArrows.js", "test/viewTwoFingers.js", "test/viewOrbit.js", "test/viewIcons.js", "test/viewFlight.js", "test/viewLimits.js", "test/viewMarks.js", "test/viewLinks.js"],
+            "files": ["test/gridfield.js", "test/sizes.js", "test/flow.js", "test/view.js", "test/viewInput.js", "test/viewFit.js", "test/viewRoom.js", "test/viewStyle.js", "test/viewPicture.js", "test/viewBoxes.js", "test/viewShapes.js", "test/viewArrows.js", "test/viewTwoFingers.js", "test/viewOrbit.js", "test/viewIcons.js", "test/viewFlight.js", "test/viewLimits.js", "test/viewMarks.js", "test/viewLinks.js", "test/routes.js"],
             "parserOptions": { "ecmaVersion": 2020 }
         },
         {

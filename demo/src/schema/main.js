@@ -7,17 +7,20 @@ import {createScene, isWebGLEnabled} from 'w-gl';
 import createGraph from 'ngraph.graph';
 import createLayout from '../../../';
 import addSizes from 'ngraph.forcelayout.sizes';
+import {routeLinks} from 'ngraph.forcelayout.routes';
 import createView, {markNodes, nodeMarks, mostTextSize, fitLayout, hoverNodes, selectNodes, navigateNodes, labelNodes, dragNodes, searchNodes, searchable, linkMarks} from 'ngraph.forcelayout.view';
 import {readSchema} from './sql.js';
 import {tableLook, keyLook, PAPER} from './look.js';
 import sakila from './sakila.sql?raw';
 
 // Spacing is measured in sizes of the rows' text. A link shows about three of them between its
-// tables, and tables keep one and a half apart. The layout's larger charges for larger nodes are
-// left out because they keep the proportions a drawing has with points, which for a few large
-// tables puts a screen between them. People who draw schemas put tables close.
+// tables, and tables keep 3.6 apart: room for the end marks of two keys that face each other
+// across the gap (each reaches 1.7 from its row), so each mark sits on a straight piece of its
+// link. The layout's larger charges for larger nodes are left out because they keep the
+// proportions a drawing has with points, which for a few large tables puts a screen between
+// them. People who draw schemas put tables close.
 const SPRING = 3;
-const MARGIN = 1.5;
+const MARGIN = 3.6;
 // The size in CSS pixels of the rows' text when the schema opens, a little smaller than a page's
 // text.
 const READ = 11;
@@ -102,7 +105,6 @@ function draw(schema, source) {
     theme: 'light',
     linkColor: 0x1f2328b3,
     linkWidth: 1.25,
-    linkPath: 'curve',
     // A link leaves the row of its foreign key and reaches the row of the key it points at
     linkEnd: (link, side) => link.data[side],
     nodeLabel: node => node.data.name,
@@ -120,6 +122,10 @@ function draw(schema, source) {
   view.use(hoverNodes);
   // A table moves where it is dragged and stays there: the layout has stopped
   view.use(dragNodes);
+  // Links run around the tables in right angles, apart from each other, and the keys that point at
+  // one row join one line on the way to it when their marks there are the same (a dot where they
+  // join). They are routed again as tables move
+  const routes = view.use(routeLinks, {kind: link => (link.data.optional ? 'optional' : 'required')});
   view.use(selectNodes, {box: false});
   view.use(navigateNodes, {label: `The tables of ${source.title} and the foreign keys between them`});
   // Rows open at a size that reads unless the visitor asked for the whole schema. A schema larger
@@ -136,7 +142,7 @@ function draw(schema, source) {
   whole = false;
   fit.fit();
   current = {scene, view, fit, search};
-  Object.assign(window, {view, layout, sizes, marks, graph, fit});
+  Object.assign(window, {view, layout, sizes, marks, graph, fit, routes});
 
   title.textContent = source.title;
   counts.textContent = describe(schema);

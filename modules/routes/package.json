@@ -1,0 +1,16 @@
+{
+  "name": "ngraph.forcelayout.routes",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Links between the rows of boxes (a schema's tables) that keep off the boxes and apart from each other, for ngraph.forcelayout's view",
+  "type": "module",
+  "main": "index.js",
+  "exports": "./index.js",
+  "keywords": [
+    "ngraph",
+    "ngraphjs",
+    "edge routing"
+  ],
+  "author": "Andrei Kashcha",
+  "license": "MIT"
+}
