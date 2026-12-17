@@ -17,7 +17,8 @@ import {createGrid, COST, LATE} from './grid.js';
 import {outlineOf, kindNamed, SIDES} from './outline.js';
 import {buildNets, negotiate, refine, untangle, repair, tangleCount, crowded} from './nets.js';
 import {keep, memoOf} from './keep.js';
-import {draw, RADIUS} from './draw.js';
+import {draw, RADIUS, pathOf, wantedRadii} from './draw.js';
+import {findPatterns, nudge, onOutline} from './patterns.js';
 
 const REPAIRS = 2;       // rounds of the drawing check
 const SPREADS = 3;       // after a drag: how many times the nets to route may take in fixed ones
@@ -36,7 +37,7 @@ export function createRouter() {
   return function routeScene(scene, options = {}) {
     grid.deadline = options.deadline === undefined ? Infinity : options.deadline;
     try {
-      return routeNow(scene, options);
+      return options.patterns ? routeByPatterns(scene, options) : routeNow(scene, options);
     } catch (error) {
       if (error === LATE) return null;
       throw error;
@@ -122,6 +123,99 @@ export function createRouter() {
     if (options.stats) options.stats({fails: grid.fails, work: grid.work, searches: grid.searches, freeWork: grid.freeWork, tiles: grid.tiles, routed: movable ? movable.size : nets.length, nets: nets.length});
     return withMemo(result, memoOf(grid, nets, outlines));
   }
+
+  // Patterns first (patterns.js, an experiment): the links a straight line, an L or a Z fits take
+  // it, and the search routes the rest (none if there are more than options.most), each link on
+  // its own with only the tables near it, so its work does not grow with the graph. A link whose
+  // tables have not moved since the call before (options.previous) keeps the line it was given.
+  // The searches stop at the deadline: the result then has `late` set, the links not searched
+  // yet are unrouted, and a call with this result as `previous` goes on where it stopped. The
+  // nudging then spreads the lines that share a track. result.stats: how many links each way
+  // routed and the time each step took (ms).
+  function routeByPatterns(scene, options) {
+    const started = performance.now();
+    const found = findPatterns(scene);
+    const foundAt = performance.now();
+    const most = options.most === undefined ? Infinity : options.most;
+    const memo = options.previous && options.previous.memo;
+    const before = memo && memo.searched instanceof Map ? memo.searched : new Map();
+    const searched = new Map();
+    let late = false, fresh = 0;
+    // (a slice that may search at all searches one link whatever it takes, so that slices make
+    // progress; a deadline already past means no search)
+    const slice = grid.deadline;
+    const mayStart = performance.now() <= slice;
+    if (found.rest.length <= most) {
+      for (const link of found.rest) {
+        const near = found.near([link]);
+        const key = searchKey(link, near);
+        const old = before.get(link.id);
+        if (old && old.key === key) {
+          searched.set(link.id, old);
+          continue;
+        }
+        if (late || performance.now() > grid.deadline) {
+          late = true;
+          continue;
+        }
+        try {
+          if (mayStart && !fresh) grid.deadline = Infinity;
+          const one = routeNow({tables: near, links: [link]}, {...options, patterns: false, previous: null});
+          searched.set(link.id, {key, line: one.unrouted.includes(link.id) ? null : one.lines[link.id]});
+          fresh += 1;
+        } catch (error) {
+          if (error !== LATE) throw error;
+          late = true;
+        } finally {
+          grid.deadline = slice;
+        }
+      }
+    }
+    const searchedAt = performance.now();
+    const keyOf = link => link.to.table + '\u0000' + (link.to.row === undefined ? '' : link.to.row) + '\u0000' + String(link.kind === undefined ? !!link.optional : link.kind);
+    const lines = new Map();
+    for (const link of scene.links || []) {
+      if (!link) continue;
+      const pattern = found.lines.get(link.id);
+      const search = searched.get(link.id);
+      let points = null;
+      if (pattern) points = pattern.map(p => [...p]);
+      else if (search && search.line) points = search.line.map(p => [...p]);
+      if (points) lines.set(link.id, {points, from: link.from.table, to: link.to.table, key: keyOf(link), searched: !pattern, batch: link.id});
+    }
+    const dots = nudge(lines, found.tables);
+    const result = {routes: {}, lines: {}, junctions: dots, radius: RADIUS, unrouted: []};
+    for (const link of scene.links || []) {
+      if (!link) continue;
+      const line = lines.get(link.id);
+      if (!line) {
+        result.unrouted.push(link.id);
+        continue;
+      }
+      // (a pattern's ends are on its nodes' middle lines until here)
+      const points = line.searched ? line.points : onOutline(line.points, found.tables.get(link.from.table), found.tables.get(link.to.table));
+      const corners = points.map(([x, y]) => ({x, y}));
+      const radii = line.searched ? points.slice(1, -1).map(p => (p.length > 2 ? p[2] : 0)) : wantedRadii(corners, 0, 0);
+      if (!line.searched) for (let k = 1; k < points.length - 1; ++k) points[k][2] = radii[k - 1];
+      result.lines[link.id] = points;
+      result.routes[link.id] = pathOf(corners, k => radii[k - 1] || 0);
+    }
+    const done = performance.now();
+    result.stats = {
+      patterns: found.lines.size, searched: [...searched.values()].filter(one => one.line).length, fresh,
+      waiting: found.rest.length <= most ? found.rest.length - searched.size : 0,
+      skipped: found.rest.length > most ? found.rest.length : 0,
+      patternMs: foundAt - started, searchMs: searchedAt - foundAt, nudgeMs: done - searchedAt
+    };
+    if (late) result.late = true;
+    return withMemo(result, {searched});
+  }
+}
+
+// What a link's own search depends on: its ends and the tables near it, where they are
+function searchKey(link, near) {
+  const end = e => [e.table, e.row, e.side, e.sides].join('\u0001');
+  return [end(link.from), end(link.to), link.kind, ...near.map(t => [t.id, t.x, t.y, t.width, t.height, t.shape, t.corner].join('\u0001'))].join('\u0000');
 }
 
 // The memo the next call keeps routes by: on the result, but not enumerable (JSON leaves it out)

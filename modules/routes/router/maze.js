@@ -10,8 +10,10 @@ const FAR = 150;
 // What a step under a table costs on the free course: more than any way round
 const STILL_INSIDE = 1000;
 const TILE_BITS = 4, TILE = 16, LOW = 15;   // (as in grid.js)
-// How many states a search expands between looks at the clock (a routing may have a deadline)
+// How many states are expanded between looks at the clock (a routing may have a deadline),
+// counted over all searches: most searches are smaller than this
 const CLOCK = 255;
+let ticks = 0;
 
 /**
  * The cheapest path from any source to any target.
@@ -145,7 +147,7 @@ function search(grid, {sources, targets, forbidden = [], own = [], box, shapes, 
     const f = heap.topKey();
     const k = heap.pop();
     pops += 1;
-    if ((pops & CLOCK) === 0 && performance.now() > grid.deadline) throw LATE;
+    if ((++ticks & CLOCK) === 0 && performance.now() > grid.deadline) throw LATE;
     if (f >= best) break;
     const layer = k & 1;
     const c = k >> 1;
