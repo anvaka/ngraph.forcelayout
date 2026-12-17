@@ -4,14 +4,17 @@
 // horizontal runs live on one layer, vertical runs on the other, and a bend is a via between them.
 // Two lines on one layer in one cell are a short (one line hides the other); a horizontal and a
 // vertical line in one cell are legal (a right-angle crossing, the cheap kind to read). Tables are
-// blockages, row ends are pins, end marks are keep-out zones, and links that point at the same key
-// row with the same end mark are one net, routed as a Steiner tree (a trunk with junction dots).
+// blockages (by their outlines: a box, or any shape the view draws, outline.js), row ends are
+// pins (on any side of a table; a link end that names no row may end anywhere on the outline),
+// end marks are keep-out zones, and links that point at the same key row with the same end mark
+// are one net, routed as a Steiner tree (a trunk with junction dots).
 // Nets negotiate for the gaps between tables as in PathFinder (McMurchie and Ebeling): at first
 // they may share cells, then a price that grows on crowded cells, and a history that remembers
 // them, push nets apart until no cell is shared. A pair that still crosses twice is untangled.
 // Last, wire spreading moves every run off its track into the middle of the room around it,
 // keeping the topology the router chose. See IDEA.md.
-import {createGrid, boxOf, COST} from './grid.js';
+import {createGrid, COST} from './grid.js';
+import {outlineOf, kindNamed, SIDES} from './outline.js';
 import {buildNets, negotiate, refine, untangle, repair, tangleCount, crowded} from './nets.js';
 import {keep, memoOf} from './keep.js';
 import {draw, RADIUS} from './draw.js';
@@ -38,14 +41,15 @@ export function createRouter() {
       work = grid.work;
     };
     const {tables, links} = clean(scene);
-    if (!tables.size) return withMemo({routes: {}, junctions: [], lines: {}, radius: RADIUS}, null);
-    grid.reset([...tables.values()].map(boxOf));
+    if (!tables.size) return withMemo({routes: {}, junctions: [], lines: {}, radius: RADIUS, unrouted: []}, null);
+    const outlines = new Map([...tables].map(([id, t]) => [id, outlineOf(t, kindNamed(t.shape), t.corner, grid.profiles)]));
+    grid.reset([...outlines.values()]);
     grid.debug = options.debug || null;
     grid.fails = 0;
     grid.freeWork = 0;
-    const nets = buildNets({links}, grid, tables);
+    const nets = buildNets({links}, grid, outlines);
     const memo = options.previous && options.previous.memo;
-    const movable = memo ? keep(grid, nets, tables, memo) : null;
+    const movable = memo ? keep(grid, nets, outlines, memo) : null;
     phase('grid');
     negotiate(grid, nets, movable);
     // (a net to route that could only get through by sharing a kept net's state: that net moves too)
@@ -96,9 +100,10 @@ export function createRouter() {
     nets.forEach((net, i) => { net.drawn = drawn[i]; });
     phase('check');
     // (only if no route was found at all: on an open grid one always is)
+    result.unrouted = [];
     for (const link of links) if (!result.routes[link.id]) fallback(link, tables, result);
     if (options.stats) options.stats({fails: grid.fails, work: grid.work, searches: grid.searches, freeWork: grid.freeWork, tiles: grid.tiles, routed: movable ? movable.size : nets.length, nets: nets.length});
-    return withMemo(result, memoOf(grid, nets, tables));
+    return withMemo(result, memoOf(grid, nets, outlines));
   };
 }
 
@@ -112,34 +117,78 @@ export default function route(scene, options = {}) {
   return createRouter()(scene, options);
 }
 
-// The tables and links the router can use: a table with a finite box, a link between rows that
-// are there. Anything else is left out quietly (a link to a missing table or row gets no route).
+// The tables and links the router can use: a table with a finite box (and a shape the view has,
+// if it names one), a link between ends that are there: rows of their tables, or tables (an end
+// that names no row is the whole table: a free end). Anything else is left out quietly (a link to
+// a missing table or row gets no route).
+//
+// Each end the links have is made one record, the same for every link that ends there: its
+// table, an id (the row's, or the table's for a free end), the sides it may be left from, where
+// on them (a row's y across a left or right side, its x across a top or a bottom), its band, and
+// its middle (mx, my: where the end is, for ordering the links by how far they run).
 function clean(scene) {
   const tables = new Map();
   const finite = v => typeof v === 'number' && Number.isFinite(v);
   for (const t of (scene && scene.tables) || []) {
     if (!t || t.id === undefined || !finite(t.x) || !finite(t.y) || !finite(t.width) || !finite(t.height) || t.width < 0 || t.height < 0) continue;
+    if (kindNamed(t.shape) < 0 || (t.corner !== undefined && !finite(t.corner))) continue;
     if (!tables.has(t.id)) tables.set(t.id, t);
   }
+  // The sides an end may be left from: its own (`sides` of a row, `side` of a link end: a name or
+  // a list), each in the order SIDES has them; null where they name no side
+  const sidesOf = (named, all) => {
+    if (named === undefined || named === null) return all;
+    const list = Array.isArray(named) ? named : [named];
+    const known = Object.keys(SIDES).filter(side => list.includes(side));
+    return known.length && known.length === new Set(list).size ? known : null;
+  };
+  const crossesLevel = sides => sides.includes('left') || sides.includes('right');
+  const crossesUpright = sides => sides.includes('top') || sides.includes('bottom');
   const rowOf = end => {
     const t = end && tables.get(end.table);
-    return t && Array.isArray(t.rows) && t.rows.find(r => r && r.name === end.row && finite(r.y));
+    if (!t || !Array.isArray(t.rows)) return null;
+    return t.rows.find(r => {
+      if (!r || r.name !== end.row) return false;
+      const sides = sidesOf(r.sides, ['left', 'right']);
+      return sides && (!crossesLevel(sides) || finite(r.y)) && (!crossesUpright(sides) || finite(r.x));
+    }) || null;
+  };
+  const endOf = end => {
+    const t = end && tables.get(end.table);
+    if (!t) return null;
+    const free = end.row === undefined || end.row === null;
+    const row = free ? null : rowOf(end);
+    if (!free && !row) return null;
+    const all = free ? Object.keys(SIDES) : sidesOf(row.sides, ['left', 'right']);
+    const asked = sidesOf(end.side, all);
+    const sides = asked && all.filter(side => asked.includes(side));
+    if (!sides || !sides.length) return null;
+    // (a link that does not say where its row is takes the row's place; a free end, and a row
+    // that has no place across one way, is at the table's middle that way)
+    const level = !free && crossesLevel(sides), upright = !free && crossesUpright(sides);
+    const y = level ? (finite(end.y) ? end.y : row.y) : t.y;
+    const x = upright ? (finite(end.x) ? end.x : row.x) : t.x;
+    const id = String(t.id) + (free ? '\u0000*' : '\u0000.' + String(end.row));
+    // (and how far off it a line may leave it: the row's band, or the rules' END_BAND; -1)
+    const band = !free && finite(row.band) ? Math.max(0, row.band) : -1;
+    return {...end, table: t.id, row: free ? null : end.row, free, id, sides, y, x, band, mx: x, my: y};
   };
   const links = [];
   const ids = new Set();
   for (const link of (scene && scene.links) || []) {
-    if (!link || link.id === undefined || ids.has(link.id) || !rowOf(link.from) || !rowOf(link.to)) continue;
+    if (!link || link.id === undefined || ids.has(link.id)) continue;
+    const from = endOf(link.from), to = endOf(link.to);
+    if (!from || !to) continue;
     ids.add(link.id);
-    // (a link that does not say where its row is takes the row's middle)
-    // (and how far off it a line may leave it: the row's band, or the rules' END_BAND)
-    const at = end => ({...end, y: finite(end.y) ? end.y : rowOf(end).y, band: finite(rowOf(end).band) ? Math.max(0, rowOf(end).band) : -1});
-    links.push({...link, from: at(link.from), to: at(link.to)});
+    links.push({...link, from, to});
   }
   return {tables, links};
 }
 
-// A plain S-curve from row to row, with its stubs
+// A plain S-curve from end to end, with its stubs (out of the right side of the one and into the
+// left side of the other); `unrouted` names the link, so a drawing may draw it its own way
 function fallback(link, tables, result) {
+  result.unrouted.push(link.id);
   const a = tables.get(link.from.table), b = tables.get(link.to.table);
   const x0 = a.x + a.width / 2, y0 = link.from.y, x1 = b.x - b.width / 2, y1 = link.to.y;
   result.routes[link.id] = [['M', x0, y0], ['L', x0 + 2, y0], ['C', x0 + 6, y0, x1 - 6, y1, x1 - 2, y1], ['L', x1, y1]];

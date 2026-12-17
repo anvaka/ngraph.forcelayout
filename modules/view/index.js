@@ -566,14 +566,16 @@ export default function createView(scene, options = {}) {
         });
       },
       /**
-       * The nodes as the view draws them: {nodes, shapes, kinds, colors, boxed, version}. Per
-       * row, `shapes` has a dot's diameter and 0, or a node's width and height (scene units),
-       * `kinds` its outline (KINDS of shapes.js) and `colors` the node's 0xRRGGBBAA. `version` changes whenever they were read again (a frame
-       * hook's `change.nodes` says so too).
+       * The nodes as the view draws them: {nodes, shapes, kinds, corners, colors, boxed,
+       * version}. Per row, `shapes` has a dot's diameter and 0, or a node's width and height
+       * (scene units), `kinds` its outline (KINDS of shapes.js), `corners` the radius of a box's
+       * corners as a share of its shorter side (nodeCorner; cornerRadius() of shapes.js gives the
+       * radius) and `colors` the node's 0xRRGGBBAA. `version` changes whenever they were read
+       * again (a frame hook's `change.nodes` says so too).
        */
       nodeShapes() {
         if (layout) build();
-        return {nodes: nodeData.nodes, shapes: nodeData.shapes, kinds: nodeData.kinds, colors: nodeData.colors, boxed: nodeData.boxed, version: nodesBuilt};
+        return {nodes: nodeData.nodes, shapes: nodeData.shapes, kinds: nodeData.kinds, corners: nodeData.corners, colors: nodeData.colors, boxed: nodeData.boxed, version: nodesBuilt};
       },
       /**
        * The links as the view draws them: `links` in order, the rows of their nodes (`ends`, two

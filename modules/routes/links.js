@@ -1,23 +1,39 @@
 // routeLinks: links that keep off the nodes and apart from each other, found again whenever the
-// nodes move. It routes links between named ends on the left and right sides of boxes (a table's
-// rows): a link leaves its row straight out, runs in right angles around the other boxes, turns
-// with round corners, and the links that end at one row join one line (a trunk) on the way to it.
-// The router is router/ (see its IDEA.md); this module feeds it the view's nodes and links and
-// draws what it finds with the view's linkPath ({through: points}).
+// nodes move. A link runs in right angles around the other nodes, turns with round corners, and
+// the links that end at one place join one line (a trunk) on the way to it. The router is router/
+// (see its IDEA.md); this module feeds it the view's nodes and links and draws what it finds with
+// the view's linkPath ({through: points}).
 //
 //   import {routeLinks} from 'ngraph.forcelayout.routes';
-//   view.use(markNodes, {marks});            // the ends: shape(kind, {end: name}) on both sides
+//   view.use(routeLinks);                    // any graph: links end on the nodes' outlines
+//
+//   view.use(markNodes, {marks});            // or named ends: shape(kind, {end: name}) on a side
 //   view.setDrawing({linkEnd: (link, side) => link.data[side]});
 //   view.use(routeLinks, {kind: link => (link.data.optional ? 'optional' : 'required')});
 //
-// Every node is in the way (a dot as the square around it); a link is routed when both its ends
-// are named ends of a node with a box, with a shape on the node's left side or its right. Other
-// links are drawn as `otherwise` says (straight).
+// Every node with a size is in the way by the outline the view draws it with (a disc as a disc:
+// the corners of its box are open room), and every link whose two nodes are there is routed,
+// loops and links between one pair of nodes too. An end where the link names an end shape of its
+// node (linkEnd) leaves the side that shape faces straight out (a shape that faces no way: the
+// side it is on), at the shape's place; a shape that faces aslant takes the side nearest its way.
+// An end that names none ends wherever on its node's outline the router finds best, on any side,
+// and the view meets the outline where the line comes in straight. Links the router could not
+// route are drawn as `otherwise` says (straight).
 //
 // When nodes move (a drag, a layout step), the links are routed again, starting from the last
 // routes (the router keeps the links the move did not touch), at most as often as routing allows:
 // after a routing that took t ms the next waits 2t, so it takes a third of the time at most. A
 // drag that ends is routed once more.
+//
+// Routing takes time that grows faster than the graph: about 10 ms for a schema of 22 keys, a
+// quarter of a second for 100 nodes and 150 links, near a second for 200 nodes and 300 links
+// (README.md has the numbers). So it is done at the speed a page can afford:
+// - A routing slower than BUDGET ms is not repeated while the nodes move, as it would stall each
+//   frame it ran in: it waits until they have kept still for twice its time, or a drag ends.
+//   Meanwhile a link whose node has moved since is drawn as `otherwise` (a route for where the
+//   node was would end in the wrong place); the others keep their routes.
+// - A graph of more than `most` links is not routed at all (its first routing alone would stall
+//   the page); its links are drawn as `otherwise`.
 //
 // Options:
 // - `kind`: link => a string. Links into one row join one line only when their kinds are the
@@ -25,10 +41,18 @@
 // - `otherwise`: the linkPath of links that are not routed (null: straight).
 // - `dot`: the radius of the dots where links join a line they share (0.3 scene units; 0: none).
 //   A dot has the color of the links that meet there.
-// Events: 'routes' ({ms, routed, junctions}) after each routing.
+// - `most`: the most links routed (MOST); a graph with more is drawn as `otherwise`.
+// Events: 'routes' ({ms, routed, junctions, skipped}) after each routing (`skipped`: the links
+// not routed because there are more than `most`).
 // API: route() routes now; through(link): its points (null: not routed); junctions(): where
 // trunks join, [{x, y}] in the scene; dispose().
 import {createRouter} from './router/index.js';
+import {shapeName, cornerRadius} from '../view/shapes.js';
+
+// A routing that takes longer than this (ms) waits for the nodes to keep still
+const BUDGET = 30;
+// The most links routed: about a quarter of a second for the first routing of a plain graph
+const MOST = 150;
 
 // The dots where links join: a disc in the scene, as many pixels as the scene's units there
 const DOT_VERTEX = `
@@ -63,6 +87,7 @@ export default {
     let kindOf = options.kind || (() => '');
     let otherwise = options.otherwise === undefined ? null : options.otherwise;
     let dotRadius = options.dot === undefined ? 0.3 : options.dot;
+    let most = options.most === undefined ? MOST : options.most;
     let dots = createDots();
     let router = createRouter();
     let last = null;
@@ -71,14 +96,22 @@ export default {
     let stale = true, timer = 0, readyAt = 0, disposed = false;
     // (what the last routing saw: the boxes and the ends; the same again is not routed again)
     let seen = '';
+    // After a slow routing (`slow`: how long it took): where each node was routed for, the nodes
+    // that have moved since, and when the nodes may be routed again if they keep still
+    let slow = 0, routedAt = new Map(), moved = new Set(), restAt = 0;
 
     ctx.onFrame(change => {
       if (!change.positions && !change.structure && !change.nodes) return;
       stale = true;
+      if (slow && !change.structure && !change.nodes) {
+        restAt = performance.now() + 2 * slow;
+        markMoved();
+      }
       schedule();
     });
     ctx.on('dragend', () => {
       stale = true;
+      restAt = 0;
       schedule();
     });
     route();
@@ -166,22 +199,62 @@ export default {
       if (timer || disposed) return;
       timer = setTimeout(() => {
         timer = 0;
-        if (stale && !disposed) route();
-      }, Math.max(0, readyAt - performance.now()));
+        if (!stale || disposed) return;
+        // (still moving: wait on)
+        if (performance.now() < restAt) schedule();
+        else route();
+      }, Math.max(0, Math.max(readyAt, restAt) - performance.now()));
+    }
+
+    // The links whose nodes moved since a slow routing: drawn as `otherwise` until routed again
+    function markMoved() {
+      let layout = ctx.layout;
+      let more = false;
+      for (let [id, [x, y]] of routedAt) {
+        if (moved.has(id)) continue;
+        let at = layout && layout.getNodePosition(id);
+        if (at && at.x === x && at.y === y) continue;
+        moved.add(id);
+        more = true;
+      }
+      if (more) draw(last ? last.radius : null);
+    }
+
+    // (`radius`: of the routes' corners, null with no routes)
+    function draw(radius) {
+      let drawing = {linkPath: link => (moved.has(link.fromId) || moved.has(link.toId) ? otherwise : through.get(link) || otherwise)};
+      if (radius !== null) drawing.linkCorner = {scene: radius};
+      ctx.view.setDrawing(drawing);
     }
 
     function route(again) {
       stale = false;
       let started = performance.now();
       let {scene, links} = sceneOf();
+      if (links.length > most) {
+        // (too many links: none is routed, and this is not tried again until the graph changes)
+        let key = 'more than most: ' + links.length;
+        if (key === seen && again !== true) return;
+        seen = key;
+        last = null;
+        through = new Map();
+        junctions = [];
+        moved = new Set();
+        slow = 0;
+        dots.set(junctions, dotRadius);
+        draw(null);
+        ctx.emit('routes', {ms: performance.now() - started, routed: 0, junctions: 0, skipped: links.length});
+        return;
+      }
       let key = JSON.stringify(scene);
       if (key === seen && again !== true) return;
       seen = key;
       let result = router(scene, {previous: last});
       last = result;
       through = new Map();
+      let unrouted = new Set(result.unrouted);
       links.forEach((link, i) => {
-        let line = result.lines[i];
+        let line = unrouted.has(i) ? null : result.lines[i];
         // (the points between its two ends, in the view's terms: y up, and the radius of each
         // corner: one radius where links share a corner, so their line is one; sharp at a join)
         if (line && line.length >= 2) {
@@ -194,29 +267,33 @@ export default {
       });
       junctions = (result.junctions || []).map(j => ({x: j.x, y: -j.y, links: (j.links || []).map(id => links[id]).filter(Boolean)}));
       dots.set(junctions, dotRadius);
-      ctx.view.setDrawing({
-        linkPath: link => through.get(link) || otherwise,
-        linkCorner: {scene: result.radius}
-      });
+      moved = new Set();
+      routedAt = new Map(scene.tables.map(t => [t.id, [t.x, -t.y]]));
+      draw(result.radius);
       let ms = performance.now() - started;
       readyAt = performance.now() + 2 * ms;
-      ctx.emit('routes', {ms, routed: through.size, junctions: junctions.length});
+      slow = ms > BUDGET ? ms : 0;
+      ctx.emit('routes', {ms, routed: through.size, junctions: junctions.length, skipped: 0});
     }
 
-    // The router's scene: every node a table (its box, y down as the router's scene has it), and
-    // the links between rows: a row is where a link ends at a node, at the height of its shapes
+    // The router's scene: every node a table (its box, y down as the router's scene has it, and
+    // its outline), and the links between them: a row is where a link ends at an end shape of a
+    // node, an end with no row is the whole node
     function sceneOf() {
-      let {nodes, shapes} = ctx.nodeShapes();
+      let {nodes, shapes, kinds, corners} = ctx.nodeShapes();
       let layout = ctx.layout;
       let tables = new Map();
       nodes.forEach((node, row) => {
         let at = layout && layout.getNodePosition(node.id);
         if (!at) return;
         let width = shapes[2 * row], height = shapes[2 * row + 1];
-        // (a dot is in the way as the square around it)
-        if (!(height > 0)) height = width;
+        let boxed = height > 0;
+        // (a dot is its shape in the square around it, as the view draws it)
+        if (!boxed) height = width;
         if (!(width > 0)) return;
-        tables.set(node.id, {id: node.id, x: at.x, y: -at.y, width, height, rows: [], boxed: shapes[2 * row + 1] > 0});
+        let kind = kinds[row];
+        let corner = cornerRadius(kind, width / 2, height / 2, corners ? corners[row] : 0);
+        tables.set(node.id, {id: node.id, x: at.x, y: -at.y, width, height, rows: [], shape: shapeName(kind, boxed), corner});
       });
       let links = [], sceneLinks = [];
       ctx.graph.forEachLink(link => {
@@ -228,18 +305,42 @@ export default {
       return {scene: {tables: [...tables.values()], links: sceneLinks}, links};
     }
 
-    // Where a link ends at a box: the row of its end's shapes on the box's left or right side
+    // Where a link ends at a node: the row of its end's shapes, on the sides they face, or the
+    // node itself (no row) when it names no end shape
     function endOf(link, side, tables) {
       let table = tables.get(side === 'to' ? link.toId : link.fromId);
-      if (!table || !table.boxed) return null;
-      let shapes = ctx.linkEndShapes(link, side);
-      let sideways = shapes && shapes.filter(shape => shape.facing && shape.facing[0] !== 0 && !shape.facing[1]);
-      if (!sideways || !sideways.length) return null;
-      let y = table.y - sideways[0].y;
-      let name = String(Math.round(y * 1000));
-      // (an end that is a line along the side: a link may leave anywhere on it, as the view draws)
-      if (!table.rows.some(row => row.name === name)) table.rows.push({name, y, band: 0.5 * (sideways[0].height || 0)});
-      return {table: table.id, row: name, y};
+      if (!table) return null;
+      let shapes = ctx.linkEndShapes(link, side) || [];
+      // (the first shape on each side; a side the row leaves from has it at the row's place: left
+      // and right at its y, top and bottom at its x)
+      let row = {sides: [], band: Infinity};
+      for (let name of ['left', 'right', 'top', 'bottom']) {
+        let level = name === 'left' || name === 'right';
+        let shape = shapes.find(one => sideOf(one, table) === name);
+        if (!shape) continue;
+        let at = level ? table.y - shape.y : table.x + shape.x;
+        let place = level ? 'y' : 'x';
+        if (row[place] !== undefined && Math.abs(row[place] - at) > 1e-6) continue;
+        row[place] = at;
+        row.sides.push(name);
+        // (an end that is a line along the side: a link may leave anywhere on it, as the view draws)
+        row.band = Math.min(row.band, 0.5 * ((level ? shape.height : shape.width) || 0));
+      }
+      if (!row.sides.length) return {table: table.id};
+      row.name = row.sides.join() + ' ' + [row.y, row.x].map(v => (v === undefined ? '' : Math.round(v * 1000))).join(' ');
+      if (!table.rows.some(other => other.name === row.name)) table.rows.push(row);
+      return {table: table.id, row: row.name};
     }
   }
 };
+
+// The side of its node an end shape is on: the way it faces (the nearest of the four, a level
+// one when it faces between two evenly), or where it is when it faces none (as a share of the
+// node's half sides); null at the node's middle
+function sideOf(shape, table) {
+  let [x, y] = shape.facing && (shape.facing[0] || shape.facing[1]) ? shape.facing : [2 * shape.x / table.width, 2 * shape.y / table.height];
+  if (!(Math.abs(x) > 0 || Math.abs(y) > 0)) return null;
+  // (y up, as the view has it)
+  if (Math.abs(x) >= Math.abs(y)) return x < 0 ? 'left' : 'right';
+  return y > 0 ? 'top' : 'bottom';
+}

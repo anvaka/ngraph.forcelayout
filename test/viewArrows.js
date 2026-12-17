@@ -374,3 +374,85 @@ test('a picture has the heads, and the SVG draws them', function (t) {
     t.end();
   });
 });
+
+test('a level or upright line crosses every shape where its distance is 0', function (t) {
+  return shapes.then(function (m) {
+    var K = m.KINDS;
+    t.same(m.borderAcross(K.rect, 0, 1, 4, 2, 0), [-4, 4], 'a level line across a rectangle: its sides');
+    t.same(m.borderAcross(K.rect, 1, 3, 4, 2, 0), [-2, 2], 'an upright one: its bottom and top');
+    t.equal(m.borderAcross(K.rect, 0, 2.5, 4, 2, 0), null, 'a line past it misses it');
+    var span = m.borderAcross(K.disc, 0, 2, 3, 3, 3);
+    near(t, span[1], Math.sqrt(5), 'a disc: where the circle is', 1e-9);
+    m.SHAPES.forEach(function (name) {
+      var kind = m.kindOf(name, true), radius = m.cornerRadius(kind, 5, 2, 0.25);
+      [[0, -1.5], [0, 0.3], [0, 1.9], [1, -4.5], [1, 0], [1, 2.2]].forEach(function (line) {
+        var found = m.borderAcross(kind, line[0], line[1], 5, 2, radius);
+        if (!found) return t.fail(name + ': a line through it misses it');
+        found.forEach(function (at) {
+          var x = line[0] === 0 ? at : line[1], y = line[0] === 0 ? line[1] : at;
+          near(t, m.shapeDistance(kind, x, y, 5, 2, radius), 0, name + ' across ' + line.join(' at '), 1e-3);
+        });
+      });
+    });
+    near(t, m.borderAcross(K.triangle, 1, 0, 4, 2, 0)[1], 2, 'a triangle\'s apex is over its middle', 1e-3);
+    t.ok(/vec2 borderAcross\(float kind, float axis, float u, vec3 shape\)/.test(m.BORDER_ACROSS), 'the shader has it too');
+    t.end();
+  });
+});
+
+test('a route that comes straight from beside a node, or over or under it, meets it straight', function (t) {
+  return Promise.all([arrows, shapes, links]).then(function (loaded) {
+    var m = loaded[0], K = loaded[1].KINDS, L = loaded[2];
+    // In the picture's terms: y down
+    var disc = {x: 0, y: 0, kind: K.disc, hx: 10, hy: 10, corner: 0};
+    var level = m.straightOn(disc, [30, 6]);
+    near(t, level[0], 8, 'level with a disc: on the near side at the point\'s height', 1e-6);
+    t.equal(level[1], 6);
+    var under = m.straightOn(disc, [-6, 30]);
+    t.same([under[0], Math.round(under[1] * 1e6) / 1e6], [-6, 8], 'under it: on its bottom at the point\'s x');
+    t.equal(m.straightOn(disc, [30, 30]), null, 'beside a corner of its box, neither: as any link');
+    var triangle = {x: 0, y: 0, kind: K.triangle, hx: 10, hy: 10, corner: 0};
+    near(t, m.straightOn(triangle, [0, -30])[1], -10, 'over a triangle: its apex', 1e-3);
+    near(t, m.straightOn(triangle, [-30, 5])[0], -7.5, 'beside it: its slanted side', 1e-3);
+
+    var box = {x: 100, y: 0, kind: K.rect, hx: 10, hy: 5, corner: 0};
+    var through = [[30, 3], [70, 3], [70, 2]];
+    var cut = m.cutLink(disc, box, 0, 10, 2, 0, L.pathOf({through: through}, 'linkPath', 4, []), 4, through);
+    near(t, cut.y1, 3, 'a route leaves a node level with its first point', 1e-9);
+    near(t, cut.x1, Math.sqrt(91), 'on its outline', 1e-6);
+    t.same([cut.x2, cut.y2], [90, 2], 'and comes into the other level with its last');
+
+    // A loop: out of the disc's right side, round, into its top
+    var loop = [[20, 3], [20, -20], [-3, -20]];
+    var round = m.cutLink(disc, disc, 0, 10, 2, 0, L.pathOf({through: loop}, 'linkPath', 4, []), 4, loop);
+    near(t, round.x1, Math.sqrt(91), 'a loop leaves its node', 1e-6);
+    t.same([round.x2, Math.round(round.y2 * 1e6) / 1e6], [-3, -Math.round(Math.sqrt(91) * 1e6) / 1e6], 'and comes back to it by another side');
+    t.ok(/bool straightOn\(float row, vec4 position, vec2 p, out vec2 at\)/.test(m.LINK_SPAN) && /straightOn\(rows\.x, from, toFirst, meet\)/.test(m.LINK_SPAN), 'the shaders meet a node the same way');
+    t.end();
+  });
+});
+
+test('a picture draws a loop that has a route, and no other', function (t) {
+  return picture.then(function (m) {
+    var graph = createGraph();
+    graph.addNode('a', {size: 20});
+    graph.addNode('b', {size: 20});
+    graph.addLink('a', 'a', {route: true});
+    graph.addLink('b', 'b', {route: false});
+    var place = {a: {x: 0, y: 0}, b: {x: 100, y: 0}};
+    var options = {
+      width: 300, height: 300, fit: false, project: function (x, y) { return {x: x + 50, y: y + 50, scale: 1}; },
+      style: {minSize: 0, room: 0}, linkColor: 0x808080ff, nodeSize: function (n) { return n.data.size; },
+      // (this projection keeps the scene's y as the picture's: out of a's right side, round past
+      // its bottom, into it)
+      linkPath: function (link) { return link.data.route ? {through: [[20, 3], [20, 30], [-3, 30]]} : null; }
+    };
+    var drawn = m.createPicture(graph, function (n) { return place[n.id]; }, options);
+    t.equal(drawn.links.length, 1, 'one link drawn');
+    var loop = drawn.links[0];
+    t.equal(loop.link.fromId, 'a', 'the loop with a route');
+    near(t, loop.x1, 50 + Math.sqrt(91), 'from its node\'s outline', 1e-6);
+    near(t, loop.y2, 50 + Math.sqrt(91), 'back to it', 1e-6);
+    t.end();
+  });
+});

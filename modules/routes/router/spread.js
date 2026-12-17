@@ -51,15 +51,17 @@ const SWEEPS = 40;
 const SLACK = 0.05;     // a limit missed by less than this is kept (half a pixel at 10 px a unit)
 
 /**
- * vars: [{axis (0: horizontal, u is its y; 1: vertical, u is its x), u, home, end, held, net}]:
- *   `end` for a run at a row's end (its stub), held home more firmly; `held` for a run kept
- *   through a drag, held where it was drawn
+ * vars: [{axis (0: horizontal, u is its y; 1: vertical, u is its x), u, home, end, ends, held,
+ *   net}]: `end` for a run at a row's end (its stub), held home more firmly, `ends` the outlines
+ *   it ends on; `held` for a run kept through a drag, held where it was drawn
  * runs: [{v, a, b}]: a run of var v between nodes a and b. A node is {h, v, x, y}: the
  *   horizontal and vertical var through it (-1 at a border, where x is fixed; y likewise).
  * bounds: [{v, lo, hi}]: hard bounds of a var (a stub's least length, an end's band): the rules.
- * obstacles(): [{left, top, right, bottom, net, push, keep: [x, y]}]: tables (net -1) and end
- *   marks (they keep off other nets only); `push` is the clearance wanted from it, `keep` the
- *   clearance a run past its side keeps in x and in y. A function: marks move with their stubs.
+ * obstacles(): [{left, top, right, bottom, net, push, keep: [x, y], outline}]: tables (net -1)
+ *   and end marks (they keep off other nets only); `push` is the clearance wanted from it, `keep`
+ *   the clearance a run past its side keeps in x and in y, `outline` a table's outline (see
+ *   outline.js: a run keeps off the outline, not the box). A function: marks move with their
+ *   stubs.
  * dots: [{h, v, net}]: junction dots, at the crossing of two vars of their net.
  * Moves the vars' u in place. Returns what it could not keep: [{kind: 'sep' | 'dot' | 'wall',
  *   v, w (the other var, for 'sep' and 'dot'), o (the obstacle, for 'wall')}].
@@ -155,11 +157,21 @@ export function spread(vars, runs, bounds, obstacles, dots = []) {
     // other) is pulled out by the nearer side, if that is near
     for (const o of obstacles()) {
       const a0 = axis === 1 ? o.top : o.left, a1 = axis === 1 ? o.bottom : o.right;
-      const c0 = axis === 1 ? o.left : o.top, c1 = axis === 1 ? o.right : o.bottom;
+      const b0 = axis === 1 ? o.left : o.top, b1 = axis === 1 ? o.right : o.bottom;
       const keep = o.keep ? o.keep[axis === 1 ? 0 : 1] : WALL_SEP;
       for (const v of free) {
         if (o.net >= 0 && o.net === v.net) continue;
         if (v.a > a1 + 0.3 || v.b < a0 - 0.3) continue;
+        // (a table with an outline reaches across the run only as far as the outline does beside
+        // it: past a disc, the corner of its box is open room. A run that ends on the outline
+        // starts within the box, and its own node is no wall to it, as a box's side is not)
+        let c0 = b0, c1 = b1;
+        if (o.outline && !o.outline.square) {
+          if (v.ends && v.ends.includes(o.outline)) continue;
+          const reach = o.outline.hull(axis === 1 ? 0 : 1, v.a - 0.3, v.b + 0.3);
+          if (!reach) continue;
+          [c0, c1] = reach;
+        }
         const touching = v.a < a1 - 0.01 && v.b > a0 + 0.01;
         if (v.u <= c0) {
           if (touching) v.limits.push({side: 1, at: c0 - keep, o, span: [a0, a1]});

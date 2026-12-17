@@ -421,7 +421,8 @@ its own: the points of the scene it turns at. `{through: points}` draws it:
 view.setDrawing({linkPath: link => ({through: routes.get(link) || []}), linkCorner: {scene: 0.6}});
 ```
 
-The [routes module](../routes) is such a router, for links between the rows of tables.
+The [routes module](../routes) is such a router, for the links of any graph: between the rows of
+tables, and between nodes of any shape.
 
 * **From end to end through the points.** A link leaves its from end for the first point, turns
   at each point with a round corner of `linkCorner` (smaller where a piece beside it is short),
@@ -435,15 +436,29 @@ The [routes module](../routes) is such a router, for links between the rows of t
   to end), as the way each faces counts: the end the router chose. An end that is a line along
   a side (a shape of width 0) is where the route meets it straight, as near as the line allows:
   a router may move a link off a row's middle to keep it apart from its neighbours.
+* **A node with no end of its own is met straight.** Where a link ends at its node itself (no
+  `linkEnd` shape) and its first point is level with the node's outline (a level line through
+  the point meets the node), the link leaves the node there: from the outline's point on the
+  side nearer the point, at the point's height. Where the point is over or under the node, the
+  same at the point's x, on the top or the bottom. A point that is both (within the node's box)
+  takes the way it is farther out, as a share of the node's half sides. Its last point and the
+  to node likewise. Otherwise the link leaves the node toward the point, as any link does. So a
+  router that brings a line in level or upright and ends it on a node's outline (as the routes
+  module does, on a disc's curve as on a box's side) is drawn where it ended it. Pictures (SVG)
+  follow the same rule.
+* **A loop has a route.** A link from a node to itself is drawn along its route (the router
+  takes it out by one side of the node and back by another), in the view and in pictures. A
+  loop with no route is not drawn.
 * **Up to 14 points** a link (MOST_THROUGH of links.js); past them the route goes straight to its
   end. Its corners share the 64 pieces it is drawn in, 6 each up to 9 corners, fewer past that.
 * **Only as a function of the link.** One route for every link makes no sense, and is an error.
 * Marks on the link (link marks) and pictures follow the route too. The points are in a texture
   that is uploaded when the links are built again (setDrawing()), not each frame.
 
-What links don't do yet: there is one head shape, a link to its own node (a loop) is not drawn,
-links are not routed around the nodes in their way, and links that end at one shape lie on each
-other instead of taking the shapes of a name in turn. In 3D a link that runs into the depth is cut
+What links don't do yet: there is one head shape, a link to its own node (a loop) is not drawn
+unless it has a route (the routes module gives it one), the view by itself does not route links
+around the nodes in their way (the routes module does), and links that end at one shape lie on
+each other instead of taking the shapes of a name in turn. In 3D a link that runs into the depth is cut
 by the node's size across the screen, which is only right for a round node, and an elbow turns
 in the plane that faces the camera.
 
