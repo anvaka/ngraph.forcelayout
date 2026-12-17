@@ -297,6 +297,8 @@ export default function createGraphScene(canvas, layoutSettings = {}, sceneSetti
     if (layoutSettings.dimensions !== 2) return {note: 'Links are measured on flat drawings: pick 2D.'};
     if (graph.getLinksCount() > MEASURE_MOST) return {note: `Links are measured on graphs of up to ${MEASURE_MOST.toLocaleString()} links.`};
     if (isRunning || changing) return {note: 'Links are measured when the layout stops.'};
+    // (a router that routes in slices: measured once it is done)
+    if (routed && routed.late) return {note: `Routing: ${(routed.waiting || 0).toLocaleString()} links left to search.`};
     let key = drawn + '|' + positionsKey();
     if (key !== measuredFor) {
       let drawingNow = view.getDrawing();

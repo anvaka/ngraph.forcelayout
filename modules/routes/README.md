@@ -76,9 +76,18 @@ Options:
 - `dot`: the radius of the dots where links join (0.3 scene units; 0: none). A dot has the color
   of its links.
 - `most`: the most links it routes (150). A graph with more is drawn as `otherwise`.
+- `patterns`: an experiment, off by default (see [Patterns first](#patterns-first-an-experiment)).
+  A link that a straight line, an L or a Z fits takes it without a search, and `most` counts
+  only the links searched. While the nodes move only patterns are routed; once they have kept
+  still for 150 ms the search goes on in slices of 30 ms, a frame apart, so the page never
+  waits for it.
 
 Events: `'routes'` (`{ms, routed, junctions, skipped}`) after each routing; `skipped` counts
-the links left as `otherwise` because there are more than `most`.
+the links left as `otherwise` because there are more than `most`. With `patterns` it also has
+`patterns` and `searched` (how many links each way routed), `waiting` (links the search has not
+reached yet; `late` is then true and the search goes on), and `patternMs`, `searchMs` and
+`nudgeMs` (the time of each step; `searchMs` over all the `slices` since the search last
+finished).
 
 API: `route()` routes now, `through(link)` gives the link's points (null: not routed),
 `junctions()` the dots (`[{x, y, links}]`, y up as in the view), `dispose()` (the links are drawn
@@ -143,7 +152,10 @@ their routes, and the others prefer theirs. Without `previous` the result depend
 scene, not on the order of its tables and links. The result keeps what `previous` needs in a
 property JSON leaves out, so a result sent to a worker and back loses it. With `deadline` (a time
 as `performance.now()` gives it) a routing that runs past it is given up, and the call returns
-null: a page whose nodes may still move routes only what it can afford to.
+null: a page whose nodes may still move routes only what it can afford to. With `patterns: true`
+(and `most`) the router routes [patterns first](#patterns-first-an-experiment): past the deadline
+it returns what it has, with `late` set, and a call with that result as `previous` goes on where
+it stopped.
 
 ## How it works
 
@@ -177,6 +189,52 @@ moves into the middle of the room around it without changing what crosses what. 
   and more than 150 links are not routed.
 * **Size.** 21 kB minified and gzipped (23 kB with `routeLinks`), with the outlines of the
   view's shapes it reads; 16 kB (18 kB) for boxes alone, before.
+
+## Patterns first (an experiment)
+
+Most links of a drawing laid out by forces need no search. On the demo's graphs with sized
+nodes, 97% of London Underground's 312 links, 90% of Countries' and 83% of Mammals' already
+have a straight line, an L or a Z that keeps clear of every other node. Chip routers try such
+shapes before their maze search (pattern routing), and `patterns` does the same
+(`router/patterns.js`):
+
+1. Each link tries a straight line where its nodes face each other, else an L that leaves by the
+   long way first, else a Z through the gap between them. A try is a look into a grid of the
+   nodes, so it costs about the same for every link, whatever the size of the graph.
+2. The links no shape fits are searched, each on its own, with only the nodes along its two Ls.
+   A link whose nodes have not moved since the last routing keeps its line.
+3. Lines that share a track (links that leave a node by the same side, or come into one) are
+   ordered by where they turn off it, so they do not cross there, and spread across it, as
+   libavoid nudges them. Lines into one node on one track stay one line, with a dot where each
+   joins it.
+
+Plain graphs, as in the table above, in Node:
+
+| nodes | links | the search alone | patterns first | by patterns |
+| --- | --- | --- | --- | --- |
+| 100 | 149 | 331 ms | 6 ms | 140 |
+| 200 | 299 | 1,167 ms | 30 ms | 259 |
+| 500 | 749 | | 316 ms | 471 |
+| 1,000 | 1,499 | | 1.6 s | 577 |
+
+The demo's graphs with sized nodes, in Chrome on a laptop. With patterns the search's time is
+spread over slices of about 30 ms, so the page never stopped for more than 71 ms; the search
+alone holds it for the whole time:
+
+| graph | links | the search alone | patterns first: by patterns, searched (time, slices) |
+| --- | --- | --- | --- |
+| ALARM | 46 | 226 ms | 43, 3 (39 ms, 2) |
+| London Underground | 312 | 992 ms | 305, 7 (57 ms, 2) |
+| Countries | 331 | 1.7 s | 299, 32 (230 ms, 8) |
+| Miserables | 254 | 6.3 s | 151, 103 (944 ms, 31) |
+| Mammals | 1,165 | not routed | 954, 211 (2.4 s, 73) |
+
+The patterns took 1 ms on each of them.
+
+What it gives up: the search keeps lines one cell apart everywhere and negotiates for narrow
+gaps; patterns and lines searched one at a time are kept apart only where they share a track.
+On Countries 191 lines cross where the search alone has 144, and on Miserables 1,229 against
+1,269 (straight links: 65 and 479).
 
 ## What it does not do yet
 

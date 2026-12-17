@@ -177,6 +177,9 @@ export function createGrid() {
     const key = tx * 0x100000 + ty;
     let t = index.get(key);
     if (t !== undefined) return t;
+    // (making a tile takes time too: a routing past its deadline stops here as in a search; the
+    // next routing resets the grid)
+    if (performance.now() > grid.deadline) throw LATE;
     if (grid.tiles === grid.capacity) grow(grid.capacity * 2);
     t = grid.tiles++;
     index.set(key, t);
