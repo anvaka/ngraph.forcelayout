@@ -54,6 +54,10 @@ export const COST = {
   touch: 8,         // a step on a table's border
   narrow: 3,        // a step along a gap too narrow to keep off both walls (a third border)
   table: 40,        // a step inside a table (hidden): dearer than three crossings a unit
+  rim: 80,          // ... and more within a pitch of its outline: a small node (a disc one or two
+                    // cells across) is all rim, and a line across one reads as a link into it.
+                    // Going round costs less (four bends and the border); a line under a wide
+                    // table pays the rim only where it goes in and comes out
   couple: 0.3,      // a step beside another net on the next track: a little, the drawing spreads
                     // neighbours apart, and lines that share a corridor cross less
   mark: 25,         // a step through another row's end mark: it reads as part of the mark
@@ -251,7 +255,7 @@ export function createGrid() {
           const d = o.distance(cx, cy);
           const isInside = d < 0;
           if (isInside) inside[c] = 1;
-          const cost = isInside ? COST.table : d < TOUCH ? COST.touch : d < HUG_NEAR ? COST.step + COST.hug : d < NEAR ? COST.step + COST.near : d < CLEAR ? COST.step + COST.clear : COST.step;
+          const cost = isInside ? COST.table + (d > -PITCH ? COST.rim : 0) : d < TOUCH ? COST.touch : d < HUG_NEAR ? COST.step + COST.hug : d < NEAR ? COST.step + COST.near : d < CLEAR ? COST.step + COST.clear : COST.step;
           if (cost > base[2 * c]) base[2 * c] = base[2 * c + 1] = cost;
         }
       }

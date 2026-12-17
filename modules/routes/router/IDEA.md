@@ -72,7 +72,7 @@ parts, and every rule that speaks of a row's y speaks of its x there.
    not the bounding box (one table dragged 1500 units away: 388 tiles, 43 ms, 133 MB for the process,
    where a dense grid took 935 MB). The arrays double when full; a search that made a tile looks
    them up again (it restarts; the steps of the aborted try are not counted, so the work stays
-   deterministic). Each state gets a base price per step: 1 in the open; 40 under a table; near
+   deterministic). Each state gets a base price per step: 1 in the open; 40 under a table, 120 within a pitch inside its outline (its rim); near
    a border 8 (on it), 3, 1.5 and 0.3 (out to 1.25), by the distance from the outline (beside a
    disc's curve as beside a box's side); along a gap narrower than 2, 3 more on the layer that
    runs along the gap (a gap between two outlines, where the line crosses them). A router
@@ -189,6 +189,7 @@ All prices are in steps of one pitch (0.6 units).
 | crossing | 12 | 7 units, two bends. The critique asked for 10 to 15. At 6 a crossing was as cheap as a corner (25 crossings on flow); at 18 lines went under tables to avoid them |
 | detour bound | free course + 20 + 30% | a price can always be outbid by a long enough way round; a bound cannot. 20 is about the way round one table, so a short link can still go round one table to keep off a bundle. streams' max(20, 30%) is tighter: on 144 random placements it gave 8% more crossings and 2.7 times the near runs where tables overlap, for a few fewer long ways |
 | under a table | 40 | three crossings a unit: the line is hidden |
+| its rim | 80 more, within a pitch inside the outline | a small node (a disc one unit across) is one or two cells, all rim. At 40 a line clipped one where going round took four bends and its border: 4 of 1192 lines in 8 plain graphs of 100 nodes crossed a node; at 80, 1 (a free end placed at its side's middle moves the run 0.2 into a disc beside it). At 120 a table scene changes for no gain. A wide table pays the rim only where a line goes in and out, so its lines route as before |
 | a mark | 25 a step | a line through a crow's foot reads as part of it |
 | tip keep-out | 0.6 | a line that passes right at a crow's foot's tip reads as touching it |
 | near a dot | 4 a step | a crossing beside a dot reads as a join; the drawing keeps 0.5 off a dot as a hard limit |

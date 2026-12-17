@@ -180,6 +180,9 @@ moves into the middle of the room around it without changing what crosses what. 
 * Nodes that overlap, or nearly touch, can leave a link with no route: a named end on a top or
   bottom right in front of a node that may end anywhere, or on it (16 of about 5000 routings of
   a link in random scenes crowded so that nodes overlap). Such a link is drawn as `otherwise`.
+* A free end is placed about the middle of its side, which can move the line's first run off
+  the track the router chose, up to a little into a small node beside it. In 8 plain graphs of
+  100 nodes, 1 of 1192 lines cuts 0.14 into a disc of radius 0.5 this way.
 * The router's lengths (the grid's pitch, the stub, the marks) are in scene units made for a
   schema's rows (1.8 high). A graph whose nodes are much smaller or larger than that routes on
   a grid too fine or too coarse for it.

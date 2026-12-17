@@ -165,6 +165,23 @@ test('every shape is in the way by its outline, and a line ends on the outline',
   });
 });
 
+test('a step just inside a node is dearer than one deep under a table', function (t) {
+  return Promise.all([import('../modules/routes/router/grid.js'), import('../modules/routes/router/outline.js')]).then(function (loaded) {
+    var G = loaded[0], O = loaded[1];
+    var grid = G.createGrid();
+    var profiles = new Map();
+    // A disc one unit across (one or two cells of the grid) and a wide table far from it
+    var disc = O.outlineOf(node('d', 0.3, 0.3, 1, 1), O.kindNamed('disc'), 0, profiles);
+    var table = O.outlineOf(node('t', 30.1, 0.1, 12, 12), O.kindNamed('rect'), 0, profiles);
+    grid.reset([disc, table]);
+    var price = function (x, y) { return grid.base[2 * grid.cell(Math.round(x / G.PITCH), Math.round(y / G.PITCH))]; };
+    t.equal(price(0, 0), G.COST.table + G.COST.rim, 'a cell inside a small disc is all rim: a line across it reads as a link into it');
+    t.equal(price(30, 0), G.COST.table, 'deep under a wide table a step costs what it did');
+    t.equal(price(24.6, 0), G.COST.table + G.COST.rim, 'the table\'s cells within a pitch inside its side (0.5 in) are its rim');
+    t.ok(G.COST.table + G.COST.rim > 4 * G.COST.bend + 2 * G.COST.touch, 'clipping a node costs more than four bends and a step on its border each side');
+  });
+});
+
 test('the corners of a disc\'s box are open room', function (t) {
   return Promise.all([routes, viewShapes]).then(function (loaded) {
     var m = loaded[0], S = loaded[1];
