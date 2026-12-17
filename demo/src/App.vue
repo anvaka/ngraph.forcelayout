@@ -275,6 +275,21 @@ function formatSeconds(seconds) {
   return seconds < 10 ? `${seconds.toFixed(1)} s` : `${Math.round(seconds)} s`;
 }
 
+// A routing's time: milliseconds under a second
+function formatTime(ms) {
+  return ms < 1000 ? `${Math.max(1, Math.round(ms))} ms` : formatSeconds(ms / 1000);
+}
+
+// What a router that routes by patterns first did: "305 by patterns in 2 ms, 7 searched in
+// 120 ms over 4 slices"
+function patternsLine(routed) {
+  let parts = [`${routed.patterns.toLocaleString()} by patterns in ${formatTime(routed.patternMs)}`];
+  let slices = routed.slices > 1 ? ` over ${routed.slices} slices` : '';
+  if (routed.searched) parts.push(`${routed.searched.toLocaleString()} searched in ${formatTime(routed.searchMs)}${slices}`);
+  if (routed.skipped) parts.push(`${routed.skipped.toLocaleString()} left straight (more than Most links to search)`);
+  return parts.join(', ');
+}
+
 // Prototype parameters live in the URL as p.<key>
 const PARAM_PREFIX = 'p.';
 
@@ -437,8 +452,9 @@ export default {
       let lines = [];
       if (this.linkIdeaOn) {
         let routed = numbers.routed;
-        if (routed && routed.skipped) lines.push(`Not routed: ${routed.skipped.toLocaleString()} links, more than Most links.`);
-        else if (routed) lines.push(`Routed ${routed.routed.toLocaleString()} links in ${formatSeconds(routed.ms / 1000)}.`);
+        if (routed && routed.patterns !== undefined) lines.push(`Routed ${routed.routed.toLocaleString()} links: ${patternsLine(routed)}.`);
+        else if (routed && routed.skipped) lines.push(`Not routed: ${routed.skipped.toLocaleString()} links, more than Most links.`);
+        else if (routed) lines.push(`Routed ${routed.routed.toLocaleString()} links in ${formatTime(routed.ms)}.`);
         if (numbers.curved) lines.push(`These links: ${linkNumbersLine(numbers.now, numbers.straight)}.`);
       }
       lines.push(`Straight links: ${linkNumbersLine(numbers.straight)}.`);
