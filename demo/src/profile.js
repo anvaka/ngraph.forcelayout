@@ -2,7 +2,7 @@
 // ?profile and, once it draws and has been still for a second, it shows a report to copy. The
 // report times every WebGL call (shaders compile and programs link in some of them, and a
 // driver may wait for that in the first draw that uses a program), each animation frame's
-// callbacks, the long tasks, the gaps between frames, and the steps a page marks. Load it
+// callbacks, the long tasks, the gaps between frames, errors, and the steps a page marks. Load it
 // before anything makes a WebGL context, and only with ?profile, so other visitors do not
 // download it (schema/main.js does so). Without ?profile it does nothing.
 //
@@ -33,6 +33,7 @@ function createProfile() {
   let gpu = null;
   let doneAt = -1, lastFrame = -1, quietSince = -1, reported = false;
   let canvas = null;
+  const errors = [];            // [at, message, where]: a page that throws may never be done
   const after = [];             // the first frames after the page is done: when the drawing shows
 
   if (typeof PerformanceObserver !== 'undefined') {
@@ -42,6 +43,16 @@ function createProfile() {
       }).observe({type: 'longtask', buffered: true});
     } catch (e) { /* (no long tasks in this browser) */ }
   }
+
+  const failed = (message, stack) => {
+    const where = String(stack || '').split('\n').map(line => line.trim()).filter(line => /:\d+:\d+/.test(line)).slice(0, 2).join(' < ');
+    errors.push([now(), String(message), where]);
+  };
+  window.addEventListener('error', event => failed(event.message, event.error && event.error.stack));
+  window.addEventListener('unhandledrejection', event => {
+    const reason = event.reason;
+    failed(reason && reason.message ? reason.message : reason, reason && reason.stack);
+  });
 
   // Every call of a WebGL context, and of the extension that draws instances, timed
   const record = (name, ms, about) => {
@@ -121,7 +132,8 @@ function createProfile() {
     if (doneAt >= 0 && after.length < 4) after.push(t);
     lastFrame = t;
     if (doneAt >= 0 && quietSince < doneAt) quietSince = Math.max(doneAt, quietSince);
-    if (!reported && ((doneAt >= 0 && t - quietSince > QUIET) || t > LONGEST)) { report(); return; }
+    const erred = errors.length && t - errors[errors.length - 1][0] > QUIET;
+    if (!reported && ((doneAt >= 0 && t - quietSince > QUIET) || erred || t > LONGEST)) { report(); return; }
     raf(watch);
   };
   raf(watch);
@@ -138,6 +150,7 @@ function createProfile() {
     if (gpu) lines.push(`gpu ${gpu.vendor} / ${gpu.renderer}; ${gpu.type}; canvas ${canvas.width}×${canvas.height}; parallel compile ${gpu.parallel ? 'yes' : 'no'}`);
     if (nav) lines.push(`page: response ${ms(nav.responseEnd)} ms, DOM ready ${ms(nav.domContentLoadedEventEnd)}, load ${ms(nav.loadEventEnd)}`);
     lines.push('marks: ' + marks.map(([name, at]) => `${name} ${ms(at)}`).join(', '));
+    lines.push(`errors ${errors.length}` + errors.map(([at, message, where]) => `\n  error ${ms(at)}: ${message} (${where})`).join(''));
     lines.push('first frames after done: ' + (after.length ? after.map(ms).join(', ') : '-'));
     const top = list => list.slice().sort((a, b) => b[1] - a[1]).slice(0, LISTED);
     const total = list => ms(list.reduce((s, [, d]) => s + d, 0));

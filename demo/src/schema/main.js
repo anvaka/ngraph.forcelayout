@@ -62,7 +62,7 @@ const SAKILA = {
 // everything after it and shows where the time went; the page marks its steps for it
 let profile = {mark() {}, done() {}};
 const profiling = new URLSearchParams(location.search).has('profile');
-(profiling ? import('../profile.js').then(loaded => { profile = loaded.profile; }) : Promise.resolve()).then(() => {
+(profiling ? import('../profile.js').then(loaded => { profile = loaded.profile; }) : Promise.resolve()).then(() => sized(canvasHolder)).then(() => {
   if (!isWebGLEnabled(document.createElement('canvas'))) {
     document.body.classList.add('no-webgl');
   } else {
@@ -243,6 +243,22 @@ function describe(schema) {
   const tables = `${schema.tables.length} ${schema.tables.length === 1 ? 'table' : 'tables'}`;
   const keys = `${schema.references.length} foreign ${schema.references.length === 1 ? 'key' : 'keys'}`;
   return `${tables}, ${keys}`;
+}
+
+// The drawing is turned and packed to the shape of the screen, so it waits until the screen has
+// one: a browser may start a page before its tab has a size (a link opened from another app),
+// and a frame of no size has no shape
+function sized(element) {
+  const ready = () => element.clientWidth > 0 && element.clientHeight > 0;
+  if (ready()) return Promise.resolve();
+  return new Promise(resolve => {
+    const observer = new ResizeObserver(() => {
+      if (!ready()) return;
+      observer.disconnect();
+      resolve();
+    });
+    observer.observe(element);
+  });
 }
 
 function freshCanvas() {
