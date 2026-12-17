@@ -131,7 +131,13 @@ export function boxBeside(c, anchor, gap, out) {
   if (anchor === 'right') { out.x = c.x + r; out.y = c.y - h / 2; }
   else if (anchor === 'left') { out.x = c.x - r - w; out.y = c.y - h / 2; }
   else if (anchor === 'above') { out.x = c.x - w / 2; out.y = c.y - r - h; }
-  else if (anchor === 'over') { out.x = c.x - w / 2; out.y = c.y - h / 2; }
+  else if (anchor === 'over') {
+    // Over the node's name when it has one (`name`: CSS pixels from the node's middle, y down, and
+    // t, how far along the label's width that point is), else over its middle
+    let name = c.name;
+    out.x = name ? c.x + name.x - name.t * w : c.x - w / 2;
+    out.y = name ? c.y + name.y - h / 2 : c.y - h / 2;
+  }
   else { out.x = c.x - w / 2; out.y = c.y + r; }
   out.width = w;
   out.height = h;

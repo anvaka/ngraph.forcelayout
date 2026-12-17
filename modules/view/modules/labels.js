@@ -352,6 +352,8 @@ export default {
       });
       let waiting = placed.length;
       placed = withoutOverprint(placed, screen);
+      let byRow = new Map(list.map(c => [c.row, c]));
+      placed.forEach(p => { p.nameAt = p.anchor === 'over' && byRow.has(p.row) ? byRow.get(p.row).nameAt : null; });
       // Labels that wait for a dropped one to fade come at the next placement: make sure there is
       // one, also when nothing moves any more
       if (placed.length < waiting) schedule(settings.fade + 20);
@@ -383,6 +385,8 @@ export default {
         // the text would be, so it can't be taken for a neighbour's
         let names = ctx.get('names');
         let over = !!(names && names.reads && names.has(node));
+        // ... over the node's own name when the module says where it is: the label takes its place
+        let name = over && names.nameAt ? names.nameAt(node) : null;
         if (widths) {
           let wide = sidesOn(screen, widths, row)[0];
           // Large enough to say what it is itself
@@ -400,7 +404,9 @@ export default {
           width: size.width, height: size.height,
           anchor: anchor || (previous && previous.to > 0 && !previous.frontOnly ? previous.anchor : null),
           forced,
-          over
+          over,
+          name: name && {x: name.x * screen.scale[row], y: -name.y * screen.scale[row], t: name.t},
+          nameAt: name
         });
       };
       let selected = ctx.flags.ids(SELECTED);
@@ -477,6 +483,8 @@ export default {
           label.placedAt = now;
         }
         label.anchor = p.anchor;
+        // Over its node's name: where that is (scene units), as the shader places it
+        label.nameAt = p.nameAt || null;
         label.frontOnly = false;
         setTier(label, label.front ? frontTier(node) : ranked.tier[p.row]);
         // Where its box sits beside its node (CSS pixels), for the fade-out test
@@ -622,7 +630,9 @@ export default {
         let disc = discs[i];
         if (!disc) return;
         let size = sizeOf(label.node, label.tier);
-        boxBeside({x: disc.x, y: disc.y, radius: drawnRadius(label.node, disc.radius, !!label.front), width: size.width, height: size.height},
+        let name = label.anchor === 'over' && label.nameAt;
+        boxBeside({x: disc.x, y: disc.y, radius: drawnRadius(label.node, disc.radius, !!label.front), width: size.width, height: size.height,
+          name: name && {x: name.x * disc.scale, y: -name.y * disc.scale, t: name.t}},
           label.anchor, settings.gap, box);
         out.push({label, node: label.node, x: box.x, y: box.y, width: box.width, height: box.height,
           disc: {x: disc.x, y: disc.y, radius: disc.radius}, front: !!label.front});
@@ -662,6 +672,13 @@ export default {
         data[o + 10] = label.start;
         data[o + 11] = label.from;
         data[o + 12] = label.to;
+        // Over its node's name: where the name is and how the label grows from it (see nameAt)
+        let name = label.anchor === 'over' && label.nameAt;
+        data[o + 13] = name ? name.x : 0;
+        data[o + 14] = name ? name.y : 0;
+        data[o + 15] = name ? name.t : 0.5;
+        data[o + 16] = name ? name.width : 0;
+        data[o + 17] = name ? name.height : 0;
         count += 1;
       });
       program.update(data, count);

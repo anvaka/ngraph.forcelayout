@@ -13,9 +13,15 @@
 // 'select' fires before a change is kept: {nodes, added, removed}; e.preventDefault() keeps the
 // old selection. A box shows what it would select while it is drawn, and fires once at the end.
 //
+// Cmd+C or Ctrl+C (any copy: the Edit menu too) while nodes are selected, and while no text on the
+// page is and no field has focus, puts them on the clipboard as text, fires 'copy' ({nodes, text})
+// and says so through the navigate module's live region.
+//
 // Options:
 // - `box` (true): a long press on the background, or Shift-drag, draws a selection box.
 // - `boxStyle`: CSS for the box element, added to its own (whose colors follow the view's theme).
+// - `copy`: `nodes => text`, what a copy puts on the clipboard. Default: the nodes' labels
+//   (nodeLabel), one a line. `false`: copying is left to the page.
 import {SELECTED} from '../flags.js';
 import {themeValues} from '../theme.js';
 
@@ -93,17 +99,13 @@ export default {
       }
     });
     ctx.graph.on('changed', onGraphChanged);
+    let canvas = ctx.scene && ctx.scene.getDrawContext ? ctx.scene.getDrawContext().canvas : null;
+    let doc = canvas && canvas.ownerDocument;
+    if (doc && options.copy !== false) doc.addEventListener('copy', onCopy);
 
     return {
       /** The selected nodes */
-      get() {
-        let nodes = [];
-        selected.forEach(id => {
-          let node = ctx.graph.getNode(id);
-          if (node) nodes.push(node);
-        });
-        return nodes;
-      },
+      get: selectedNodes,
       /** Selects these nodes (or ids); fires 'select' */
       set(nodesOrIds) {
         return change(new Set(Array.from(nodesOrIds || [], idOf)), null);
@@ -117,10 +119,38 @@ export default {
       dispose() {
         if (box) ctx.input.cancel(box.pointerId);
         ctx.graph.off('changed', onGraphChanged);
+        if (doc) doc.removeEventListener('copy', onCopy);
         show(new Set());
         selected.clear();
       }
     };
+
+    function selectedNodes() {
+      let nodes = [];
+      selected.forEach(id => {
+        let node = ctx.graph.getNode(id);
+        if (node) nodes.push(node);
+      });
+      return nodes;
+    }
+
+    // A copy takes the selection when it has nothing else to take: no text selected on the page and
+    // no field (the search box, a form) that the keys go to
+    function onCopy(e) {
+      if (!selected.size || !e.clipboardData) return;
+      let text = doc.getSelection ? String(doc.getSelection() || '') : '';
+      if (text) return;
+      let active = doc.activeElement;
+      if (active && active !== canvas && active !== doc.body && (active.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName))) return;
+      let nodes = selectedNodes();
+      let copied = typeof options.copy === 'function' ? options.copy(nodes) : nodes.map(node => ctx.labelOf(node)).join('\n');
+      if (typeof copied !== 'string' || !copied) return;
+      e.clipboardData.setData('text/plain', copied);
+      e.preventDefault();
+      ctx.emit('copy', {nodes, text: copied});
+      let say = ctx.get('announce');
+      if (say) say(nodes.length === 1 ? `Copied ${ctx.labelOf(nodes[0])}.` : `Copied ${nodes.length} nodes.`);
+    }
 
     // Keeps `next` as the selection unless a 'select' listener prevents it; true if kept
     function change(next, cause) {

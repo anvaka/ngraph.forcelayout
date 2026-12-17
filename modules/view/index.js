@@ -540,8 +540,8 @@ export default function createView(scene, options = {}) {
       fromScreen,
       /**
        * Where `nodes` are drawn now, for a few of them (one read of the camera for all):
-       * [{x, y, radius} or null], in CSS pixels; `radius` is the disc's as sized (not as flags
-       * enlarge it). A box has `width` and `height` too, and its radius is half its diagonal.
+       * [{x, y, radius, scale} or null], in CSS pixels; `radius` is the disc's as sized (not as
+       * flags enlarge it), `scale` the CSS pixels a scene unit takes there. A box has `width` and `height` too, and its radius is half its diagonal.
        * Null behind the camera or for nodes that have no row.
        */
       discsOf(list) {
@@ -554,7 +554,7 @@ export default function createView(scene, options = {}) {
           if (!pos || !projector.toScreen(pos.x, pos.y || 0, pos.z || 0, out)) return null;
           let size = row < nodeData.sizes.length ? nodeData.sizes[row] : 1;
           let scale = projector.pixelsPerUnit(out.w);
-          let disc = {x: out.x, y: out.y, radius: size * 0.5 * scale};
+          let disc = {x: out.x, y: out.y, radius: size * 0.5 * scale, scale};
           // A node with sides: those in pixels too (its radius is that of the circle around it)
           let sided = nodeData.shapes[2 * row + 1] > 0;
           if (sided) {

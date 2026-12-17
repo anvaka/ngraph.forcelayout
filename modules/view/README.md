@@ -1046,8 +1046,10 @@ the console once, and the rest are drawn.
 
 API: `update(options)`, `refresh()`, `has(node)` (it has a text), `reads(node, scale)` (its largest
 text that fades with the module's thresholds reaches `fullPixels` at `scale` CSS pixels per layout
-unit; the labels module names a node whose text doesn't read, over the node's middle), `at(x, y)` (the node whose mark
-is at a canvas point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`),
+unit; the labels module names a node whose text doesn't read), `nameAt(node)` (where that text
+is, `{x, y, t, width, height}` in scene units from the node's middle, for the label that takes
+its place: `t` says how the label grows from it), `at(x, y)` (the node whose mark is at a canvas
+point), `stats()` (`{nodes, shapes, texts, glyphs, pictures, layers, ms, atlas}`),
 `readableScale()` (the zoom, in pixels per layout unit, at which most of the marks' text shows
 whole: half of its characters or more reach `fullPixels`, so the names and rows decide it and
 not a badge's digits; texts with `minPixels` of their own are left out).
@@ -1198,8 +1200,12 @@ node labels that stay put while the layout moves.
   zoom. The top ranks get bigger text (`tiers`: the top 1% at 15 px, the top 10% at 13 px, the
   rest at 12 px). At most `max` labels (default: one per 3,500 square pixels, 30 to 400).
   A node with marks (`markNodes`) gets no label while its own text reads; when it is too small
-  to read, the label goes over the node's middle first, where the text would be, so a name is
-  never taken for a neighbour's. A schema passes one tier (`tiers: [{size: 12, weight: 600}]`):
+  to read, the label takes the place of the node's name (its largest text) first, so a name is
+  never taken for a neighbour's: it grows from the name the way the name sits in its node (from
+  its left end for a name flush with the node's left side, from its middle for a centred one),
+  and hides the small name under it, leaving the node's border and rules as they are. A table
+  seen from far keeps its name where its title is. A node whose look has no text gets its label
+  over its middle. A schema passes one tier (`tiers: [{size: 12, weight: 600}]`):
   its tables are not ranked.
 * **Stable.** Placement runs again only every 250 ms (`every`) while the layout or the camera
   moves, and once more when they stop. Labels placed last time go first, on the side of their
@@ -1275,11 +1281,15 @@ through it that faces the camera. It works with the layout on the CPU or on WebG
 
 ### select
 
-`view.use(selectNodes, {box})`: a tap selects a node. Shift adds, and Cmd or Ctrl toggles. A tap on
+`view.use(selectNodes, {box, copy})`: a tap selects a node. Shift adds, and Cmd or Ctrl toggles. A tap on
 the background or Escape clears. A long press of a finger or pen on the background, then a drag, draws a box that
 selects the nodes whose disc touches it (a ring shows when the long press takes). Shift-drag
 draws one right away. With Shift, Cmd or Ctrl held the box adds to the selection. Fires `select`
-before a change is kept. API: `get()`, `set(nodesOrIds)`, `clear()`, `has(nodeOrId)`.
+before a change is kept. Cmd+C or Ctrl+C (any copy, the Edit menu's too) copies the selected
+nodes as text when no text on the page is selected and no field has the keys: their labels, one
+a line, or what `copy: nodes => text` returns (`copy: false` leaves copying to the page). It
+fires `copy` (`{nodes, text}`) and says what it copied through the live region. API: `get()`,
+`set(nodesOrIds)`, `clear()`, `has(nodeOrId)`.
 
 ### inspect
 

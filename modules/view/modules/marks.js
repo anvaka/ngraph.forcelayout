@@ -120,8 +120,9 @@ export default {
     let slots = [];
     let underSlots = 0;
     let linkSlots = 0;
-    // The nodes that have a text, and the font size of each one's largest text that fades with
-    // the module's thresholds (its name, say), for reads()
+    // The nodes that have a text, and of each one's largest text that fades with the module's
+    // thresholds (its name, say) the font size and where it is (see nameOf), for reads() and
+    // nameAt()
     let named = new Map();
     let stale = false;
     let timer = 0;
@@ -212,7 +213,18 @@ export default {
        * its largest text that fades with the module's thresholds reaches fullPixels. The labels
        * module asks it, and names a node whose own texts are too small to read from here
        */
-      reads: (node, scale) => !!node && named.has(node.id) && named.get(node.id) * scale >= settings.fullPixels,
+      reads: (node, scale) => !!node && named.has(node.id) && named.get(node.id).em * scale >= settings.fullPixels,
+      /**
+       * Where the node's name is (the text reads() goes by), for a label that takes its place
+       * once it is too small to read: {x, y, t, width, height}. x and y are in scene units from
+       * the node's middle, y up: the point of the text that stays put as the label grows; t is
+       * how far along the label's width that point is (0 its left edge, 0.5 its middle); width
+       * and height are the text's box. Null without one
+       */
+      nameAt(node) {
+        let known = node && named.get(node.id);
+        return known && known.em > 0 ? {x: known.x, y: known.y, t: known.t, width: known.width, height: known.height} : null;
+      },
       at: (x, y) => markAt(x, y),
       /**
        * The zoom, in CSS pixels per layout unit, at which most of the text of the nodes' marks
@@ -356,7 +368,8 @@ export default {
             if (tone === TONE.OVER && !mark.halo) tone = TONE.BARE;
             bucket.texts.get(key).push({row, mark, tone});
             let fades = mark.minPixels === null && mark.em > 0 ? mark.em : 0;
-            named.set(node.id, Math.max(named.get(node.id) || 0, fades));
+            let known = named.get(node.id);
+            if (!known || fades > known.em) named.set(node.id, nameOf(mark, fades, marks.port));
           } else if (mark.source) {
             let tone = mark.tint === null && mark.color === null ? -1 : toneOf(order, i < marks.under ? i : i + 1, mark.tint, nodes.colors[row]);
             bucket.pictures.push({row, mark, entry: pictureAtlas.want(mark.source), tone});
@@ -724,6 +737,19 @@ function portStroke(port) {
 }
 
 // A mark's [from, full] CSS pixels, or 0 0 for the program's own (a full of 0 means that)
+// Where a node's name is, for a label that takes its place: the point of the text's box that
+// stays put as the label grows (x, y from the node's middle, y up) and how far along the label's
+// width that point is (t). The label grows from the name the way the name sits in its node: one
+// flush with the node's left side grows to the right, a centred one both ways, so it stays over
+// the node as far as it can.
+function nameOf(mark, em, port) {
+  let half = port.size[0] / 2;
+  let left = mark.x - mark.width / 2 + half;
+  let right = half - (mark.x + mark.width / 2);
+  let t = left + right > 0 ? Math.min(1, Math.max(0, left / (left + right))) : 0.5;
+  return {em, x: mark.x - mark.width / 2 + t * mark.width, y: mark.y, t, width: mark.width, height: mark.height};
+}
+
 function writeFade(fade, data, at) {
   data[at] = fade ? fade[0] : 0;
   data[at + 1] = fade ? Math.max(fade[1], 1e-3) : 0;
