@@ -14,7 +14,7 @@
 // they turn into noise.
 //
 // The rules are here once for the picture (JS) and once for the shaders (LINK_ENDS).
-import {borderAlong, cornerRadius, SHAPE_DISTANCE, BORDER_ALONG} from './shapes.js';
+import {borderAlong, borderAcross, cornerRadius, SHAPE_DISTANCE, BORDER_ALONG, BORDER_ACROSS} from './shapes.js';
 import {LINK_LENGTHS, HEAD_SIZE, ROUTES} from './links.js';
 
 /** What the shader knows a link's heads by */
@@ -216,18 +216,53 @@ function cutRoute(from, to, arrow, size, linkWidth, gap, path, corner) {
 // A link through points (`through`: [x, y, r] in the picture, its corners, r the radius there or
 // -1): from its from node's border toward the first point to its to node's border from the last,
 // with round corners of `corner` pixels where they ask none. (A picture has no row ends: a link
-// leaves its node's border.)
+// leaves its node's border.) A point level with a node, or over or under it, is met straight
+// (straightOn()). A route that comes back to its own node (a loop) is drawn too.
 function cutThrough(from, to, arrow, size, linkWidth, gap, through, corner) {
   let first = through.length ? through[0] : [to.x, to.y], last = through.length ? through[through.length - 1] : [from.x, from.y];
-  let way0 = [first[0] - from.x, first[1] - from.y], way1 = [last[0] - to.x, last[1] - to.y];
-  let long0 = Math.hypot(way0[0], way0[1]), long1 = Math.hypot(way1[0], way1[1]);
-  if (!(long0 > 0) || !(long1 > 0)) return null;
-  // (a shape's y runs up, the picture's down)
-  let reach0 = reach(from, way0[0] / long0, -way0[1] / long0), reach1 = reach(to, way1[0] / long1, -way1[1] / long1);
-  let b0 = [from.x + way0[0] / long0 * reach0, from.y + way0[1] / long0 * reach0];
-  let b1 = [to.x + way1[0] / long1 * reach1, to.y + way1[1] / long1 * reach1];
+  let end = (node, toward) => {
+    if (through.length) {
+      let straight = straightOn(node, toward);
+      if (straight) return straight;
+    }
+    let way = [toward[0] - node.x, toward[1] - node.y];
+    let long = Math.hypot(way[0], way[1]);
+    if (!(long > 0)) return null;
+    // (a shape's y runs up, the picture's down)
+    let r = reach(node, way[0] / long, -way[1] / long);
+    return [node.x + way[0] / long * r, node.y + way[1] / long * r];
+  };
+  let b0 = end(from, first), b1 = end(to, last);
+  if (!b0 || !b1) return null;
   let points = [b0, ...through, b1].map(p => [p[0] - b0[0], p[1] - b0[1], p[2]]);
   return cutPieces(b0, roundRoute(points, corner, p => p), arrow, size, linkWidth, gap);
+}
+
+/**
+ * Where a route that comes straight from the point `p` meets a node that has no end of its own:
+ * when `p` is level with the node's outline (a level line through it meets the node), the
+ * outline's point on the side nearer `p` at its height; when it is over or under the node, the
+ * point at its x on the nearer side, top or bottom. A point that is both (beside a corner of the
+ * node's box) takes the way it is farther out, as a share of the node's half sides. Null when
+ * `p` is neither: the link then leaves the node toward it, as any link does. A router brings its
+ * lines in straight, ending them on the outline (the routes module), and the view meets them
+ * where they end. `node`: {x, y, kind, hx, hy, corner} in the picture's terms (y down), `p`:
+ * [x, y].
+ */
+export function straightOn(node, p) {
+  // (a shape's y runs up, the picture's down)
+  let qx = p[0] - node.x, qy = node.y - p[1];
+  let radius = cornerRadius(node.kind, node.hx, node.hy, node.corner);
+  let level = Math.abs(qy) < node.hy, over = Math.abs(qx) < node.hx;
+  if (level && (!over || Math.abs(qx) * node.hy >= Math.abs(qy) * node.hx)) {
+    let span = borderAcross(node.kind, 0, qy, node.hx, node.hy, radius);
+    return span && [node.x + (qx < 0 ? span[0] : span[1]), p[1]];
+  }
+  if (over) {
+    let span = borderAcross(node.kind, 1, qx, node.hx, node.hy, radius);
+    return span && [p[0], node.y - (qy < 0 ? span[0] : span[1])];
+  }
+  return null;
 }
 
 // A route's line from `b0` (its route: roundRoute()), short of its gaps and heads: {x1, y1, x2,
@@ -405,15 +440,49 @@ export const LINK_SPAN = `
   uniform vec2 endShapesSize;
   ${SHAPE_DISTANCE}
   ${BORDER_ALONG}
-  // How far from its middle the node of \`row\` reaches towards \`toward\` (a direction in the
-  // plane the node lies in), in scene units
-  float reachOf(float row, vec4 position, vec2 toward) {
+  ${BORDER_ACROSS}
+  // The node of \`row\` as it is drawn: its half sides and the radius of its corners (scene
+  // units), and its kind in \`kind\`
+  vec3 nodeShape(float row, vec4 position, out float kind) {
     float y = floor(row / positionsSize.x);
     float x = row - y * positionsSize.x;
     vec4 outline = texture2D(outlines, vec2((x + 0.5) / positionsSize.x, (y + 0.5) / positionsSize.y));
     vec4 center = modelViewProjection * vec4(position.xyz, 1.0);
     vec2 sides = sidesOf(outline.xy, position.w, outline.w, pixelsPerUnit(center.w));
-    return borderAlong(kindOf(outline.z), vec2(toward.x, toward.y * upright), vec3(0.5 * sides, cornerOf(outline.z, sides)));
+    kind = kindOf(outline.z);
+    return vec3(0.5 * sides, cornerOf(outline.z, sides));
+  }
+  // How far from its middle the node of \`row\` reaches towards \`toward\` (a direction in the
+  // plane the node lies in), in scene units
+  float reachOf(float row, vec4 position, vec2 toward) {
+    float kind;
+    vec3 shape = nodeShape(row, position, kind);
+    return borderAlong(kind, vec2(toward.x, toward.y * upright), shape);
+  }
+  // Where a route that comes straight from \`p\` (from the node's middle, in the plane's terms)
+  // meets the node of \`row\`, when \`p\` is level with its outline or over or under it: the
+  // outline's point on the nearer side at its height, or at its x (straightOn() in JS says
+  // more). False when it is neither
+  bool straightOn(float row, vec4 position, vec2 p, out vec2 at) {
+    float kind;
+    vec3 shape = nodeShape(row, position, kind);
+    // (in the shape's terms, y up)
+    vec2 q = vec2(p.x, p.y * upright);
+    bool level = abs(q.y) < shape.y, over = abs(q.x) < shape.x;
+    at = vec2(0.0);
+    if (level && (!over || abs(q.x) * shape.y >= abs(q.y) * shape.x)) {
+      vec2 span = borderAcross(kind, 0.0, q.y, shape);
+      if (span.x > span.y) return false;
+      at = vec2(q.x < 0.0 ? span.x : span.y, p.y);
+      return true;
+    }
+    if (over) {
+      vec2 span = borderAcross(kind, 1.0, q.x, shape);
+      if (span.x > span.y) return false;
+      at = vec2(p.x, (q.y < 0.0 ? span.x : span.y) * upright);
+      return true;
+    }
+    return false;
   }
   vec4 endTexel(float i) {
     float y = floor(i / endShapesSize.x);
@@ -741,15 +810,20 @@ export const LINK_SPAN = `
     vec2 run = vec2(dot(line, side), dot(line, top));
     vec2 main = abs(run.x) >= abs(run.y) ? vec2(sign(run.x), 0.0) : vec2(0.0, sign(run.y));
     if (path.x < -2.5) {
-      // Through points (-3): an end leaves the way it faces, or else toward the point nearest it
+      // Through points (-3): an end leaves the way it faces, or else toward the point nearest it.
+      // An end at the node itself meets a point level with it, or over or under it, straight
+      // (straightOn()): where a router brought the line in
       vec3 first = path.w > 0.0 ? throughPoint(path.z) : finish;
       vec3 last = path.w > 0.0 ? throughPoint(path.z + min(path.w, float(ROUTE_MOST - 2)) - 1.0) : start;
       vec2 toFirst = vec2(dot(first - start, side), dot(first - start, top));
       vec2 toLast = vec2(dot(last - finish, side), dot(last - finish, top));
       vec2 face0 = dot(more0.yz, more0.yz) > 0.0 ? vec2(more0.y, more0.z * upright) : (length(toFirst) > 0.0 ? normalize(toFirst) : main);
       vec2 face1 = dot(more1.yz, more1.yz) > 0.0 ? vec2(more1.y, more1.z * upright) : (length(toLast) > 0.0 ? normalize(toLast) : -main);
-      q0 = start + (side * face0.x + top * face0.y) * endReach(rows.x, from, end0, more0.x, face0);
-      q3 = finish + (side * face1.x + top * face1.y) * endReach(rows.y, to, end1, more1.x, face1);
+      vec2 meet;
+      if (end0.z < 0.0 && path.w > 0.0 && straightOn(rows.x, from, toFirst, meet)) q0 = start + side * meet.x + top * meet.y;
+      else q0 = start + (side * face0.x + top * face0.y) * endReach(rows.x, from, end0, more0.x, face0);
+      if (end1.z < 0.0 && path.w > 0.0 && straightOn(rows.y, to, toLast, meet)) q3 = finish + side * meet.x + top * meet.y;
+      else q3 = finish + (side * face1.x + top * face1.y) * endReach(rows.y, to, end1, more1.x, face1);
       vec3 span = q3 - q0;
       vec2 gone = vec2(dot(span, side), dot(span, top));
       if (length(gone) <= 1e-6 * length(line) && path.w < 0.5) return false;
@@ -818,8 +892,16 @@ export const LINK_SPAN = `
     float length3 = length(line);
     // The link as it runs in the plane the nodes lie in: it leaves a node where it crosses the
     // node's border there. A link that leans into the depth is under the node for longer, and
-    // one that runs straight into it is under its nodes all the way
-    if (length3 <= 0.0 || inPlaneLength(line) <= 1e-6 * length3) return false;
+    // one that runs straight into it is under its nodes all the way. A route through points runs
+    // where its points are, even back to its own node (a loop). (linkRoute() is called in one
+    // place only: a shader compiler copies a function into every place that calls it, and this
+    // one is long)
+#ifdef LINK_ROUTES
+    bool runsThrough = path.x < -2.5 && path.w > 0.0;
+#else
+    const bool runsThrough = false;
+#endif
+    if (!runsThrough && (length3 <= 0.0 || inPlaneLength(line) <= 1e-6 * length3)) return false;
 #ifdef LINK_ROUTES
     if (path.x < 0.0) return linkRoute(from, to, rows, path, start, finish, end0, end1, more0, more1, q0, q1, q2, q3);
 #endif

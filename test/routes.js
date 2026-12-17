@@ -1,4 +1,5 @@
 var test = require('tap').test;
+var createGraph = require('ngraph.graph');
 
 // modules/routes is an ES module: import() loads it on every Node version CI runs
 var routes = import('../modules/routes/index.js');
@@ -109,5 +110,373 @@ test('what the router can not use is left out, and it never throws', function (t
     var scene = shop();
     scene.links.push({id: 'e', from: {table: 'orders', row: 'nowhere'}, to: {table: 'customers', row: 'id'}});
     t.notOk('e' in m.route(scene).lines, 'a link from a row that is not there gets no line');
+  });
+});
+
+// Nodes of any shape (the view's shapes.js): a table with a `shape` and a `corner` radius, and no
+// rows. Links between nodes end anywhere on their outlines (free ends)
+var viewShapes = import('../modules/view/shapes.js');
+
+function node(id, x, y, width, height, shape, corner) {
+  return {id: id, x: x, y: y, width: width, height: height, rows: [], shape: shape, corner: corner};
+}
+
+// How far a point (y down) is outside a node's outline: below 0 inside
+function outside(S, table, x, y) {
+  var kind = S.KINDS[S.ALIASES[table.shape] || table.shape || 'rect'];
+  var hx = table.width / 2, hy = table.height / 2;
+  var radius = kind === S.KINDS.disc ? Math.min(hx, hy) : kind === S.KINDS.box ? table.corner || 0 : 0;
+  return S.shapeDistance(kind, x - table.x, table.y - y, hx, hy, radius);
+}
+
+// The least of that along a line, every piece sampled
+function deepest(S, table, line) {
+  var least = Infinity;
+  for (var i = 0; i + 1 < line.length; ++i) {
+    for (var k = 0; k <= 40; ++k) {
+      least = Math.min(least, outside(S, table, line[i][0] + (line[i + 1][0] - line[i][0]) * k / 40, line[i][1] + (line[i + 1][1] - line[i][1]) * k / 40));
+    }
+  }
+  return least;
+}
+
+function rightAngles(t, line, name) {
+  for (var i = 0; i + 1 < line.length; ++i) {
+    var p = line[i], q = line[i + 1];
+    if (!(Math.abs(p[0] - q[0]) < 1e-9 || Math.abs(p[1] - q[1]) < 1e-9)) return t.fail(name + ': piece ' + i + ' is neither level nor upright');
+  }
+  t.pass(name + ': every piece is level or upright');
+}
+
+test('every shape is in the way by its outline, and a line ends on the outline', function (t) {
+  return Promise.all([routes, viewShapes]).then(function (loaded) {
+    var m = loaded[0], S = loaded[1];
+    S.SHAPES.forEach(function (shape) {
+      var scene = {
+        tables: [node('a', -10, 0, 2, 2, 'disc'), node('o', 0, 0, 8, 6, shape, 1), node('b', 10, 0, 2, 2, 'disc')],
+        links: [{id: 'ab', from: {table: 'a'}, to: {table: 'b'}}]
+      };
+      var line = m.route(scene).lines.ab;
+      t.ok(deepest(S, scene.tables[1], line) > 1, shape + ': the line goes round it, clear of its outline');
+      t.ok(Math.abs(outside(S, scene.tables[0], line[0][0], line[0][1])) < 1e-6, shape + ': it leaves the disc on its outline');
+      t.ok(Math.abs(outside(S, scene.tables[2], line[line.length - 1][0], line[line.length - 1][1])) < 1e-6, 'and comes to the other on its outline');
+      rightAngles(t, line, shape);
+    });
+  });
+});
+
+test('a step just inside a node is dearer than one deep under a table', function (t) {
+  return Promise.all([import('../modules/routes/router/grid.js'), import('../modules/routes/router/outline.js')]).then(function (loaded) {
+    var G = loaded[0], O = loaded[1];
+    var grid = G.createGrid();
+    var profiles = new Map();
+    // A disc one unit across (one or two cells of the grid) and a wide table far from it
+    var disc = O.outlineOf(node('d', 0.3, 0.3, 1, 1), O.kindNamed('disc'), 0, profiles);
+    var table = O.outlineOf(node('t', 30.1, 0.1, 12, 12), O.kindNamed('rect'), 0, profiles);
+    grid.reset([disc, table]);
+    var price = function (x, y) { return grid.base[2 * grid.cell(Math.round(x / G.PITCH), Math.round(y / G.PITCH))]; };
+    t.equal(price(0, 0), G.COST.table + G.COST.rim, 'a cell inside a small disc is all rim: a line across it reads as a link into it');
+    t.equal(price(30, 0), G.COST.table, 'deep under a wide table a step costs what it did');
+    t.equal(price(24.6, 0), G.COST.table + G.COST.rim, 'the table\'s cells within a pitch inside its side (0.5 in) are its rim');
+    t.ok(G.COST.table + G.COST.rim > 4 * G.COST.bend + 2 * G.COST.touch, 'clipping a node costs more than four bends and a step on its border each side');
+  });
+});
+
+test('the corners of a disc\'s box are open room', function (t) {
+  return Promise.all([routes, viewShapes]).then(function (loaded) {
+    var m = loaded[0], S = loaded[1];
+    // A line from above the disc's top left to its left: the way round the outside is walled off
+    var scene = function (shape) {
+      return {
+        tables: [node('a', -4.4, -12, 2, 2, 'disc'), node('o', 0, 0, 10, 10, shape), node('b', -12, -4.4, 2, 2, 'disc'), node('w', -12, -12, 6, 6, 'rect')],
+        links: [{id: 'ab', from: {table: 'a'}, to: {table: 'b'}}]
+      };
+    };
+    var inBox = function (line) { return line.some(function (p) { return Math.abs(p[0]) < 5 && Math.abs(p[1]) < 5; }); };
+    var round = scene('disc'), square = scene('rect');
+    var line = m.route(round).lines.ab;
+    t.ok(inBox(line) && deepest(S, round.tables[1], line) > 0.5, 'past a disc a line turns within its box, clear of the disc');
+    t.notOk(inBox(m.route(square).lines.ab), 'past a box of the same size it may not');
+  });
+});
+
+test('a row may be on any side: a line leaves it straight out', function (t) {
+  return routes.then(function (m) {
+    var scene = {
+      tables: [
+        {id: 'a', x: 0, y: 0, width: 8, height: 4, rows: [{name: 'out', x: 1, sides: ['bottom']}]},
+        {id: 'b', x: 3, y: 14, width: 8, height: 4, rows: [{name: 'in', x: -1, sides: ['top']}]},
+        {id: 'c', x: 20, y: 7, width: 6, height: 6, rows: [{name: 'any', x: 20, y: 7, sides: ['left', 'right', 'top', 'bottom']}]}
+      ],
+      links: [
+        {id: 'ab', from: {table: 'a', row: 'out'}, to: {table: 'b', row: 'in'}},
+        {id: 'ca', from: {table: 'c', row: 'any', side: 'top'}, to: {table: 'a', row: 'out'}}
+      ]
+    };
+    var result = m.route(scene);
+    var line = result.lines.ab, last = line[line.length - 1];
+    t.ok(Math.abs(line[0][1] - 2) < 1e-9 && Math.abs(line[0][0] - 1) <= 0.6, 'it leaves the bottom of its table, at the row\'s place');
+    t.ok(Math.abs(line[0][0] - line[1][0]) < 1e-9 && line[1][1] > line[0][1], 'straight down');
+    t.ok(Math.abs(last[1] - 12) < 1e-9 && Math.abs(last[0] + 1) <= 0.6, 'and comes to the top of the other');
+    t.ok(Math.abs(line[line.length - 2][0] - last[0]) < 1e-9 && line[line.length - 2][1] < last[1], 'straight down into it');
+    rightAngles(t, line, 'ab');
+    var up = result.lines.ca;
+    t.ok(Math.abs(up[0][1] - 4) < 1e-9 && up[1][1] < up[0][1], 'a link end may name the side it leaves by');
+  });
+});
+
+test('a link end with no row ends where the router finds best, on any side, its ends spread', function (t) {
+  return Promise.all([routes, viewShapes]).then(function (loaded) {
+    var m = loaded[0], S = loaded[1];
+    var hub = node('hub', 0, 0, 5, 5, 'disc');
+    var scene = {tables: [hub], links: []};
+    for (var i = 0; i < 12; ++i) {
+      var angle = 2 * Math.PI * i / 12 + 0.2;
+      scene.tables.push(node('n' + i, Math.cos(angle) * 16, Math.sin(angle) * 12, 2, 2, 'disc'));
+      scene.links.push({id: 'l' + i, from: {table: 'hub'}, to: {table: 'n' + i}});
+    }
+    var result = m.route(scene);
+    var sides = {};
+    scene.links.forEach(function (link) {
+      var line = result.lines[link.id];
+      t.ok(Math.abs(outside(S, hub, line[0][0], line[0][1])) < 1e-6, link.id + ' leaves the hub on its outline');
+      rightAngles(t, line, link.id);
+      // the way the first piece goes: out of the hub, one of the four ways
+      var dx = line[1][0] - line[0][0], dy = line[1][1] - line[0][1];
+      var side = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? 'left' : 'right') : (dy < 0 ? 'top' : 'bottom');
+      t.ok(outside(S, hub, line[1][0], line[1][1]) > outside(S, hub, line[0][0], line[0][1]), link.id + ': out of it');
+      (sides[side] = sides[side] || []).push(line[0]);
+    });
+    t.same(Object.keys(sides).sort(), ['bottom', 'left', 'right', 'top'], 'twelve links leave the hub by all four sides');
+    Object.keys(sides).forEach(function (side) {
+      var places = sides[side].map(function (p) { return side === 'left' || side === 'right' ? p[1] : p[0]; }).sort(function (a, b) { return a - b; });
+      for (var k = 1; k < places.length; ++k) t.ok(places[k] - places[k - 1] > 0.5, side + ': ends apart along the side');
+    });
+  });
+});
+
+test('a loop leaves its node by one side and comes back by another; links between one pair each get a line', function (t) {
+  return Promise.all([routes, viewShapes]).then(function (loaded) {
+    var m = loaded[0], S = loaded[1];
+    var a = node('a', 0, 0, 4, 4, 'disc'), b = node('b', 14, 0, 6, 4, 'box', 0.5);
+    var scene = {
+      tables: [a, b],
+      links: [
+        {id: 'aa', from: {table: 'a'}, to: {table: 'a'}},
+        {id: 'bb', from: {table: 'b'}, to: {table: 'b'}},
+        {id: 'ab1', from: {table: 'a'}, to: {table: 'b'}},
+        {id: 'ab2', from: {table: 'a'}, to: {table: 'b'}},
+        {id: 'ba', from: {table: 'b'}, to: {table: 'a'}}
+      ]
+    };
+    var result = m.route(scene);
+    t.same(Object.keys(result.lines).sort(), ['aa', 'ab1', 'ab2', 'ba', 'bb'], 'every link has a line');
+    [['aa', a], ['bb', b]].forEach(function (pair) {
+      var line = result.lines[pair[0]], last = line.length - 1;
+      t.ok(line.length >= 4, pair[0] + ' goes out and comes back');
+      t.ok(Math.abs(outside(S, pair[1], line[0][0], line[0][1])) < 1e-6 && Math.abs(outside(S, pair[1], line[last][0], line[last][1])) < 1e-6, 'from the outline to the outline');
+      var level = function (p, q) { return Math.abs(p[1] - q[1]) < 1e-9; };
+      t.not(level(line[0], line[1]), level(line[last - 1], line[last]), 'by two sides that meet at a corner of the node');
+      t.ok(deepest(S, pair[1], line.slice(1, -1)) > 0.5, 'and between, clear of the node');
+      rightAngles(t, line, pair[0]);
+    });
+    t.notSame(result.lines.ab1, result.lines.ab2, 'two links between one pair of nodes take two lines');
+  });
+});
+
+test('a link from a row to its own node is a loop too, and so is a link from a row back to it', function (t) {
+  return Promise.all([routes, viewShapes]).then(function (loaded) {
+    var m = loaded[0], S = loaded[1];
+    var a = {id: 'a', x: 0, y: 0, width: 4, height: 4, shape: 'disc', rows: [{name: 'r', y: 0}, {name: 'top', x: 0, sides: ['top']}]};
+    var scene = {
+      tables: [a],
+      links: [
+        {id: 'row to node', from: {table: 'a', row: 'r'}, to: {table: 'a'}},
+        {id: 'node to row', from: {table: 'a'}, to: {table: 'a', row: 'r'}},
+        {id: 'top to top', from: {table: 'a', row: 'top'}, to: {table: 'a', row: 'top'}}
+      ]
+    };
+    var result = m.route(scene);
+    t.same(result.unrouted, [], 'every one is routed');
+    scene.links.forEach(function (link) {
+      var line = result.lines[link.id], last = line.length - 1;
+      t.ok(Math.abs(outside(S, a, line[0][0], line[0][1])) < 1e-6 && Math.abs(outside(S, a, line[last][0], line[last][1])) < 1e-6, link.id + ': from the outline to the outline');
+      t.ok(deepest(S, a, line.slice(1, -1)) > 0.5, link.id + ': clear of the node between');
+      rightAngles(t, line, link.id);
+    });
+    var top = result.lines['top to top'];
+    t.ok(top[0][1] < 0 && top[top.length - 1][1] < 0 && top[1][1] < top[0][1], 'a row with one side leaves it and comes back to it beside itself');
+    t.ok(Math.abs(top[0][0] - top[top.length - 1][0]) > 0.5, 'its two ends apart');
+  });
+});
+
+test('a row\'s ends stay on the part of its side that faces that way', function (t) {
+  return Promise.all([routes, viewShapes]).then(function (loaded) {
+    var m = loaded[0], S = loaded[1];
+    // a row near a disc's edge, crowded: the ends may not slide off the disc's top
+    var a = {id: 'a', x: 0, y: 0, width: 3, height: 3, shape: 'disc', rows: [{name: 'top', x: -0.7, sides: ['top']}]};
+    var scene = {tables: [a], links: []};
+    for (var i = 0; i < 4; ++i) {
+      scene.tables.push(node('n' + i, -12 + 8 * i, -12, 2, 2, 'disc'));
+      scene.links.push({id: 'l' + i, from: {table: 'n' + i}, to: {table: 'a', row: 'top'}, kind: i});
+    }
+    var result = m.route(scene);
+    scene.links.forEach(function (link) {
+      var line = result.lines[link.id], end = line[line.length - 1];
+      t.ok(Math.abs(outside(S, a, end[0], end[1])) < 1e-6, link.id + ' ends on the disc');
+      t.ok(Math.abs(end[0]) <= 1.5 * Math.SQRT1_2 + 1e-6, 'on the part of it that faces up');
+    });
+  });
+});
+
+test('an end in front of another end\'s side is still routed', function (t) {
+  return routes.then(function (m) {
+    // the bottom of a pill above the corner of a box: the stub down from the pill runs in front
+    // of the box's top, where the box's own end would leave
+    var scene = {
+      tables: [
+        {id: 'box', x: 10.88, y: 25.99, width: 3.17, height: 4.59, rows: []},
+        {id: 'pill', x: 8.59, y: 20.4, width: 3.66, height: 2.15, shape: 'pill', rows: [{name: 'bottom', x: 8.59, sides: ['bottom']}]}
+      ],
+      links: [{id: 'l', from: {table: 'box'}, to: {table: 'pill', row: 'bottom'}}]
+    };
+    var result = m.route(scene);
+    t.same(result.unrouted, [], 'it has a route');
+    rightAngles(t, result.lines.l, 'l');
+  });
+});
+
+test('random scenes of every shape route the same in any order, with no link left out', function (t) {
+  return routes.then(function (m) {
+    var seed = 1;
+    var random = function () { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+    var shapes = ['rect', 'box', 'disc', 'pill', 'ellipse', 'diamond', 'hexagon', 'triangle'];
+    for (var k = 0; k < 8; ++k) {
+      var tables = [], links = [];
+      var count = 4 + Math.floor(random() * 6);
+      for (var i = 0; i < count; ++i) {
+        var shape = shapes[Math.floor(random() * shapes.length)], width = 2 + random() * 5;
+        var table = {id: 't' + i, x: random() * 40, y: random() * 30, width: width, height: shape === 'disc' ? width : 2 + random() * 4, shape: shape, corner: shape === 'box' ? random() : undefined, rows: []};
+        if (random() < 0.4) table.rows.push({name: 'top', x: table.x + (random() - 0.5) * width * 0.6, sides: ['top']}, {name: 'r', y: table.y});
+        tables.push(table);
+      }
+      for (var j = 0; j < count * 1.5; ++j) {
+        var a = tables[Math.floor(random() * count)], b = random() < 0.15 ? a : tables[Math.floor(random() * count)];
+        var endOf = function (one) { return one.rows.length && random() < 0.5 ? {table: one.id, row: one.rows[Math.floor(random() * 2)].name} : {table: one.id}; };
+        links.push({id: 'l' + j, from: endOf(a), to: endOf(b), kind: random() < 0.5 ? 'x' : 'y'});
+      }
+      var one = m.route({tables: tables, links: links});
+      var two = m.route({tables: tables.slice().reverse(), links: links.slice().reverse()});
+      t.same(one.unrouted, [], 'scene ' + k + ': every link is routed');
+      var sorted = function (lines) { return Object.keys(lines).sort().map(function (id) { return [id, lines[id]]; }); };
+      t.same(sorted(two.lines), sorted(one.lines), 'scene ' + k + ': the same lines in any order');
+    }
+  });
+});
+
+test('nodes of any shape route the same in any order', function (t) {
+  return routes.then(function (m) {
+    var scene = {
+      tables: [node('a', 0, 0, 4, 4, 'disc'), node('b', 12, 3, 5, 3, 'hexagon'), node('c', 5, 12, 5, 4, 'triangle'), node('d', -9, 9, 5, 3, 'box', 0.6)].concat(shop().tables.map(function (table) {
+        return Object.assign({}, table, {x: table.x + 30});
+      })),
+      links: [
+        {id: 'ab', from: {table: 'a'}, to: {table: 'b'}}, {id: 'ac', from: {table: 'a'}, to: {table: 'c'}}, {id: 'cb', from: {table: 'c'}, to: {table: 'b'}},
+        {id: 'aa', from: {table: 'a'}, to: {table: 'a'}}, {id: 'da', from: {table: 'd'}, to: {table: 'a'}}, {id: 'da2', from: {table: 'd'}, to: {table: 'a'}},
+        {id: 'bk', from: {table: 'b'}, to: {table: 'customers', row: 'id'}}
+      ]
+    };
+    var mixed = {tables: scene.tables.slice().reverse(), links: scene.links.slice().reverse()};
+    var one = m.route(scene), two = m.route(mixed);
+    t.same(two.lines, one.lines, 'the same lines');
+    t.same(two.junctions, one.junctions, 'and dots');
+    t.equal(Object.keys(one.lines).length, scene.links.length, 'a row of a table and a node with no rows may be linked');
+  });
+});
+
+test('a shape, a corner or a side that is not one leaves out what has it', function (t) {
+  return routes.then(function (m) {
+    var scene = {
+      tables: [
+        node('a', 0, 0, 4, 4, 'disc'), node('blob', 10, 0, 4, 4, 'blob'), node('c', 20, 0, 4, 4, 'box', 'round'),
+        {id: 'd', x: 0, y: 10, width: 6, height: 4, rows: [{name: 'up', sides: ['top']}, {name: 'odd', y: 10, sides: ['left', 'up']}, {name: 'fine', y: 10}]}
+      ],
+      links: [
+        {id: 'blob', from: {table: 'a'}, to: {table: 'blob'}},
+        {id: 'corner', from: {table: 'a'}, to: {table: 'c'}},
+        {id: 'no place', from: {table: 'a'}, to: {table: 'd', row: 'up'}},
+        {id: 'no side', from: {table: 'a'}, to: {table: 'd', row: 'odd'}},
+        {id: 'wrong side', from: {table: 'a'}, to: {table: 'd', row: 'fine', side: 'top'}},
+        {id: 'fine', from: {table: 'a'}, to: {table: 'd', row: 'fine', side: 'left'}}
+      ]
+    };
+    var result = m.route(scene);
+    t.same(Object.keys(result.lines), ['fine'], 'only the link between ends that are there has a line');
+    t.same(result.unrouted, [], 'and every link the router took was routed');
+  });
+});
+
+// routeLinks with what it asks of a view: the nodes as drawn, their places, the ends of links
+function fakeView(graph, place, shapeOf, endShapes) {
+  var hooks = [], listeners = {}, drawings = [], events = [];
+  var nodes = [];
+  graph.forEachNode(function (n) { nodes.push(n); });
+  var ctx = {
+    gl: {},
+    addLayer: function () {},
+    requestFrame: function () {},
+    onFrame: function (fn) { hooks.push(fn); },
+    on: function (name, fn) { listeners[name] = fn; },
+    emit: function (name, fields) { events.push([name, fields]); return {defaultPrevented: false}; },
+    graph: graph,
+    layout: {getNodePosition: function (id) { return place[id]; }},
+    nodeShapes: function () {
+      var shapes = [], kinds = [], corners = [];
+      nodes.forEach(function (n) { var s = shapeOf(n); shapes.push(s.width, s.height); kinds.push(s.kind); corners.push(s.corner || 0); });
+      return {nodes: nodes, shapes: shapes, kinds: kinds, corners: corners};
+    },
+    linkEndShapes: endShapes,
+    view: {setDrawing: function (d) { drawings.push(d); }}
+  };
+  return {ctx: ctx, hooks: hooks, listeners: listeners, drawings: drawings, events: events};
+}
+
+test('routeLinks routes every link of a view: free ends, named ends on any side, loops', function (t) {
+  return Promise.all([routes, viewShapes]).then(function (loaded) {
+    var m = loaded[0], S = loaded[1];
+    var graph = createGraph({multigraph: true});
+    ['a', 'b', 'c'].forEach(function (id) { graph.addNode(id); });
+    var ab = graph.addLink('a', 'b'), bc = graph.addLink('b', 'c', {from: 'out'}), cc = graph.addLink('c', 'c');
+    // (the view's y runs up)
+    var place = {a: {x: 0, y: 0}, b: {x: 14, y: 0}, c: {x: 14, y: -14}};
+    var fake = fakeView(graph, place, function (n) {
+      return n.id === 'b' ? {width: 6, height: 4, kind: S.KINDS.box, corner: 0.1} : {width: 4, height: 0, kind: S.KINDS.disc};
+    }, function (link, side) {
+      // b's end 'out': a line along its bottom, facing down
+      return side === 'from' && link.data && link.data.from === 'out' ? [{x: 1, y: -2, width: 2, height: 0, facing: [0, -1]}] : null;
+    });
+    var api = m.routeLinks.attach(fake.ctx, {otherwise: 'curve'});
+    var drawing = fake.drawings[fake.drawings.length - 1];
+    [ab, bc, cc].forEach(function (link) { t.ok(api.through(link) && drawing.linkPath(link).through, 'link ' + link.fromId + link.toId + ' is routed'); });
+    t.same(fake.events[0][1].routed, 3, 'the routes event says how many');
+    var first = api.through(bc)[0];
+    t.ok(Math.abs(first[0] - 15) <= 1 && first[1] < -2, 'a named end that faces down: the line leaves the bottom of its node, at the end\'s place');
+    t.ok(api.through(cc).length >= 3, 'a loop goes round');
+    t.ok(drawing.linkCorner.scene > 0, 'with round corners');
+
+    place.c = {x: 20, y: -14};
+    fake.hooks.forEach(function (fn) { fn({positions: true}); });
+    return new Promise(function (resolve) { setTimeout(resolve, 50); }).then(function () {
+      t.equal(fake.events.length, 2, 'a node that moves is routed again');
+      t.notSame(api.through(bc), [first], 'its links follow it');
+
+      var few = fakeView(graph, place, function () { return {width: 2, height: 0, kind: S.KINDS.disc}; }, function () { return null; });
+      var none = m.routeLinks.attach(few.ctx, {most: 2, otherwise: 'curve'});
+      t.same([few.events[0][1].routed, few.events[0][1].skipped], [0, 3], 'more links than `most`: none is routed');
+      t.equal(none.through(ab), null);
+      t.equal(few.drawings[0].linkPath(ab), 'curve', 'they are drawn as `otherwise`');
+      api.dispose();
+      none.dispose();
+    });
   });
 });

@@ -24,8 +24,9 @@ what crosses what.
 | chip routing | schema diagram |
 | --- | --- |
 | routing grid of tracks at a fixed pitch | a world-anchored grid, pitch 0.6 (a third of a row) |
-| blockages (cells, macros) | tables |
-| pins with several access points | row ends: either side of the row, on either of the two tracks within 0.6 of its middle |
+| blockages (cells, macros) | tables, and nodes of any shape the view draws, by their outlines (a disc as a disc: the corners of its box are open room) |
+| pins with several access points | row ends: the sides the row may be left from (left and right, or top and bottom), on either of the two tracks within 0.6 of its middle |
+| a pin whose access points span its whole cell | a link end with no row (a free end): any track of any side's band, the part of the outline that faces that way |
 | pin keep-out | an end's mark (the first 1.6 of its stub, and 0.6 past the tip) |
 | multi-sink net, routed as a Steiner tree | keys that point at one key row with the same end mark: one trunk, junction dots |
 | two layers in the reserved H/V model, a via | horizontal runs, vertical runs, a bend |
@@ -41,101 +42,141 @@ what crosses what.
 ## Steps
 
 Files: `index.js` (the router: clean the input, the order of the steps, the drawing check),
+`outline.js` (what a node's outline answers: distance, spans, the bands of its sides),
 `grid.js` (the sparse grid, prices, pins), `maze.js` (the A* search), `nets.js` (nets, trees,
 negotiation, untangling, the repair of drawing faults), `keep.js` (what a drag keeps),
-`draw.js` (runs, corners, the end order), `spread.js` (wire spreading). About 2300 lines with
+`draw.js` (runs, corners, the end order), `spread.js` (wire spreading). About 2800 lines with
 comments. Test tools in `tools/` (none is needed to route).
 
-1. **Clean the input** (`clean`). Tables with a finite box (the first of one id wins), links
-   whose two rows exist (the first of one id wins). An empty scene, a missing table or row, or
+Everything below is said of a table's left and right sides, where a line leaves level. A top or
+a bottom is the same turned a quarter: its line leaves upright, the grid's two layers swap their
+parts, and every rule that speaks of a row's y speaks of its x there.
+
+1. **Clean the input** (`clean`). Tables with a finite box and a shape the view has, if they
+   name one (the first of one id wins), links whose two ends exist: rows of their tables, or
+   their tables (an end with no row), on a side both the row and the link allow (the first of
+   one id wins). An empty scene, a missing table or row, a shape or a side that is not one, or
    no scene at all routes quietly: the link has no route, nothing throws.
-2. **Grid** (`createGrid`). Cells of 0.6 × 0.6 anchored at the world origin, in square tiles of
+2. **Outlines** (`outlineOf`). Each table's outline answers three questions: how far a point is
+   from it (signed, below 0 inside), where a level or upright line crosses it (a span), and
+   which part of it faces each way (a side's band: where its normal is within 45° of the side's
+   way, 0.3 short of its ends, or the point that reaches out farthest when no part does, as a
+   diamond's tip). Boxes, discs, pills and boxes with round corners answer in closed form, in
+   the terms of their edges, so a table's answers are the very numbers a box had before. The
+   other shapes answer with the view's distance (`shapeDistance`, `borderAcross` of the view's
+   shapes.js), and what does not depend on their size (where each is widest, which part faces
+   which way) is found once per shape and proportion, from 65 lines across it.
+3. **Grid** (`createGrid`). Cells of 0.6 × 0.6 anchored at the world origin, in square tiles of
    16 × 16 that are made when a search, a pin, a mark or a dot first touches them; a cell id is
    tile × 256 + its place, a state is cell × 2 + layer. Memory follows the tiles a search walks,
    not the bounding box (one table dragged 1500 units away: 388 tiles, 43 ms, 133 MB for the process,
    where a dense grid took 935 MB). The arrays double when full; a search that made a tile looks
    them up again (it restarts; the steps of the aborted try are not counted, so the work stays
-   deterministic). Each state gets a base price per step: 1 in the open; 40 under a table; near
-   a border 8 (on it), 3, 1.5 and 0.3 (out to 1.25); along a gap narrower than 2, 3 more on the
-   layer that runs along the gap. A router (`createRouter`) keeps its grid's arrays between
-   calls; there is no state at module level.
-3. **Pins** (`pinsOf`). Each row end has four pins: two sides, two tracks. A pin's stub is the
-   level piece the rules ask for: 2, or, where a table is nearer than 4.2, the lesser of the mark
-   (1.6) and half the room less 0.1, at least 0.3. The search starts at the pin's entry, the
-   first column at most half a pitch short of the stub; the spreading pass later moves the turn
-   out to the full length. Each pin also knows its mark's cells (1.6 out and 0.6 past the tip,
+   deterministic). Each state gets a base price per step: 1 in the open; 40 under a table, 120 within a pitch inside its outline (its rim); near
+   a border 8 (on it), 3, 1.5 and 0.3 (out to 1.25), by the distance from the outline (beside a
+   disc's curve as beside a box's side); along a gap narrower than 2, 3 more on the layer that
+   runs along the gap (a gap between two outlines, where the line crosses them). A router
+   (`createRouter`) keeps its grid's arrays between calls; there is no state at module level.
+4. **Pins** (`pinsOf`). Each row end has two pins a side: two tracks. A row's band stays on the
+   part of its side that faces that way (all of a box's side; of a disc's top, the part within
+   45° of up), so an end the spreading pass moves along the side never slides off the node. An
+   end with no row has a pin on every track of each side's band, its price growing by a row's
+   second track's (0.5) a pitch off the side's middle, so one line alone meets a disc level with
+   its middle. A pin's
+   stub is the level piece the rules ask for: 2, or, where a table is nearer than 4.2, the lesser
+   of the mark (1.6) and half the room less 0.1, at least 0.3. It runs from where the pin's
+   track meets the outline; all stubs of a side end on one line, that far out from the side's
+   face (its box's edge), so a stub on a curve is longer. The search starts at the pin's entry,
+   the first column at most half a pitch short of the stub; the spreading pass later moves the
+   turn out to the full length. Each pin also knows its mark's cells (1.6 out and 0.6 past the tip,
    rows ±1), its own room (`inner`: the cells nearer the border than the entry on the rows
    within 1.8 of its track, which its net never enters: no U from the tip, no S after a ring, no
    trunk through a member's mark), and how many stub cells lie under a table (`covered`). An end
    whose mark would lie on a neighbour table costs 100. An end under another table leaves
    straight out from under it, its cells under the table in the pin's own price.
-4. **Nets** (`buildNets`). The links that point at one key row with one end mark are one net. A
-   link from a row to a row of its own table is a net of its own: a self reference reads as a
-   loop only if it is a loop, not a branch of a trunk from elsewhere.
-5. **The free course and the detour bound** (`mostSteps`). Before a link is first routed, its
+5. **Nets** (`buildNets`). The links that point at one key row (or one node, for ends with no
+   row) with one end mark are one net. A link from a row to a row of its own table is a net of
+   its own: a self reference reads as a loop only if it is a loop, not a branch of a trunk from
+   elsewhere. Of two links from one end to one end, the second by id is a net of its own: two
+   links between one pair are two lines. A link from an end back to itself, or from a row to its
+   own node with no row named (a loop), leaves by one side and comes back by another: it is
+   routed from each side it may leave by, and the cheapest kept. An end with one side only
+   comes back to it beside itself, on the side's tracks past its middle.
+6. **The free course and the detour bound** (`mostSteps`). Before a link is first routed, its
    free course is found: the cheapest way between its rows over the bare grid. A route may then
    be longer by at most 20 units plus 30%, carried in the search as a hard limit (the length so
    far plus the fewest steps still to go). The free course also records how much of it is hidden
-   under tables (`hidden`), for step 7.
-6. **Maze search** (`searchPath`). A* over the two layers; a via costs 6. The estimate is the
+   under tables (`hidden`), for step 8.
+7. **Maze search** (`searchPath`). A* over the two layers; a via costs 6. The estimate is the
    least, over the target shapes, of the steps to the shape, one bend if needed, and the cost of
    arriving there; weighted (up to 1.5, and up to 3 far from the ends of very long searches);
-   every state expanded once. Never: leaving an end level back over its own stub, or reaching an
-   end or a trunk level while moving against the way the line goes on from there.
-7. **Where to look** (`mazeRoute`). In the box of its ends and 16 cells round it, then in the
+   every state expanded once. Never: leaving an end back over its own stub, or reaching an end
+   or a trunk while moving against the way the line goes on from there.
+8. **Where to look** (`mazeRoute`). In the box of its ends and 16 cells round it, then in the
    whole grid if the path found hides more under tables than its free course had to, counting
    its ends' stubs beyond the least any pin of the same row has (an end under another table
    loses to a free side of the row). Where the free course itself leaves the box, the whole grid
-   at once.
-8. **Direct joins** (`directRoute`). Two rows that face each other with middles less than 1.1
-   apart and nothing between get one straight line.
-9. **Nets as trees** (`routeNet`). The farthest link first, then each other link to the nearest
+   at once. With no way at all, as where one end's stub runs in front of the other end's side
+   (two nodes close, one of them free to end anywhere) or an end leaves from under another node,
+   once more past the rooms in front of the net's marks and over the stubs of the ways out the
+   line does not take: the rooms are kept for the reader, and a line through one reads better
+   than no line.
+9. **Direct joins** (`directRoute`). Two rows that face each other with middles less than 1.1
+   apart and nothing between get one straight line (level, or upright between a bottom and a
+   top).
+10. **Nets as trees** (`routeNet`). The farthest link first, then each other link to the nearest
    point of the tree or the key row. Joining costs 2, plus 0.8 per step of trunk after it, plus
    3 per other net's line within 2 cells of the junction. All of a net's lines into one side of
    its key row arrive at one place.
-10. **What a routed net puts on the grid** (`stamp`). Its states; its marks (another net pays 25
+11. **What a routed net puts on the grid** (`stamp`). Its states; its marks (another net pays 25
    a step through one); 4 a step within 2 cells of each junction dot; and its claims: an upright
    run held by a stub whose entry is half a pitch short sits in a column the spreading pass will
    move it out of, toward the next column. The net claims that next column along the run; another
    net's upright run there shares a state (PathFinder pushes them apart). Without it, two runs
    that two stubs push toward each other were squeezed together in the drawing (held-packed-b:
    0.27 from a dot).
-11. **Negotiation** (`negotiate`). A state costs `(base + history) × (1 + present × (users +
+12. **Negotiation** (`negotiate`). A state costs `(base + history) × (1 + present × (users +
    claims))`, plus 12 per crossing of another net, plus 0.3 per neighbour on the next track.
    `present` doubles each iteration, `history` grows where states stay shared; only nets that
    share are rerouted (at most 12 iterations, or 2 without progress).
-12. **Best response** (`refine`). Every net is rerouted once against all the others.
-13. **Untangling** (`untangle`). A pair of links that cross twice or more, or two nets that
+13. **Best response** (`refine`). Every net is rerouted once against all the others.
+14. **Untangling** (`untangle`). A pair of links that cross twice or more, or two nets that
    share a row and cross, are rerouted together: each around the other, then both anew in either
    order (and with their ends on one row swapped). Arrangements are compared by their tangles
    first, counted against every net (a crossing beyond the first per pair of links, so 3 to 2 is
    progress and not a fix, and a pair is never untangled by tangling one of them with a third),
    then by price. The worst pairs first; at most 4 pairs and 40 000 search steps per pair, so the
    work of one pair never depends on the size of the rest.
-14. **Drawing** (`draw.js`). Runs of one net on one line are one run. Ends on one side of a row
+15. **Drawing** (`draw.js`). Runs of one net on one line are one run. Ends on one side of a row
    are stacked by where their lines turn (as metro maps order lines at a station): those that
    turn up on top, the innermost uppermost; then level lines; then those that turn down, the
-   outermost uppermost. Corners are quarter circles of radius 0.6 (less where a run is short);
-   junctions are sharp T corners with a dot.
-15. **Wire spreading** (`spread.js`). Each run slides sideways, x for vertical runs, then y,
+   outermost uppermost. A row's ends are 1.0 apart about its middle; the ends on a side of a
+   node with no rows are spread the same way about the middle of the side's band, 1.2 apart or
+   less where the band is narrower. An end is where its line meets the outline, wherever the
+   spreading pass moves it across the side. Corners are quarter circles of radius 0.6 (less where
+   a run is short); junctions are sharp T corners with a dot.
+16. **Wire spreading** (`spread.js`). Each run slides sideways, x for vertical runs, then y,
    twice. Hard limits, in this order: the rules (a stub keeps its length, an end stays in its
    row's band); then the topology (runs side by side never pass or come nearer than 0.5, 0.6 in
    one net; another net's run never nearer than 0.5 to a junction dot, as a constraint between
-   the run and the dot's own run); then the walls (into no table or mark; a run past a mark keeps
-   0.6 off its tip; a wall never asks more than the run's own rules allow). Each pass starts by
+   the run and the dot's own run); then the walls (into no table or mark; a run past a node
+   keeps off its outline beside the run, not its box, and a run that ends on a node's curve is
+   not walled by it; a run past a mark keeps 0.6 off its tip; a wall never asks more than the
+   run's own rules allow). Each pass starts by
    projecting the runs onto these limits (longest paths of the constraint graph, up then down,
    per group of runs that hold each other): all of them if any place keeps them all, else
    separation no smaller than now, else the rules. Then each run in turn moves to its least
    energy within its limits (Gauss-Seidel): borders and neighbours push, runs in line with a
    short gap push apart, a spring pulls home, a jog of one pitch between two parallel runs is
    pulled straight. What no place could keep is reported.
-16. **The drawing check** (`index.js`, `repair`). A line the drawing could not keep 0.5 from
+17. **The drawing check** (`index.js`, `repair`). A line the drawing could not keep 0.5 from
    another, 0.5 from another net's dot, or 0.6 past a mark's tip was placed where the drawing has
    no room. The states where it failed get a history of 30 and its net is routed again; the new
    drawing is kept if it has fewer faults, no more tangles, and its routes cost no more than two
    crossings per fault gone (twice at most). Where a window cannot hold the lines, the link takes
    another side.
-17. **Fallback.** A valid link with no route at all (never seen) gets a plain S-curve.
+18. **Fallback.** A valid link with no route at all (never seen) gets a plain S-curve, and the
+   result's `unrouted` names it.
 
 ## The prices, and why
 
@@ -148,6 +189,7 @@ All prices are in steps of one pitch (0.6 units).
 | crossing | 12 | 7 units, two bends. The critique asked for 10 to 15. At 6 a crossing was as cheap as a corner (25 crossings on flow); at 18 lines went under tables to avoid them |
 | detour bound | free course + 20 + 30% | a price can always be outbid by a long enough way round; a bound cannot. 20 is about the way round one table, so a short link can still go round one table to keep off a bundle. streams' max(20, 30%) is tighter: on 144 random placements it gave 8% more crossings and 2.7 times the near runs where tables overlap, for a few fewer long ways |
 | under a table | 40 | three crossings a unit: the line is hidden |
+| its rim | 80 more, within a pitch inside the outline | a small node (a disc one unit across) is one or two cells, all rim. At 40 a line clipped one where going round took four bends and its border: 4 of 1192 lines in 8 plain graphs of 100 nodes crossed a node; at 80, 1 (a free end placed at its side's middle moves the run 0.2 into a disc beside it). At 120 a table scene changes for no gain. A wide table pays the rim only where a line goes in and out, so its lines route as before |
 | a mark | 25 a step | a line through a crow's foot reads as part of it |
 | tip keep-out | 0.6 | a line that passes right at a crow's foot's tip reads as touching it |
 | near a dot | 4 a step | a crossing beside a dot reads as a join; the drawing keeps 0.5 off a dot as a hard limit |
@@ -217,23 +259,31 @@ let last = router(scene);               // or route(scene): a router of its own,
 last = router(movedScene, {previous: last});   // while a table is dragged
 ```
 
-- **Input** `scene`: `tables: [{id, x, y, width, height, rows: [{name, y}]}]` (x, y the
-  centre), `links: [{id, from: {table, row, y?}, to: {table, row, y?}, optional, oneToOne}]`. A
-  link's `y` defaults to its row's. Anything invalid is left out quietly (see step 1).
+- **Input** `scene`: `tables: [{id, x, y, width, height, shape?, corner?, rows: [{name, y,
+  x?, sides?, band?}]}]` (x, y the centre), `links: [{id, from: {table, row?, y?, x?, side?},
+  to: {...}, kind?, optional}]`. A table's `shape` is one of the view's (default `rect`),
+  `corner` a box's corner radius. A row's `sides` are the sides a line may leave it by (default
+  `['left', 'right']`); its `y` places it on a left or right side, its `x` on a top or bottom.
+  A link end with no `row` ends anywhere on its table's outline; `side` (a name or a list)
+  narrows the sides it may use. A link's `y` and `x` default to its row's. Anything invalid is
+  left out quietly (see step 1).
 - **Options.** `previous`: the result of the call before; without it route() is a pure function
   of the scene, and the same scene in any order of tables, rows and links gives the same routes.
   For tools only: `phase(name, ms, work)`, `stats({work, fails, searches, tiles, routed,
   nets})`, `debug(text)`, `inspect(grid, nets)`. The router never reads the clock to decide.
-- **Output** `{routes, junctions, lines, radius}`:
+- **Output** `{routes, junctions, lines, radius, unrouted}`:
   - `routes[link.id]`: an SVG-like path (`M`, `L`, `Q`) from the foreign key's end to the key's
-    end; every path starts and ends with a level stub of the length the rules ask, on a table's
-    left or right border within 0.6 of its row's middle;
+    end; every path starts and ends with a stub of the length the rules ask, straight out of
+    the side it leaves (level from a left or right side, upright from a top or bottom), on the
+    table's outline within 0.6 of its row's middle (or within the side's band, for an end with
+    no row);
   - `junctions`: `[{x, y}]`, the dots where branches join a trunk;
   - `lines[link.id]`: the same line as corner points for a GPU renderer, `[[x, y], [x, y, r],
     ..., [x, y]]`: the two ends, and each corner with the radius it is rounded by (0 at a
     junction or a sharp corner). A renderer draws straight pieces between the corners and a
     quarter circle of radius r at each;
   - `radius`: the largest corner radius (0.6);
+  - `unrouted`: the ids of links that got the fallback (step 18);
   - `memo` (not enumerable, so JSON leaves it out): what `previous` needs. Keep the result
     object itself to pass it back.
 
@@ -263,11 +313,30 @@ degenerate cases 133. The work is counted in search steps, about 0.2 ms per thou
 50k to 150k, scattered placements 400k to 530k, piled tables up to 730k. Memory: the tiles a
 search touches, 2 states a cell (Sakila desktop: 77 tiles of 256 cells).
 
-**Size:** seven files, about 2300 lines including comments; no dependencies.
+**Size:** eight files, about 2800 lines including comments; no dependencies but the view's
+shapes.js (the outlines of its shapes).
 
 **Still special-cased:** direct joins of facing rows; the stub, back, stub drawing of rows
 nearer than a stub; ends under another table. Each is a rule about the geometry of the rows,
-not about a scene.
+not about a scene. No shape is: every rule asks the outline (step 2), and a box is answered in
+closed form only so a table's numbers stay exact.
+
+**Nodes of any shape** (`routeLinks` routes every link of a view). A table's routes are what
+they were: the lab's 11 table scenes give the same lines and dots, and so do its three drags and
+a slow drag of 20 frames with `previous`. The schema page's tables are boxes with corners of
+radius 0.3, and the router now sees those corners: at 1280 × 800 one of its 22 routes
+(film.language_id) takes the next track (0.6 over), five move by less than 0.005; at 390 × 844
+four move by less than 0.015. Over the lab's scenes, round corners of 0.05 to 0.45 change its
+totals by at most 4 crossings of 201 and 0.4% of the length, either way: the prices near a
+corner move, and with them some ties. Random scenes of every shape (4 to 13 nodes, 1.5 links a
+node, rows on the top and on the sides, a link in ten a loop, each dragged six frames with
+`previous`): of 120 scenes over 50 × 40 none leaves a link out, and every line has right angles
+and ends on its outlines, the same in any order; of 60 crowded into 30 × 25, where nodes overlap,
+16 of about 5000 routings of a link leave it out (a named top or bottom end right in front of a
+node that is free to end anywhere, or on it). Plain graphs (discs of size 1 laid out by the force
+layout, 1.5 links a node) take, in Chrome: 20 nodes 26 ms, 50 nodes 84, 100 nodes 258, 200
+nodes 842; routed again with `previous` where nothing moved (the drawing and its check are
+done again even then), 4, 12, 75 and 366.
 
 ## Known weak spots
 

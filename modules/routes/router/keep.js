@@ -1,11 +1,11 @@
 // Routing while a table is dragged: what the last result knew is kept where the drag can not
 // have changed it.
 //
-// Every result carries a memo (not enumerable, so JSON leaves it out): each table's box, and per
+// Every result carries a memo (not enumerable, so JSON leaves it out): each table's outline, and per
 // net the grid route of each link, its free course, its junctions and where each of its runs was
 // drawn, all in world grid coordinates (the grid is anchored at the world origin, so a cell means
 // the same square in every call). Given the last result as `previous`:
-//   - the tables whose box changed (moved, resized, added, removed) mark a dirty region: their
+//   - the tables whose outline changed (moved, resized, reshaped, added, removed) mark a dirty region: their
 //     old and their new box, and REACH around them (as far as a table changes the prices of the
 //     grid: its clearance, its narrow gaps, the marks of its rows);
 //   - a net none of whose rows is on a changed table, whose routes and free courses do not touch
@@ -15,23 +15,23 @@
 //     route a little lower (hysteresis): where nothing forces a change, a line stays put.
 // A dirty net that can only get through by sharing a fixed net's state makes that net dirty too
 // (index.js), so the cascade goes as far as the drag pushes and no further.
-import {boxOf, PITCH, MARK, TIP} from './grid.js';
+import {PITCH, MARK, TIP} from './grid.js';
 import {stamp, statesOf} from './nets.js';
 
 const REACH = Math.max(2, MARK + TIP) + PITCH;   // how far a table changes the grid around it
 
-/** What the next call needs to keep what this one found */
-export function memoOf(grid, nets, tables) {
+/** What the next call needs to keep what this one found (`outlines`: per table id, outline.js) */
+export function memoOf(grid, nets, outlines) {
   const xy = c => [grid.gx(c), grid.gy(c)];
-  const pin = p => ({side: p.side, slot: p.slot, entry: xy(p.entry)});
+  const pin = p => ({side: p.side, track: p.track, axis: p.axis, entry: xy(p.entry)});
   return {
-    boxes: new Map([...tables].map(([id, t]) => [id, boxOf(t)])),
+    boxes: new Map([...outlines].map(([id, o]) => [id, {...o.box, kind: o.kind, radius: o.radius}])),
     nets: new Map(nets.map(net => [net.key, {
       items: net.items.map(item => ({
         id: item.link.id,
         route: item.route && {
           start: pin(item.route.start), finish: pin(item.route.finish), cells: item.route.cells.map(xy),
-          direct: item.route.direct ? {y: item.route.y, between: item.route.between.map(xy)} : null,
+          direct: item.route.direct ? {y: item.route.y, axis: item.route.axis, between: item.route.between.map(xy)} : null,
         },
         free: item.free ? item.free.map(xy) : null,
         most: item.most,
@@ -47,25 +47,25 @@ export function memoOf(grid, nets, tables) {
  * Puts the nets the drag did not touch back on the grid as they were (stamped). Returns the set
  * of nets to route; each of those knows the states of its previous route (`before`).
  */
-export function keep(grid, nets, tables, memo) {
+export function keep(grid, nets, outlines, memo) {
   const cellOf = ([gx, gy]) => grid.cell(gx, gy);
   // the dirty region: the old and new boxes of every table that changed
   const changed = new Set(), regions = [];
   const grow = b => ({left: b.left - REACH, top: b.top - REACH, right: b.right + REACH, bottom: b.bottom + REACH});
-  for (const [id, t] of tables) {
-    const now = boxOf(t), then = memo.boxes.get(id);
-    if (then && ['left', 'top', 'right', 'bottom'].every(k => Math.abs(now[k] - then[k]) < 1e-9)) continue;
+  for (const [id, o] of outlines) {
+    const now = o.box, then = memo.boxes.get(id);
+    if (then && ['left', 'top', 'right', 'bottom'].every(k => Math.abs(now[k] - then[k]) < 1e-9) && then.kind === o.kind && then.radius === o.radius) continue;
     changed.add(id);
     regions.push(grow(now));
     if (then) regions.push(grow(then));
   }
-  for (const [id, then] of memo.boxes) if (!tables.has(id)) { changed.add(id); regions.push(grow(then)); }
+  for (const [id, then] of memo.boxes) if (!outlines.has(id)) { changed.add(id); regions.push(grow(then)); }
   const dirty = ([gx, gy]) => {
     const x = gx * PITCH, y = gy * PITCH;
     return regions.some(r => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
   };
   const samePin = (pins, m) => {
-    const p = pins.find(pin => pin.side === m.side && pin.slot === m.slot);
+    const p = pins.find(pin => pin.side === m.side && pin.track === m.track);
     return p && grid.gx(p.entry) === m.entry[0] && grid.gy(p.entry) === m.entry[1] ? p : null;
   };
 
@@ -77,8 +77,10 @@ export function keep(grid, nets, tables, memo) {
       net.before = [];
       for (const m of old.items) {
         if (!m.route) continue;
-        const cells = m.route.direct ? m.route.direct.between : m.route.cells;
-        net.before.push(...statesOf(grid, {cells: cells.map(cellOf), start: {stub: []}, finish: {stub: []}}));
+        const r = m.route;
+        net.before.push(...(r.direct
+          ? statesOf(grid, {direct: true, axis: r.direct.axis, between: r.direct.between.map(cellOf)})
+          : statesOf(grid, {cells: r.cells.map(cellOf), start: {stub: [], axis: r.start.axis}, finish: {stub: [], axis: r.finish.axis}})));
       }
     }
     const fits = old && old.items.length === net.items.length && net.items.every((item, i) => {
@@ -96,7 +98,7 @@ export function keep(grid, nets, tables, memo) {
       const m = old.items[i], r = m.route;
       const start = samePin(item.starts, r.start), finish = samePin(net.finishes, r.finish);
       item.route = r.direct
-        ? {start, finish, cells: [], between: r.direct.between.map(cellOf), direct: true, y: r.direct.y}
+        ? {start, finish, cells: [], between: r.direct.between.map(cellOf), direct: true, y: r.direct.y, axis: r.direct.axis}
         : {start, finish, cells: r.cells.map(cellOf)};
       item.free = m.free ? m.free.map(cellOf) : undefined;
       item.most = m.most;

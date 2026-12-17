@@ -58,11 +58,17 @@ const SAKILA = {
   credit: true
 };
 
-if (!isWebGLEnabled(document.createElement('canvas'))) {
-  document.body.classList.add('no-webgl');
-} else {
-  show(sakila, SAKILA);
-}
+// With ?profile the page loads a profiler first (src/profile.js), which times the WebGL calls of
+// everything after it and shows where the time went; the page marks its steps for it
+let profile = {mark() {}, done() {}};
+const profiling = new URLSearchParams(location.search).has('profile');
+(profiling ? import('../profile.js').then(loaded => { profile = loaded.profile; }) : Promise.resolve()).then(() => sized(canvasHolder)).then(() => {
+  if (!isWebGLEnabled(document.createElement('canvas'))) {
+    document.body.classList.add('no-webgl');
+  } else {
+    show(sakila, SAKILA);
+  }
+});
 
 function show(sql, source) {
   let schema;
@@ -74,6 +80,7 @@ function show(sql, source) {
     status.error = error.message;
     return error;
   }
+  profile.mark('read');
   draw(schema, source);
   return null;
 }
@@ -101,7 +108,9 @@ function draw(schema, source) {
   const sizes = addSizes(layout, {size: marks.size, room: marks.room, margin: MARGIN * em, separate: false, charge: false});
   let steps = 0;
   const started = performance.now();
+  profile.mark('measured');
   while (steps < MOST_STEPS && !layout.step()) steps += 1;
+  profile.mark('laid out');
   sizes.separate();
   const canvas = freshCanvas();
   const frame = [canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight];
@@ -125,6 +134,7 @@ function draw(schema, source) {
       pointedRing: 0x59636eff, selectedRing: 0x0969daff, ringHalo: 0xffffffff
     }
   });
+  profile.mark('view');
   const drawn = view.use(markNodes, {marks, links: linkMarks(keyLook), background: PAPER});
   // Far out, where a table's own name is too small to read, a label writes it over the table.
   // All in one size: a schema has no tables more important than others
@@ -156,6 +166,7 @@ function draw(schema, source) {
   view.on('search', event => { if (event.node) fit.zoomTo(event.node); });
   whole = false;
   fit.fit();
+  profile.mark('modules');
   current = {scene, view, fit, search};
   Object.assign(window, {view, layout, sizes, marks, graph, fit, routes});
 
@@ -187,6 +198,7 @@ function draw(schema, source) {
     overlaps: sizes.overlaps(),
     ...spacing(graph, layout, marks, em)
   });
+  profile.done();
 }
 
 // Reports how far apart the tables came, for the page's tests: the median length that shows of a
@@ -231,6 +243,24 @@ function describe(schema) {
   const tables = `${schema.tables.length} ${schema.tables.length === 1 ? 'table' : 'tables'}`;
   const keys = `${schema.references.length} foreign ${schema.references.length === 1 ? 'key' : 'keys'}`;
   return `${tables}, ${keys}`;
+}
+
+// The drawing is turned and packed to the shape of the screen, so it waits until the screen has
+// one: a browser may start a page before its tab has a size (a link opened from another app),
+// and a frame of no size has no shape
+function sized(element) {
+  const ready = () => element.clientWidth > 0 && element.clientHeight > 0;
+  if (ready()) return Promise.resolve();
+  return new Promise(resolve => {
+    const observer = new ResizeObserver(() => {
+      if (!ready()) return;
+      observer.disconnect();
+      // (a profile shows when a page had to wait)
+      profile.mark('sized');
+      resolve();
+    });
+    observer.observe(element);
+  });
 }
 
 function freshCanvas() {

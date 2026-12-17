@@ -1,6 +1,6 @@
 // Nets on the grid: building them, routing each as a Steiner tree, negotiating for room
 // (PathFinder), the best response and the untangling of pairs.
-import {pinsOf, pinCost, COST, PITCH, MARK} from './grid.js';
+import {pinsOf, pinCost, COST, PITCH, MARK, alongOf} from './grid.js';
 import {searchPath} from './maze.js';
 
 const DIRECT_DY = 1.1;      // facing rows nearer than this in height are joined by one straight line
@@ -22,39 +22,49 @@ export const DETOUR = {least: 20, share: 0.3};
 // for a required one). Lines merge only if their ends look the same, or the reader could not
 // tell which key is optional. A link from a row to a row of its own table is a net of its own:
 // a loop beside its table reads as a self reference only if it is a loop, not a branch of a
-// trunk that comes from other tables. Each link may leave its row on either side, on either of
-// the two tracks within the row (four pins); the net may arrive at its key row by any of four
-// pins.
+// trunk that comes from other tables. So is a second link between the same two ends: as a branch
+// of the first it would be drawn on the first one's line. Each link may leave its row on either
+// side, on either of the two tracks within the row (four pins); the net may arrive at its key
+// row by any of four pins. A row may have other sides than its left and right (`end.sides`),
+// and an end that is a whole node (`end.free`) has its four sides and a pin on every track
+// across each: the line ends wherever on the outline the routes are best.
 
-export function buildNets(scene, grid, tables) {
+export function buildNets(scene, grid, outlines) {
   const rowIds = new Map();
   const rowSideOf = (end, side) => {
-    const key = end.table + '\u0000' + end.row;
-    if (!rowIds.has(key)) rowIds.set(key, rowIds.size);
-    return rowIds.get(key) * 2 + (side === 'right' ? 1 : 0);
+    if (!rowIds.has(end.id)) rowIds.set(end.id, rowIds.size);
+    return rowIds.get(end.id) * 4 + SIDE_NUMBER[side];
   };
-  const pinsAt = end => {
-    const table = tables.get(end.table);
-    return ['left', 'right'].flatMap(side => pinsOf(grid, table, end, side, rowSideOf(end, side)));
-  };
+  const pinsAt = end => end.sides.flatMap(side => pinsOf(grid, outlines.get(end.table), end, side, rowSideOf(end, side)));
   const byKey = new Map();
   for (const link of scene.links) {
-    const key = link.to.table + '\u0000' + link.to.row + '\u0000' + String(link.kind === undefined ? !!link.optional : link.kind) +
+    const key = link.to.id + '\u0000' + link.to.sides.join() + '\u0000' + String(link.kind === undefined ? !!link.optional : link.kind) +
       (link.from.table === link.to.table ? '\u0000' + link.id : '');
     if (!byKey.has(key)) byKey.set(key, []);
     byKey.get(key).push(link);
   }
+  // (a second link from one end, the first by id staying: the same in any order of the links)
+  for (const [key, links] of [...byKey]) {
+    const from = new Set();
+    const sorted = links.slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    const again = sorted.filter(link => from.has(link.from.id) || !from.add(link.from.id));
+    if (!again.length) continue;
+    byKey.set(key, links.filter(link => !again.includes(link)));
+    for (const link of again) byKey.set(key + '\u0000' + link.id, [link]);
+  }
   const nets = [];
   for (const [key, links] of byKey) {
     const to = links[0].to;
-    const toTable = tables.get(to.table);
     const finishes = pinsAt(to);
     const items = links.map(link => {
-      const fromTable = tables.get(link.from.table);
       // how far apart the ends are: nets are routed short first, as maze routers do; within a net
       // the farthest link first, so the trunk passes the nearer rows and they join it with a T
-      const span = Math.abs(fromTable.x - toTable.x) + Math.abs(link.from.y - to.y);
-      return {link, starts: pinsAt(link.from), span, route: null};
+      const span = Math.abs(link.from.mx - to.mx) + Math.abs(link.from.my - to.my);
+      // (a link whose two ends are one end, or that ends at its own node itself, is a loop: it
+      // leaves by one side and comes back by another. A link between two rows of one table is
+      // not: it may come back by the side it left, as a self reference in a schema does.)
+      const loop = link.from.id === to.id || (link.from.table === to.table && (link.from.free || to.free));
+      return {link, starts: pinsAt(link.from), span, route: null, loop};
     });
     items.sort((a, b) => b.span - a.span || (a.link.id < b.link.id ? -1 : 1));
     const span = items.reduce((sum, item) => sum + item.span, 0);
@@ -64,6 +74,9 @@ export function buildNets(scene, grid, tables) {
   nets.forEach((net, i) => { net.id = i; });
   return nets;
 }
+
+// (a row's sides in its row-side ids: rowSide >> 2 is the row)
+const SIDE_NUMBER = {left: 0, right: 1, top: 2, bottom: 3};
 
 // ---------------------------------------------------------------------------------------------
 // PathFinder: route every net, then rip up and reroute the nets that share a state with another,
@@ -273,7 +286,7 @@ function priceNet(grid, net) {
   const ownMarks = new Map(), ownDots = new Map();
   for (const c of net.marks) ownMarks.set(c, (ownMarks.get(c) || 0) + 1);
   // (the marks on the net's own rows are free, as in the search: its lines leave and arrive there)
-  const rows = new Set([net.finishes[0].rowSide >> 1, ...net.items.map(item => item.starts[0].rowSide >> 1)]);
+  const rows = new Set([net.finishes[0].rowSide >> 2, ...net.items.map(item => item.starts[0].rowSide >> 2)]);
   for (const [c, p] of net.dots) ownDots.set(c, (ownDots.get(c) || 0) + p);
   const others = k => occupied[k] - (own.has(k) ? 1 : 0);
   let price = 0;
@@ -283,7 +296,7 @@ function priceNet(grid, net) {
     const a = grid.across(c, layer === 0 ? 2 : 0, false), b = grid.across(c, layer === 0 ? 3 : 1, false);
     if (a >= 0) price += COST.couple * others(2 * a + layer);
     if (b >= 0) price += COST.couple * others(2 * b + layer);
-    const markFree = markRow[c] >= 0 && rows.has(markRow[c] >> 1);
+    const markFree = markRow[c] >= 0 && rows.has(markRow[c] >> 2);
     price += (markFree ? 0 : COST.mark * (marks[c] - (ownMarks.get(c) || 0))) + (dots[c] - (ownDots.get(c) || 0));
     if (layer === 1 && own.has(k ^ 1)) price += COST.bend;
   }
@@ -358,8 +371,8 @@ function countCrossings(list, more, counts) {
 
 function shareRow(a, b) {
   const rows = net => {
-    const out = new Set([net.items[0].link.to.table + '.' + net.items[0].link.to.row]);
-    for (const item of net.items) out.add(item.link.from.table + '.' + item.link.from.row);
+    const out = new Set([net.items[0].link.to.id]);
+    for (const item of net.items) out.add(item.link.from.id);
     return out;
   };
   const ra = rows(a);
@@ -450,8 +463,9 @@ export function routeNet(grid, net) {
   // (`inner`): a line leaves its mark away from its table and never turns back across the mark's
   // band (a U from the tip, an S after a ring), and a trunk never runs through a member's mark
   const forbidden = new Set();
+  forbidden.stubs = new Set();
   for (const pin of net.finishes.concat(net.items.flatMap(item => item.starts))) {
-    for (const c of pin.stub) forbidden.add(c);
+    for (const c of pin.stub) { forbidden.add(c); forbidden.stubs.add(c); }
     for (const c of pin.inner) forbidden.add(c);
   }
   // the side of the key row the net arrives at, and on which track: one place per side, so that
@@ -464,7 +478,7 @@ export function routeNet(grid, net) {
     for (const k of statesOf(grid, item.route)) own.add(k);
     if (!item.route.direct) {
       addJoinable(grid, item, joinable);
-      arrived.set(item.route.finish.side, item.route.finish.slot);
+      arrived.set(item.route.finish.side, item.route.finish.track);
     }
   }
   stamp(grid, net, own);
@@ -472,15 +486,45 @@ export function routeNet(grid, net) {
 }
 
 function mazeRoute(grid, item, net, own, joinable, forbidden, arrived) {
-  const sources = item.starts.map(pin => ({state: 2 * pin.entry, g: pinCost(grid, pin), pin}));
-  const targets = new Map();
-  for (const pin of net.finishes) {
-    if (arrived.has(pin.side) && arrived.get(pin.side) !== pin.slot) continue;
-    if (net.barred && net.barred.has(pin)) continue;
-    const extra = pinCost(grid, pin);
-    targets.set(2 * pin.entry, {extra, rest: 0, ahead: -pin.s, pin});         // arriving level: straight in
-    targets.set(2 * pin.entry + 1, {extra: extra + COST.bend, rest: 0, limits: [pin.limit], pin}); // arriving upright: one more bend
+  // (a loop leaves by one side and comes back by another: each side in turn is the way out, and
+  // the cheapest way is kept)
+  if (item.loop) {
+    let best = null;
+    for (const side of sidesOf(item.starts)) {
+      const found = mazeRouteFrom(grid, item, net, own, joinable, forbidden, arrived, side);
+      if (found && (!best || found.cost < best.cost)) best = found;
+    }
+    return best && best.route;
   }
+  const found = mazeRouteFrom(grid, item, net, own, joinable, forbidden, arrived, null);
+  return found && found.route;
+}
+
+// The sides of a list of pins, in their order
+function sidesOf(pins) {
+  return [...new Set(pins.map(pin => pin.side))];
+}
+
+// The targets that the pins of an end make: arriving along the stub (straight in), or across it
+// with one more bend. `price(pin)`: what arriving by the pin costs; `held`: whether the stub then
+// holds the run the line arrives on (a route's does, a free course's is not held)
+function pinTargets(targets, pins, price, held) {
+  for (const pin of pins) {
+    const extra = price(pin);
+    targets.set(2 * pin.entry + pin.axis, {extra, rest: 0, ahead: -pin.s, axis: pin.axis, pin});
+    targets.set(2 * pin.entry + 1 - pin.axis, held ? {extra: extra + COST.bend, rest: 0, limits: [pin.limit], pin} : {extra: extra + COST.bend, pin});
+  }
+}
+
+// The route of one link of a net: from its row (from the pins on `side` only, and back to the
+// pins on the other sides, when it is a loop) to the key row or the net's tree. {route, cost}
+function mazeRouteFrom(grid, item, net, own, joinable, forbidden, arrived, side) {
+  const {starts, finishes: anyFinish} = wayOf(item, net, side);
+  const sources = starts.map(pin => ({state: 2 * pin.entry + pin.axis, g: pinCost(grid, pin), pin}));
+  const targets = new Map();
+  const finishes = anyFinish.filter(pin => !(arrived.has(pin.side) && arrived.get(pin.side) !== pin.track) &&
+    !(net.barred && net.barred.has(pin)));
+  pinTargets(targets, finishes, pin => pinCost(grid, pin), true);
   // Joining the trunk is not free: the branch's line goes on along the trunk to the key row, and a
   // reader follows all of it. A share of that length is charged (the Prim-Dijkstra tradeoff of
   // timing-driven Steiner trees: between the least wire and the shortest path from every pin),
@@ -489,23 +533,25 @@ function mazeRoute(grid, item, net, own, joinable, forbidden, arrived) {
   // end of the stub, it is a plain T. The keep-out past the mark's tip is for other lines only.)
   const nearOwnMark = new Set();
   for (const pin of item.starts) {
-    for (const c of pin.markCells) if ((grid.x(c) - pin.border) * pin.s <= MARK) nearOwnMark.add(c);
+    for (const c of pin.markCells) if ((alongOf(grid, c, pin.axis) * PITCH - pin.border) * pin.s <= MARK) nearOwnMark.add(c);
   }
   for (const [c, at] of joinable) {
     if (nearOwnMark.has(c)) continue;
     const rest = at.item.route.cells.length - 1 - at.at;
     const extra = COST.join + COST.trunkShare * rest + crowdAt(grid, c);
-    targets.set(2 * c, {extra, rest, limits: at.limits, ahead: at.ahead, join: at});
-    targets.set(2 * c + 1, {extra, rest, limits: at.limits, join: at});
+    // (the way the trunk goes on is known along the layer it runs on there)
+    targets.set(2 * c, {extra, rest, limits: at.limits, ahead: at.axis === 0 ? at.ahead : 0, join: at});
+    targets.set(2 * c + 1, {extra, rest, limits: at.limits, ahead: at.axis === 1 ? at.ahead : 0, axis: 1, join: at});
   }
-  const shapes = finishShapes(grid, net).concat(joinable.runs);
+  // (the estimate and the bound look at all of the key row's entries a loop may come back to)
+  const shapes = finishShapes(grid, anyFinish).concat(joinable.runs);
   // The detour bound: no longer than the line's free course (the way it would take if no other
   // line were there) and a margin. Lines compete for room by price, but a price can always be
   // outbid by a long enough way round; a reader would rather cross two lines than follow one
   // round the drawing.
   if (item.most === undefined) item.most = mostSteps(grid, item, net, forbidden);
-  const ends = net.finishes.map(pin => ({ix: grid.gx(pin.entry), iy: grid.gy(pin.entry)}));
-  const rows = [item.starts[0].rowSide >> 1, net.finishes[0].rowSide >> 1];
+  const ends = anyFinish.map(pin => ({ix: grid.gx(pin.entry), iy: grid.gy(pin.entry)}));
+  const rows = [item.starts[0].rowSide >> 2, net.finishes[0].rowSide >> 2];
   const search = (box, most) => searchPath(grid, {sources, targets, forbidden, own, box, shapes, most, ends, rows});
   const near = nearBox(grid, [...sources.map(s => s.state), ...targets.keys()]);
   const whole = [grid.gx0, grid.gy0, grid.gx1, grid.gy1];
@@ -524,6 +570,15 @@ function mazeRoute(grid, item, net, own, joinable, forbidden, arrived) {
   // (no way within the bound, as when the net has already taken the near side of the key row:
   // the cheapest way at any length)
   if (!found) { grid.fails = (grid.fails || 0) + 1; found = search(whole, Infinity); }
+  // (no way at all past the rooms in front of the net's marks, as where one end's stub runs in
+  // front of the other end's side, or an end leaves from under another node: the rooms are kept
+  // for the reader, and a line through one reads better than no line. So are the stubs of the
+  // ways out the line does not take, where one of them runs over the place the line ends.)
+  if (!found) {
+    const stubs = new Set(forbidden.stubs);
+    for (const pin of starts.concat(anyFinish)) stubs.delete(pin.entry);
+    found = searchPath(grid, {sources, targets, forbidden: stubs, own, box: whole, shapes, most: Infinity, ends, rows});
+  }
   if (!found) return null;
   const {states, source, target} = found;
   let cells = cellsOf(states);
@@ -535,12 +590,25 @@ function mazeRoute(grid, item, net, own, joinable, forbidden, arrived) {
     cells = cells.concat(trunk.route.cells.slice(at + 1));
     finish = trunk.route.finish;
   }
-  return {start: source.pin, finish, cells};
+  return {route: {start: source.pin, finish, cells}, cost: found.cost};
+}
+
+// The pins a link leaves from and comes back to. A loop that leaves by `side` comes back by the
+// other sides; an end with no other side comes back beside itself, on the side's tracks past the
+// middle one, and leaves from those before it (a line out and back in, as narrow as the side).
+function wayOf(item, net, side) {
+  if (!side) return {starts: item.starts, finishes: net.finishes};
+  const starts = item.starts.filter(pin => pin.side === side);
+  const others = net.finishes.filter(pin => pin.side !== side);
+  if (others.length) return {starts, finishes: others};
+  const tracks = [...new Set(starts.map(pin => pin.track))].sort((a, b) => a - b);
+  const middle = tracks[tracks.length >> 1];
+  return {starts: starts.filter(pin => pin.track < middle), finishes: net.finishes.filter(pin => pin.side === side && pin.track >= middle)};
 }
 
 // The key row's entries as one-cell target shapes, for the search's estimate
-function finishShapes(grid, net) {
-  return net.finishes.map(pin => {
+function finishShapes(grid, finishes) {
+  return finishes.map(pin => {
     const ix = grid.gx(pin.entry), iy = grid.gy(pin.entry);
     return {x0: ix, x1: ix, y0: iy, y1: iy, extra: pin.cost};
   });
@@ -549,20 +617,23 @@ function finishShapes(grid, net) {
 // The most steps a link's route may take: its free course (the cheapest way between its rows over
 // the tables alone, with no other line there) and a margin (DETOUR).
 // It depends only on the tables and the link's own rows, so a drag far away does not change it.
+// (A loop's free course is the cheapest of its ways out by each side and back by another.)
 function mostSteps(grid, item, net, forbidden) {
-  const sources = item.starts.map(pin => ({state: 2 * pin.entry, g: pin.cost, pin}));
-  const targets = new Map();
-  for (const pin of net.finishes) {
-    targets.set(2 * pin.entry, {extra: pin.cost, ahead: -pin.s, pin});
-    targets.set(2 * pin.entry + 1, {extra: pin.cost + COST.bend, pin});
-  }
-  const shapes = finishShapes(grid, net);
-  const near = nearBox(grid, [...sources.map(s => s.state), ...targets.keys()]);
   const before = grid.work;
-  let free = searchPath(grid, {sources, targets, forbidden, box: near, shapes, still: true});
-  if (!free || underTables(grid, free, item.starts, net.finishes) > 2) {
-    const wide = searchPath(grid, {sources, targets, forbidden, box: [grid.gx0, grid.gy0, grid.gx1, grid.gy1], shapes, still: true});
-    if (wide && (!free || wide.cost < free.cost)) free = wide;
+  let free = null;
+  for (const side of item.loop ? sidesOf(item.starts) : [null]) {
+    const {starts, finishes} = wayOf(item, net, side);
+    const sources = starts.map(pin => ({state: 2 * pin.entry + pin.axis, g: pin.cost, pin}));
+    const targets = new Map();
+    pinTargets(targets, finishes, pin => pin.cost, false);
+    const shapes = finishShapes(grid, finishes);
+    const near = nearBox(grid, [...sources.map(s => s.state), ...targets.keys()]);
+    let found = searchPath(grid, {sources, targets, forbidden, box: near, shapes, still: true});
+    if (!found || underTables(grid, found, item.starts, net.finishes) > 2) {
+      const wide = searchPath(grid, {sources, targets, forbidden, box: [grid.gx0, grid.gy0, grid.gx1, grid.gy1], shapes, still: true});
+      if (wide && (!found || wide.cost < found.cost)) found = wide;
+    }
+    if (found && (!free || found.cost < free.cost)) free = found;
   }
   grid.freeWork = (grid.freeWork || 0) + grid.work - before;
   item.hidden = free ? underTables(grid, free, item.starts, net.finishes) : 0;
@@ -612,29 +683,33 @@ function crowdAt(grid, c) {
 // No grid route beats it, and rows on neighbouring tracks would otherwise get a jog. Rows closer
 // than a stub get the line too, drawn stub, back, stub along itself (see directPath), so each end
 // keeps its level stub and the reader sees one short line, not a loop around both tables.
+// (Rows only: a free end has no middle, and its pins on every track already give the search a
+// straight way between two ends level with each other. Rows on tops and bottoms the same way, up
+// and down.)
 function directRoute(grid, item, net) {
   for (const start of item.starts) {
-    if (start.slot) continue;
+    if (start.slot || start.free) continue;
     for (const finish of net.finishes) {
-      if (finish.slot || start.s !== -finish.s) continue;
+      if (finish.slot || finish.free || start.axis !== finish.axis || start.s !== -finish.s) continue;
+      const axis = start.axis;
       const gap = (finish.border - start.border) * start.s;
-      if (gap <= 0 || Math.abs(start.y - finish.y) > DIRECT_DY) continue;
-      const y = (start.y + finish.y) / 2;
+      if (gap <= 0 || Math.abs(start.at - finish.at) > DIRECT_DY) continue;
+      const y = (start.at + finish.at) / 2;
       const [lo1, hi1] = endBand(grid, start), [lo2, hi2] = endBand(grid, finish);
       if (y < Math.max(lo1, lo2) || y > Math.min(hi1, hi2)) continue;
       const iy = Math.round(y / PITCH);
       const from = Math.min(start.border, finish.border), to = Math.max(start.border, finish.border);
       const between = [];
-      for (let gx = Math.floor(from / PITCH) + 1; gx * PITCH < to; ++gx) between.push(grid.cell(gx, iy));
+      for (let g = Math.floor(from / PITCH) + 1; g * PITCH < to; ++g) between.push(axis === 0 ? grid.cell(g, iy) : grid.cell(iy, g));
       // clear: no other net there, no table, nor a border it would run along (the two rows' own
       // borders, which it leaves at a right angle, do not count)
       const {base, occupied} = grid;
       const clear = c => {
-        const x = grid.x(c);
-        if (occupied[2 * c]) return false;   // (crossing another net's upright line is fine)
-        return base[2 * c] < COST.touch || (x - from < 0.65 || to - x < 0.65) && base[2 * c] < COST.table;
+        const x = alongOf(grid, c, axis) * PITCH;
+        if (occupied[2 * c + axis]) return false;   // (crossing another net's line across is fine)
+        return base[2 * c + axis] < COST.touch || (x - from < 0.65 || to - x < 0.65) && base[2 * c + axis] < COST.table;
       };
-      if (between.every(clear)) return {start, finish, cells: [], between, direct: true, y};
+      if (between.every(clear)) return {start, finish, cells: [], between, direct: true, y, axis};
     }
   }
   return null;
@@ -644,39 +719,46 @@ function directRoute(grid, item, net) {
 // further than it stays level with the same tables beside it (on its side) as the middle is.
 // Past a neighbour's top or bottom the room in front of the end changes, and with it the stub
 // the end needs.
-export const END_BAND = 0.58;      // an end lies at most this far from its row's middle (the rules: 0.6)
+// (A row's band is END_BAND or its own; a free end's is its side's band, outline.js. Across the
+// side: y for a left or right end, x for a top or bottom one.)
 export function endBand(grid, pin) {
-  const band = pin.band >= 0 ? pin.band : END_BAND;
-  let lo = pin.y - band, hi = pin.y + band;
+  // (the nearest edges on either side of the middle, whatever the order of the tables)
+  let below = -Infinity, above = Infinity;
+  const at = pin.at;
   for (const box of grid.boxes) {
-    if (pin.s < 0 ? box.right > pin.border + 1e-6 : box.left < pin.border - 1e-6) continue;
-    for (const edge of [box.top, box.bottom]) {
-      if (edge > pin.y && edge < hi) hi = edge - 0.02;
-      if (edge < pin.y && edge > lo) lo = edge + 0.02;
+    const [near, far] = pin.axis === 0 ? [box.left, box.right] : [box.top, box.bottom];
+    if (pin.s < 0 ? far > pin.face + 1e-6 : near < pin.face - 1e-6) continue;
+    for (const edge of pin.axis === 0 ? [box.top, box.bottom] : [box.left, box.right]) {
+      if (edge > at && edge < pin.hi) above = Math.min(above, edge);
+      if (edge < at && edge > pin.lo) below = Math.max(below, edge);
     }
   }
-  return [lo, hi];
+  return [below > -Infinity ? below + 0.02 : pin.lo, above < Infinity ? above - 0.02 : pin.hi];
 }
 
-// A branch may join a route past the route's first run (that run is drawn level with its own row),
-// at the corner that ends it, and anywhere after, but not within JOIN_FROM of the route's own row:
-// a trunk that starts at a crow's foot reads as a link into that row. At a corner the join is a T
-// too: the branch goes on along one of the corner's arms, the other arm is the T's stem.
+// A branch may join a route past the route's first run (that run is drawn level with its own row,
+// or upright under or over it), at the corner that ends it, and anywhere after, but not within
+// JOIN_FROM of the route's own row: a trunk that starts at a crow's foot reads as a link into
+// that row. At a corner the join is a T too: the branch goes on along one of the corner's arms,
+// the other arm is the T's stem.
 function addJoinable(grid, item, joinable) {
   const {cells, start, finish} = item.route;
   const gx = c => grid.gx(c), gy = c => grid.gy(c);
+  const across = c => alongOf(grid, c, 1 - start.axis);
   let first = 0;
-  while (first + 1 < cells.length && gy(cells[first + 1]) === gy(cells[0])) first += 1;
-  const stubLength = Math.abs(grid.x(cells[0]) - start.border);
+  while (first + 1 < cells.length && across(cells[first + 1]) === across(cells[0])) first += 1;
+  const stubLength = Math.abs(alongOf(grid, cells[0], start.axis) * PITCH - start.border);
   first = Math.max(first, Math.ceil((JOIN_FROM - stubLength) / PITCH));
   const limitsAt = uprightLimits(grid, cells, start, finish);
   let run = null;
   for (let i = first; i < cells.length; ++i) {
     const c = cells[i];
     if (joinable.has(c)) { run = null; continue; }   // the trunk's own, joined
-    // which way the trunk goes on from here, if level (past its last cell: its stub, to the border)
-    const ahead = i + 1 < cells.length ? (gy(cells[i + 1]) === gy(c) ? gx(cells[i + 1]) - gx(c) : 0) : -finish.s;
-    joinable.set(c, {item, at: i, limits: limitsAt[i], ahead});
+    // which way the trunk goes on from here, if level (past its last cell: its stub, to the
+    // border, along the finish's axis)
+    const last = i + 1 === cells.length;
+    const ahead = !last ? (gy(cells[i + 1]) === gy(c) ? gx(cells[i + 1]) - gx(c) : 0) : -finish.s;
+    joinable.set(c, {item, at: i, limits: limitsAt[i], ahead, axis: last ? finish.axis : 0});
     // straight runs of new joinable cells, with the least share of trunk left after them
     const ix = gx(c), iy = gy(c);
     const way = i > first ? (ix - gx(cells[i - 1])) + 2 * (iy - gy(cells[i - 1])) : 0;
@@ -692,22 +774,29 @@ function addJoinable(grid, item, joinable) {
   }
 }
 
-// The stubs that hold a route's upright runs, per cell: its first upright run is held by its
-// start's stub, its last by its finish's (one run, if the route is a Z), corners included. A
-// branch that joins one of these runs is held by the same stubs.
+// The stubs that hold a route's runs across them, per cell: its first run across its start's
+// stub (upright, for a stub that runs level) is held by that stub, its last run across its
+// finish's stub by that one (one run, if the route is a Z), corners included. A branch that
+// joins one of these runs is held by the same stubs.
 function uprightLimits(grid, cells, start, finish) {
   const limits = new Array(cells.length).fill(null);
+  const hold = ([from, to], limit) => { for (let i = from; i <= to; ++i) limits[i] = (limits[i] || []).concat([limit]); };
+  const first = runsAcross(grid, cells, start.axis), last = runsAcross(grid, cells, finish.axis);
+  if (first.length) hold(first[0], start.limit);
+  if (last.length) hold(last[last.length - 1], finish.limit);
+  return limits;
+}
+
+// The runs of a route across `axis` (upright runs for 0: their cells share a column; level runs
+// for 1), as [from, to] indices of its cells
+function runsAcross(grid, cells, axis) {
   const runs = [];
   for (let i = 1; i < cells.length; ++i) {
-    if (grid.gx(cells[i]) !== grid.gx(cells[i - 1])) continue;
+    if (alongOf(grid, cells[i], axis) !== alongOf(grid, cells[i - 1], axis)) continue;
     const last = runs[runs.length - 1];
     if (last && last[1] === i - 1) last[1] = i; else runs.push([i - 1, i]);
   }
-  if (!runs.length) return limits;
-  const hold = ([from, to], limit) => { for (let i = from; i <= to; ++i) limits[i] = (limits[i] || []).concat([limit]); };
-  hold(runs[0], start.limit);
-  hold(runs[runs.length - 1], finish.limit);
-  return limits;
+  return runs;
 }
 
 // The upright runs a net's stubs hold whose column falls short of the stub's length (an entry
@@ -720,21 +809,20 @@ function claimsOf(grid, net) {
   for (const item of net.items) {
     if (!item.route || item.route.direct) continue;
     const {cells, start, finish} = item.route;
-    const runs = [];
-    for (let i = 1; i < cells.length; ++i) {
-      if (grid.gx(cells[i]) !== grid.gx(cells[i - 1])) continue;
-      const last = runs[runs.length - 1];
-      if (last && last[1] === i - 1) last[1] = i; else runs.push([i - 1, i]);
-    }
-    if (!runs.length) continue;
+    // (a stub along x holds an upright run, which claims its next column; one along y a level
+    // run, which claims its next row)
     const hold = ([from, to], limit) => {
-      const short = (limit.at - grid.x(cells[from])) * limit.s;
+      const axis = limit.axis || 0;
+      const short = (limit.at - alongOf(grid, cells[from], axis) * PITCH) * limit.s;
       if (short <= 1e-9) return;
-      const ix = grid.gx(cells[from]) + limit.s;
-      for (let i = from; i <= to; ++i) out.add(2 * grid.cell(ix, grid.gy(cells[i])) + 1);
+      const next = alongOf(grid, cells[from], axis) + limit.s;
+      for (let i = from; i <= to; ++i) {
+        out.add(axis === 0 ? 2 * grid.cell(next, grid.gy(cells[i])) + 1 : 2 * grid.cell(grid.gx(cells[i]), next));
+      }
     };
-    hold(runs[0], start.limit);
-    hold(runs[runs.length - 1], finish.limit);
+    const first = runsAcross(grid, cells, start.axis), last = runsAcross(grid, cells, finish.axis);
+    if (first.length) hold(first[0], start.limit);
+    if (last.length) hold(last[last.length - 1], finish.limit);
   }
   for (const k of net.states) out.delete(k);
   return [...out];
@@ -751,17 +839,19 @@ export function cellsOf(states) {
 }
 
 // The states a route uses: each cell on the layer it runs along there, both at a bend; the stubs
+// (on their axis's layer)
 export function statesOf(grid, route) {
-  if (route.direct) return route.between.map(c => 2 * c);
+  if (route.direct) return route.between.map(c => 2 * c + (route.axis || 0));
   const out = [];
   const {cells, start, finish} = route;
-  for (const c of start.stub) out.push(2 * c);
-  for (const c of finish.stub) out.push(2 * c);
+  const startAxis = start.axis || 0, finishAxis = finish.axis || 0;
+  for (const c of start.stub) out.push(2 * c + startAxis);
+  for (const c of finish.stub) out.push(2 * c + finishAxis);
   for (let i = 0; i < cells.length; ++i) {
     const c = cells[i];
-    // (the stubs come in and go out level)
-    const levelIn = i === 0 || grid.gy(cells[i - 1]) === grid.gy(c);
-    const levelOut = i === cells.length - 1 || grid.gy(cells[i + 1]) === grid.gy(c);
+    // (the stubs come in and go out along their axes)
+    const levelIn = i === 0 ? startAxis === 0 : grid.gy(cells[i - 1]) === grid.gy(c);
+    const levelOut = i === cells.length - 1 ? finishAxis === 0 : grid.gy(cells[i + 1]) === grid.gy(c);
     if (levelIn || levelOut) out.push(2 * c);
     if (!levelIn || !levelOut) out.push(2 * c + 1);
   }

@@ -12,13 +12,14 @@ const TILE_BITS = 4, TILE = 16, LOW = 15;   // (as in grid.js)
 
 /**
  * The cheapest path from any source to any target.
- * sources: [{state, g, pin}]: pins' entries, on layer 0 (a route leaves its row level, and
- *   outward: away from its table, the way the pin's stub runs, `pin.s`)
- * targets: Map state -> {extra, rest, limits, ahead, ...}: what arriving there costs on top, how many
- *   steps the line still runs after it (along the trunk, when the target is a place to join), and
- *   the stubs that hold the upright run the line ends on there (pins' `limit`s), and the way the
- *   line goes on from there if level (+1 or -1 along the row; a line arriving level the other way
- *   would turn back over itself)
+ * sources: [{state, g, pin}]: pins' entries, on the layer of the pin's axis (a route leaves its
+ *   end the way its stub runs, level from a side, upright from the top or the bottom, and
+ *   outward: away from its table, `pin.s`)
+ * targets: Map state -> {extra, rest, limits, ahead, axis, ...}: what arriving there costs on top,
+ *   how many steps the line still runs after it (along the trunk, when the target is a place to
+ *   join), and the stubs that hold the run across the line it ends on there (pins' `limit`s),
+ *   and the way the line goes on from there along the target's layer (`axis`, 0 by default:
+ *   +1 or -1 along it; a line arriving on that layer the other way would turn back over itself)
  * forbidden: cells no step may enter (the net's own stubs and the room beside its marks)
  * own: states of the net's tree so far (a branch may cross them or join at a target, not run along)
  * box: [ix0, iy0, ix1, iy1], world cells: the part of the grid to search (a maze router's
@@ -109,7 +110,7 @@ function search(grid, {sources, targets, forbidden = [], own = [], box, shapes, 
   // (weighted A*, Pohl 1970: the route may cost a little more than the least), and much more on
   // very long ones (a table dragged far away), but there only further than FAR from the end: near
   // it, where the line meets the others, the prices still decide.
-  const span = Math.min(...sources.map(source => bound(0, ixOf(source.state >> 1), iyOf(source.state >> 1))));
+  const span = Math.min(...sources.map(source => bound(source.state & 1, ixOf(source.state >> 1), iyOf(source.state >> 1))));
   const weight = span > LONG ? 1 + Math.min(0.5, (span - LONG) / 400) : 1.0001;
   const farWeight = span > FAR ? 1 + Math.min(2, (span - FAR) / 100) : 1;
   const estimate = (layer, ix, iy) => {
@@ -182,8 +183,8 @@ function search(grid, {sources, targets, forbidden = [], own = [], box, shapes, 
           c2 = m === 0 ? (ly > 0 ? c - TILE : edge(c, 2)) : (ly < LOW ? c + TILE : edge(c, 3));
         }
         if (forbiddenSeen[c2] === stamp) continue;
-        // a line leaves its end outward: not level back over its stub into its own table
-        if (layer === 0 && parent[k] === -1 && (m === 0 ? -1 : 1) === -sources[origin[k]].pin.s) continue;
+        // a line leaves its end outward: not back over its stub into its own table
+        if (parent[k] === -1 && layer === sources[origin[k]].pin.axis && (m === 0 ? -1 : 1) === -sources[origin[k]].pin.s) continue;
         k2 = 2 * c2 + layer;
         if (ownSeen[k2] === stamp && targetSeen[k2] !== stamp) continue;  // along its own tree
         cost = stepCost(k2, c2, layer);
@@ -194,8 +195,8 @@ function search(grid, {sources, targets, forbidden = [], own = [], box, shapes, 
         // a via: a bend, and the cell is now used on both layers
         cost = still ? COST.bend : COST.bend + (COST.step + history[k2]) * (1 + present * (occupied[k2] + claim[k2])) - COST.step + surcharge[k2];
       }
-      // (the first bend keeps the source: the first upright run is the one its stub holds)
-      const from = m < 2 || layer === 0 ? origin[k] : -1;
+      // (the first bend keeps the source: the first run across the stub is the one its stub holds)
+      const from = m < 2 || (origin[k] >= 0 && layer === sources[origin[k]].pin.axis) ? origin[k] : -1;
       const next = gk + cost;
       const length = steps[k] + (m < 2 ? 1 : 0);
       if (seen[k2] === stamp) {
@@ -223,28 +224,32 @@ function search(grid, {sources, targets, forbidden = [], own = [], box, shapes, 
   const source = sources.find(src => src.state === states[0]);
   return {states, source, target: targetList[target[bestState]], cost: best, steps: steps[bestState], pops};
 
-  // Does the path reach a target level, moving against the way the line goes on from there
-  // (`ahead`: toward the border at an end, along the trunk at a place to join)? On a path of no
-  // steps the line moves the way its first stub runs: two ends under one pile of tables may both
-  // leave onto the same cell.
+  // Does the path reach a target on the target's layer, moving against the way the line goes on
+  // from there (`ahead`: toward the border at an end, along the trunk at a place to join)? On a
+  // path of no steps the line moves the way its first stub runs: two ends under one pile of
+  // tables may both leave onto the same cell.
   function turnsBack(k, reached) {
-    if (!reached.ahead || (k & 1)) return false;
+    const axis = reached.axis || 0;
+    if (!reached.ahead || (k & 1) !== axis) return false;
     const p = parent[k];
-    const moving = p < 0 ? sources[origin[k]].pin.s : (p >> 1) === (k >> 1) ? 0 : ixOf(k >> 1) - ixOf(p >> 1);
+    const c = k >> 1, q = p >> 1;
+    const moving = p < 0 ? sources[origin[k]].pin.s : q === c ? 0 : axis === 0 ? ixOf(c) - ixOf(q) : iyOf(c) - iyOf(q);
     return moving === -reached.ahead;
   }
 
-  // Two stubs that hold one upright run from either side (a Z between two rows that face each
-  // other, or a branch into a trunk's run) must leave room for it: a path still on its first
-  // two runs ends on the run its source's stub holds
+  // Two stubs that hold one run from either side (a Z between two rows that face each other, or
+  // a branch into a trunk's run) must leave room for it: a path still on its first two runs ends
+  // on the run its source's stub holds. (A stub along x holds an upright run's x, one along y a
+  // level run's y: only limits along one axis hold one run.)
   function hasRoom(k, reached) {
     if (!reached.limits || !reached.limits.length || origin[k] < 0) return true;
-    let lo = -Infinity, hi = Infinity;
+    const lo = [-Infinity, -Infinity], hi = [Infinity, Infinity];
     for (const limit of [sources[origin[k]].pin.limit, ...reached.limits]) {
       if (!limit) continue;
-      if (limit.s > 0) lo = Math.max(lo, limit.at); else hi = Math.min(hi, limit.at);
+      const axis = limit.axis || 0;
+      if (limit.s > 0) lo[axis] = Math.max(lo[axis], limit.at); else hi[axis] = Math.min(hi[axis], limit.at);
     }
-    return lo <= hi + 1e-9;
+    return lo[0] <= hi[0] + 1e-9 && lo[1] <= hi[1] + 1e-9;
   }
 
   // The cost of a step along `layer` into cell c (state k): the state's own cost and its history,
@@ -271,7 +276,7 @@ function search(grid, {sources, targets, forbidden = [], own = [], box, shapes, 
     if (a >= 0) cost += COST.couple * occupied[2 * a + layer];
     if (b >= 0) cost += COST.couple * occupied[2 * b + layer];
     // (the marks of the line's own rows are its own: it leaves and arrives through them)
-    if (marks[c] && !(markRow[c] >= 0 && ((markRow[c] >> 1) === rowA || (markRow[c] >> 1) === rowB))) cost += COST.mark * marks[c];
+    if (marks[c] && !(markRow[c] >= 0 && ((markRow[c] >> 2) === rowA || (markRow[c] >> 2) === rowB))) cost += COST.mark * marks[c];
     cost += dots[c];
     return cost + surcharge[k] - prior[k];
   }

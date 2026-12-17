@@ -4,12 +4,13 @@
 // rows, the others free; wire spreading then moves the free ones (spread.js). A corner is where
 // two runs meet; where a branch joins a trunk the corner is sharp, a T with a dot, as junctions
 // are drawn in circuit schematics. Last, the corners are rounded: small quarter circles.
-import {PITCH, MARK, MARK_HALF, TIP} from './grid.js';
+import {PITCH, MARK, MARK_HALF, TIP, borderOf, alongOf} from './grid.js';
 import {endBand} from './nets.js';
 import {spread} from './spread.js';
 
 export const RADIUS = 0.6;     // the radius of a corner where there is room
 const END_PLACE = 0.5;         // two ends on one side of a row, this far either side of its middle
+const FREE_STEP = 1.2;         // ends on a side of a node with no rows, this far apart at most
 
 /**
  * Draws the nets' grid routes. Returns {routes: {[link.id]: SVG-like path}, junctions: [{x, y}],
@@ -37,10 +38,11 @@ export function draw(grid, nets, faults = []) {
         continue;
       }
       const {cells} = item.route;
-      // the route as world grid points, the borders at their (fractional) columns
-      const points = [{ix: start.border / PITCH, iy: start.iy}];
+      // the route as world grid points, the borders at their (fractional) columns, or rows for an
+      // end on a top or a bottom
+      const points = [endPoint(start)];
       for (const c of cells) points.push({ix: grid.gx(c), iy: grid.gy(c)});
-      points.push({ix: finish.border / PITCH, iy: finish.iy});
+      points.push(endPoint(finish));
       // its runs: maximal straight pieces
       const own = [];
       let from = 0;
@@ -100,7 +102,7 @@ export function draw(grid, nets, faults = []) {
         const id = key + ':' + g.lo + ':' + g.hi;
         const was = net.kept ? net.kept.get(id) : undefined;
         if (was !== undefined) u = was;
-        vars.push({axis, u, home: u, end: pins.length > 0, held: was !== undefined, net: net.id, line, from: g.lo, to: g.hi, id});
+        vars.push({axis, u, home: u, end: pins.length > 0, ends: pins.map(pin => pin.outline), held: was !== undefined, net: net.id, line, from: g.lo, to: g.hi, id});
         for (const p of g.pieces) p.v = g.v;
       }
     }
@@ -115,12 +117,12 @@ export function draw(grid, nets, faults = []) {
   // corners: where consecutive runs of a route meet; the stub ends at the borders
   for (const d of drawn) {
     const {start, finish} = d.item.route;
-    const corners = [{h: d.runs[0].v, v: -1, x: start.border, y: 0}];
+    const corners = [endCorner(d.runs[0].v, start)];
     for (let i = 0; i + 1 < d.runs.length; ++i) {
       const a = d.runs[i], b = d.runs[i + 1];
       corners.push(a.axis === 0 ? {h: a.v, v: b.v} : {h: b.v, v: a.v});
     }
-    corners.push({h: d.runs[d.runs.length - 1].v, v: -1, x: finish.border, y: 0});
+    corners.push(endCorner(d.runs[d.runs.length - 1].v, finish));
     d.corners = corners;
     // each run with the corners before and after it (spreading tells a Z step from a U turn)
     for (let i = 0; i < d.runs.length; ++i) {
@@ -133,8 +135,15 @@ export function draw(grid, nets, faults = []) {
     }
   }
 
-  const boxes = grid.boxes.map(b => ({...b, net: -1, push: 1.2}));
-  const position = node => ({x: node.v >= 0 ? vars[node.v].u : node.x, y: node.h >= 0 ? vars[node.h].u : node.y});
+  const boxes = grid.outlines.map(o => ({...o.box, net: -1, push: 1.2, outline: o}));
+  // (an end is where its line meets the outline, wherever the spreading pass moved it across the
+  // side: on a box's side that is the side, on a disc it follows the curve)
+  const position = node => {
+    const x = node.v >= 0 ? vars[node.v].u : node.x, y = node.h >= 0 ? vars[node.h].u : node.y;
+    if (!node.pin) return {x, y};
+    const along = borderOf(node.pin, node.pin.axis === 0 ? y : x);
+    return node.pin.axis === 0 ? {x: along, y} : {x, y: along};
+  };
   // (the marks move with their stubs)
   const markBoxes = () => endMarks.map(({pin, run, net}) => markBox(pin, vars[run.v].u, net));
   const missed = spread(vars, runs, bounds, () => boxes.concat(marks, markBoxes()), junctionAt);
@@ -147,7 +156,11 @@ export function draw(grid, nets, faults = []) {
   const radiusAt = new Map();
   for (const d of drawn) {
     d.points = d.corners.map(position);
-    const radii = wantedRadii(d.points, d.item.route.start.least, d.item.route.finish.least);
+    // (a stub keeps its least length past the side's face: where the outline curves away from the
+    // face, the end's first run is that much longer)
+    const {start, finish} = d.item.route;
+    const reach = (pin, p) => pin.least + Math.abs(pin.face - (pin.axis === 0 ? p.x : p.y));
+    const radii = wantedRadii(d.points, reach(start, d.points[0]), reach(finish, d.points[d.points.length - 1]));
     for (let k = 1; k < d.corners.length - 1; ++k) {
       const key = d.corners[k].h + ',' + d.corners[k].v;
       const r = sharp.has(key) ? 0 : radii[k - 1];
@@ -173,8 +186,18 @@ function varAt(net, axis, line, at) {
   return -1;
 }
 
+// (the run after a stub keeps the stub's least length out from the side's face)
 function stubBound(v, pin) {
-  return pin.s > 0 ? {v, lo: pin.border + pin.least, hi: Infinity} : {v, lo: -Infinity, hi: pin.border - pin.least};
+  return pin.s > 0 ? {v, lo: pin.limit.at, hi: Infinity} : {v, lo: -Infinity, hi: pin.limit.at};
+}
+
+// An end of a route as a grid point (the border at its fractional column, or row), and as the
+// corner where its stub's run starts: fixed along the stub's axis, the run's var across
+function endPoint(pin) {
+  return pin.axis === 0 ? {ix: pin.border / PITCH, iy: pin.lane} : {ix: pin.lane, iy: pin.border / PITCH};
+}
+function endCorner(v, pin) {
+  return pin.axis === 0 ? {h: v, v: -1, x: pin.border, y: 0, pin} : {h: -1, v, x: 0, y: pin.border, pin};
 }
 
 // Where each end is drawn first: on its row's middle, or, where the routes use both tracks of one
@@ -183,6 +206,10 @@ function stubBound(v, pin) {
 // station: the lines that turn up on top, the one that turns nearest the table uppermost; then
 // the level ones; then the lines that turn down, the one that turns farthest out uppermost. Lines
 // stacked so never cross beside the row, whichever tracks the grid gave them.
+// The ends on a side of a node with no rows (free ends) are spread the same way about the middle
+// of the side's band, FREE_STEP apart, or less where the band is narrower: one end alone is
+// level with the middle of a disc. On a top or a bottom, left and right take the place of up and
+// down.
 function endPlaces(grid, nets) {
   const used = new Map();
   for (const net of nets) {
@@ -190,24 +217,25 @@ function endPlaces(grid, nets) {
       if (!item.route || item.route.direct) continue;
       const {cells, start, finish} = item.route;
       for (const [pin, path] of [[start, cells], [finish, cells.slice().reverse()]]) {
-        if (!used.has(pin.rowSide)) used.set(pin.rowSide, {y: pin.y, ends: new Map()});
+        if (!used.has(pin.rowSide)) used.set(pin.rowSide, {y: pin.middle, room: pin.hi - pin.lo, free: pin.free, ends: new Map()});
         const ends = used.get(pin.rowSide).ends;
         if (ends.has(pin.track)) continue;
-        // the first turn: which way (-1 up, 0 level, 1 down) and how far out
+        // the first turn: which way across (-1 up, 0 straight on, 1 down) and how far out
+        const across = c => alongOf(grid, c, 1 - pin.axis);
         let i = 1;
-        while (i < path.length && grid.gy(path[i]) === grid.gy(path[0])) i += 1;
-        const way = i < path.length ? Math.sign(grid.gy(path[i]) - grid.gy(path[0])) : 0;
-        const out = Math.abs(grid.x(path[i - 1]) - pin.border);
+        while (i < path.length && across(path[i]) === across(path[0])) i += 1;
+        const way = i < path.length ? Math.sign(across(path[i]) - across(path[0])) : 0;
+        const out = Math.abs(alongOf(grid, path[i - 1], pin.axis) * PITCH - pin.border);
         ends.set(pin.track, {track: pin.track, way, out});
       }
     }
   }
   const places = new Map();
-  for (const [rowSide, {y, ends}] of used) {
+  for (const [rowSide, {y, room, free, ends}] of used) {
     const sorted = [...ends.values()].sort((a, b) =>
       a.way - b.way || (a.way < 0 ? a.out - b.out : a.way > 0 ? b.out - a.out : 0) || a.track - b.track);
     const k = sorted.length;
-    const step = k > 1 ? 2 * END_PLACE / (k - 1) : 0;
+    const step = k < 2 ? 0 : free ? Math.min(FREE_STEP, room / (k - 1)) : 2 * END_PLACE / (k - 1);
     places.set(rowSide, new Map(sorted.map((end, i) => [end.track, y + (i - (k - 1) / 2) * step])));
   }
   return pin => places.get(pin.rowSide).get(pin.track);
@@ -215,8 +243,10 @@ function endPlaces(grid, nets) {
 
 // An end's mark as an obstacle: other nets' runs keep off it, and an upright run keeps TIP off
 // its tip (a line that passes right at the tip reads as touching it)
+// (`y`: where the end is across its side, its x on a top or a bottom)
 function markBox(pin, y, net) {
   const x1 = pin.border + pin.s * MARK;
+  if (pin.axis === 1) return {left: y - MARK_HALF, right: y + MARK_HALF, top: Math.min(pin.border, x1), bottom: Math.max(pin.border, x1), net, push: 0.6, keep: [0.3, TIP]};
   return {left: Math.min(pin.border, x1), right: Math.max(pin.border, x1), top: y - MARK_HALF, bottom: y + MARK_HALF, net, push: 0.6, keep: [TIP, 0.3]};
 }
 
@@ -246,8 +276,9 @@ function directPoints(route) {
   const {start, finish, y} = route;
   const a = start.border, b = finish.border, s = start.s;
   const need = Math.max(start.least, finish.least);
-  if ((b - a) * s >= need) return [[a, y], [b, y]];
-  return [[a, y], [a + s * start.least, y, 0], [b - s * finish.least, y, 0], [b, y]];
+  const points = (b - a) * s >= need ? [[a, y], [b, y]] : [[a, y], [a + s * start.least, y, 0], [b - s * finish.least, y, 0], [b, y]];
+  // (between a top and a bottom: the same, upright)
+  return route.axis === 1 ? points.map(([u, v, ...r]) => [v, u, ...r]) : points;
 }
 
 /**

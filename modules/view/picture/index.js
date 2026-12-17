@@ -337,7 +337,9 @@ export function createPicture(graph, layout, options = {}) {
     let own = new Float32Array(4), bend = new Float32Array(4);
     for (let i = 0; i < links.length; ++i) {
       let a = from[i], b = to[i];
-      if (a === b) continue;
+      let path = paths.constant || (paths.of(links[i], bend, 0), bend);
+      // (a link to its own node is drawn only along a route, which goes out and comes back)
+      if (a === b && !(path[0] === ROUTES.through && path[3] > 0)) continue;
       let x1 = px[a], y1 = py[a], x2 = px[b], y2 = py[b];
       if (Math.max(x1, x2) < 0 || Math.min(x1, x2) > width || Math.max(y1, y2) < 0 || Math.min(y1, y2) > height) continue;
       let color = colorFn(links[i]) >>> 0;
@@ -349,7 +351,6 @@ export function createPicture(graph, layout, options = {}) {
       if (values[2]) item.dash = [pixelsOf(values[2], unit), pixelsOf(values[3], unit)];
       let code = arrow ? arrow(links[i]) : 0;
       // From border to border, and nothing when the two nodes leave no room between them
-      let path = paths.constant || (paths.of(links[i], bend, 0), bend);
       let through = path[0] === ROUTES.through ? throughOf(paths.through, path[2], path[3], unit) : null;
       if (through && !through.every(Boolean)) continue;
       let cut = cutLink(outlineOf(a), outlineOf(b), code, headPixels(values[1], lineWidth, unit), lineWidth, pixelsOf(gap, unit), path, pixelsOf(path[1], unit), through);
