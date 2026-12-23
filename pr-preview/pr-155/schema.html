@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover">
+    <title>Sakila schema</title>
+    <meta name="description" content="Draws a database schema from its SQL, each table with its columns and each foreign key from its row to the row it points at. Paste your own CREATE TABLE statements to draw yours.">
+    <meta name="theme-color" content="#ffffff">
+    <style>*{box-sizing:border-box}html,body{overscroll-behavior:none;height:100%}body{-webkit-font-smoothing:antialiased;color:#1f2328;background:#fff;flex-direction:column;height:100dvh;margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;display:flex;overflow:hidden}header{padding:10px max(16px, env(safe-area-inset-right)) 10px max(16px, env(safe-area-inset-left));border-bottom:1px solid #d1d9e0;align-items:center;gap:16px;display:flex}.what{flex:1;min-width:0}h1{text-overflow:ellipsis;white-space:nowrap;margin:0;font-size:20px;font-weight:700;line-height:1.2;overflow:hidden}.facts{color:#59636e;margin:2px 0 0;font-size:14px;line-height:1.35}.facts a{color:inherit;white-space:nowrap}button,.file{font:inherit;color:#1f2328;cursor:pointer;white-space:nowrap;background:#fff;border:1px solid #1f2328;border-radius:6px;align-items:center;min-height:40px;padding:0 14px;font-size:15px;display:inline-flex}button.main{color:#fff;background:#1f2328}button:focus-visible,.file:focus-within{outline-offset:2px;outline:3px solid #0969da}.actions{gap:8px;display:flex}#drawing{flex:1;min-height:0;position:relative}#drawing canvas{touch-action:none;width:100%;height:100%;position:absolute;inset:0}dialog{width:min(640px,100vw - 24px);color:inherit;border:1px solid #1f2328;border-radius:8px;padding:20px}dialog::backdrop{background:#1f232859}dialog h2{margin:0 0 6px;font-size:18px}dialog p{color:#59636e;margin:0 0 12px;font-size:14px;line-height:1.45}textarea{resize:vertical;border:1px solid #59636e;border-radius:6px;width:100%;height:40vh;min-height:160px;padding:10px;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}.file input{opacity:0;width:1px;height:1px;position:absolute}.choices{flex-wrap:wrap;gap:8px;margin-top:12px;display:flex}.choices .end{gap:8px;margin-left:auto;display:flex}#problem{color:#b3261e;margin:12px 0 0}#problem:empty{display:none}.facts button.link{min-height:0;font:inherit;color:inherit;background:0 0;border:0;margin-left:.35em;padding:0;text-decoration:underline;display:inline}.facts button.link[hidden]{display:none}#skipped-items{max-height:50vh;margin:0 0 12px;padding-left:20px;font-size:14px;line-height:1.45;overflow:auto}#skipped-items code{overflow-wrap:anywhere;font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}.no-webgl-note{padding:24px;display:none}body.no-webgl .no-webgl-note{display:block}body.dropping #drawing:after{content:"Drop a .sql file to draw its tables";background:#ffffffd9;border:2px dashed #1f2328;border-radius:8px;justify-content:center;align-items:center;font-size:18px;display:flex;position:absolute;inset:12px}.legend{left:max(12px, env(safe-area-inset-left));bottom:max(12px, env(safe-area-inset-bottom));z-index:1;background:#fff;border:1px solid #d1d9e0;border-radius:6px;max-width:min(320px,100% - 24px);font-size:13px;line-height:1.35;position:absolute}.legend summary{cursor:pointer;align-items:center;min-height:40px;padding:0 12px;font-size:14px;font-weight:600;display:flex}.legend summary:focus-visible{outline-offset:2px;outline:3px solid #0969da}.legend .body{padding:0 12px 10px}.legend p{color:#59636e;margin:0 0 8px}.legend h3{margin:8px 0 4px;font-size:13px;font-weight:600}.legend dl{grid-template-columns:44px 1fr;align-items:center;gap:4px 8px;margin:0;display:grid}.legend dt{display:flex}.legend dd{margin:0}.legend .key{text-underline-offset:2px;font-weight:600;text-decoration:underline}.legend .copying{margin:8px 0 0}@media (hover:none){.legend .copying{display:none}}.note{z-index:1;color:#fff;pointer-events:none;background:#1f2328;border-radius:6px;margin:0;padding:8px 12px;font-size:14px;position:absolute;top:12px;left:50%;transform:translate(-50%)}.note:empty{display:none}@media (width<=600px){header{flex-wrap:wrap;gap:8px}.what,.actions{flex-basis:100%}.actions{gap:6px}.actions button{flex:auto;justify-content:center;padding:0 8px;font-size:14px}.facts{font-size:13px}h1{font-size:18px}}</style>
+    <script type="module" crossorigin src="./assets/schema-C6KvxAyZ.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/sizes-DZcHNqdA.js">
+    <link rel="modulepreload" crossorigin href="./assets/drag-Ceg0C_hI.js">
+    <link rel="modulepreload" crossorigin href="./assets/search-yYily5kC.js">
+  </head>
+  <body>
+    <noscript>
+      <strong>This page draws a schema with JavaScript: please turn JavaScript on to see it.</strong>
+    </noscript>
+    <p class='no-webgl-note'>This page draws with WebGL, and this browser has it turned off.</p>
+    <header>
+      <div class='what'>
+        <h1 id='title'>Sakila</h1>
+        <p class='facts'><span id='about'></span><span id='counts'></span><button type='button' id='skipped' class='link' hidden></button><span id='credit'> (<a href='https://github.com/jOOQ/sakila' target='_blank' rel='noopener'>jOOQ’s Postgres port</a>, <a href='sakila/LICENSE.txt' target='_blank' rel='noopener'>BSD licence</a>)</span></p>
+      </div>
+      <div class='actions'>
+        <button type='button' id='find'>Find a table</button>
+        <button type='button' id='whole'>Show all</button>
+        <button type='button' id='open-own' class='main'>Draw your schema</button>
+      </div>
+    </header>
+    <main id='drawing' aria-label='The schema'>
+      <details class='legend' id='legend' open>
+        <summary>How to read it</summary>
+        <div class='body'>
+          <p>A line runs from a foreign key’s column to the column it points at.</p>
+          <h3>At the foreign key</h3>
+          <dl>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 1V15M2 8H44M2 3.2L14.8 8L2 12.8' fill='none' stroke='#1f2328' stroke-width='1.5'/></svg></dt>
+            <dd>Many rows can point at the same row</dd>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 1V15M2 8H44M7 3.2V12.8' fill='none' stroke='#1f2328' stroke-width='1.5'/></svg></dt>
+            <dd>One row at most: the key is unique</dd>
+          </dl>
+          <h3>At the row it points at</h3>
+          <dl>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 1V15M2 8H44M7 3.2V12.8M10 3.2V12.8' fill='none' stroke='#1f2328' stroke-width='1.5'/></svg></dt>
+            <dd>Exactly one row</dd>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 1V15M2 8H44M7 3.2V12.8' fill='none' stroke='#1f2328' stroke-width='1.5'/><circle cx='12.8' cy='8' r='3' fill='#ffffff' stroke='#1f2328' stroke-width='1.5'/></svg></dt>
+            <dd>One row or none: the key may be empty</dd>
+          </dl>
+          <dl>
+            <dt><svg width='44' height='16' viewBox='0 0 44 16' aria-hidden='true'><path d='M2 2H18V8M2 14H18V8M18 8H44' fill='none' stroke='#1f2328' stroke-width='1.5'/><circle cx='18' cy='8' r='2.4' fill='#1f2328'/></svg></dt>
+            <dd>Keys that point at the same row join</dd>
+            <dt><span class='key'>id</span></dt>
+            <dd>A column of the primary key</dd>
+          </dl>
+          <p class='copying' id='copying'>Select a table and press Ctrl+C to copy its SQL.</p>
+        </div>
+      </details>
+      <p class='note' id='note' role='status'></p>
+    </main>
+    <dialog id='own' aria-labelledby='own-title'>
+      <form id='own-form'>
+        <h2 id='own-title'>Draw your schema</h2>
+        <p>Paste its CREATE TABLE statements, or open a .sql file. <code>pg_dump --schema-only</code>, <code>mysqldump --no-data</code> and SQLite’s <code>.schema</code> write them. The SQL is read in this browser and sent nowhere.</p>
+        <textarea id='sql' spellcheck='false' aria-label='SQL' placeholder='CREATE TABLE …'></textarea>
+        <p id='problem' role='alert'></p>
+        <div class='choices'>
+          <label class='file'>Open a .sql file<input type='file' id='file' accept='.sql,.txt,text/plain'></label>
+          <div class='end'>
+            <button type='button' id='cancel'>Cancel</button>
+            <button type='submit' class='main'>Draw</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
+    <dialog id='skipped-list' aria-labelledby='skipped-title'>
+      <h2 id='skipped-title'>Read but not drawn</h2>
+      <p>The page read these statements and keys but left them out of the drawing, for the reason after each.</p>
+      <ul id='skipped-items'></ul>
+      <div class='choices'>
+        <div class='end'>
+          <button type='button' class='main' id='skipped-close'>Close</button>
+        </div>
+      </div>
+    </dialog>
+  </body>
+</html>
