@@ -62,9 +62,10 @@ draw them too.
   layout step, new sizes). It routes at most a third of the time: after a routing that took t
   ms, the next waits 2t. Nothing is routed when no box and no end moved.
 * **Large graphs.** Routing takes time that grows faster than the graph (see Costs). A routing
-  slower than 30 ms is not repeated while the nodes keep moving: it waits until they have kept
-  still for twice its time, or a drag ends, and meanwhile the links whose nodes moved are drawn
-  as `otherwise`. A graph of more than `most` links (150) is not routed at all: its first
+  while the nodes may move, the first one too (a layout may have just begun, its nodes on top of
+  each other), is given up past 30 ms. A routing slower than that is not repeated while the
+  nodes keep moving: it waits until they have kept still for twice its time, or a drag ends, and
+  meanwhile the links whose nodes moved are drawn as `otherwise`. A graph of more than `most` links (150) is not routed at all: its first
   routing alone would hold the page for a quarter of a second or more.
 
 Options:
@@ -75,12 +76,22 @@ Options:
 - `dot`: the radius of the dots where links join (0.3 scene units; 0: none). A dot has the color
   of its links.
 - `most`: the most links it routes (150). A graph with more is drawn as `otherwise`.
+- `patterns`: an experiment, off by default (see [Patterns first](#patterns-first-an-experiment)).
+  A link that a straight line, an L or a Z fits takes it without a search, and `most` counts
+  only the links searched. While the nodes move only patterns are routed; once they have kept
+  still for 150 ms the search goes on in slices of 30 ms, a frame apart, so the page never
+  waits for it.
 
 Events: `'routes'` (`{ms, routed, junctions, skipped}`) after each routing; `skipped` counts
-the links left as `otherwise` because there are more than `most`.
+the links left as `otherwise` because there are more than `most`. With `patterns` it also has
+`patterns` and `searched` (how many links each way routed), `waiting` (links the search has not
+reached yet; `late` is then true and the search goes on), and `patternMs`, `searchMs` and
+`nudgeMs` (the time of each step; `searchMs` over all the `slices` since the search last
+finished).
 
 API: `route()` routes now, `through(link)` gives the link's points (null: not routed),
-`junctions()` the dots (`[{x, y, links}]`, y up as in the view), `dispose()`.
+`junctions()` the dots (`[{x, y, links}]`, y up as in the view), `dispose()` (the links are drawn
+as they were before the module came: their `linkPath` and `linkCorner` are put back).
 
 ## Without the view: `route(scene, options)`
 
@@ -139,7 +150,12 @@ The result:
 last result as `previous` while a table is dragged: the links the move cannot have touched keep
 their routes, and the others prefer theirs. Without `previous` the result depends only on the
 scene, not on the order of its tables and links. The result keeps what `previous` needs in a
-property JSON leaves out, so a result sent to a worker and back loses it.
+property JSON leaves out, so a result sent to a worker and back loses it. With `deadline` (a time
+as `performance.now()` gives it) a routing that runs past it is given up, and the call returns
+null: a page whose nodes may still move routes only what it can afford to. With `patterns: true`
+(and `most`) the router routes [patterns first](#patterns-first-an-experiment): past the deadline
+it returns what it has, with `late` set, and a call with that result as `previous` goes on where
+it stopped.
 
 ## How it works
 
@@ -173,6 +189,86 @@ moves into the middle of the room around it without changing what crosses what. 
   and more than 150 links are not routed.
 * **Size.** 21 kB minified and gzipped (23 kB with `routeLinks`), with the outlines of the
   view's shapes it reads; 16 kB (18 kB) for boxes alone, before.
+
+## Straight links that bend: `bendLinks` (an experiment)
+
+Right angles suit small diagrams. On a larger graph straight links are easier to follow, except
+where one passes under a node: it then reads as two links that end there. `bendLinks`
+(`bends.js`) keeps links straight and bends only those:
+
+``` js
+import {bendLinks} from 'ngraph.forcelayout.routes';
+view.use(bendLinks);
+```
+
+A blocked link takes the shortest way around, like a string pulled tight between its nodes, and
+links that turn at one corner are spread apart there. The way is looked for only among the nodes
+the link meets, so the work grows with the blocked links, not with the graph. A link stays
+straight, under the node, where the way around has more than three turns or is half as long
+again as the link, or where nodes overlap. Loops and links with named ends are not touched.
+
+The demo's graphs with sized nodes, in Chrome on a laptop:
+
+| graph | links | bent | time | under nodes, straight → bent | crossings, straight → bent |
+| --- | --- | --- | --- | --- | --- |
+| ALARM | 46 | 2 | 1 ms | 2 → 0 | 4 → 6 |
+| London Underground | 312 | 9 | 1 ms | 9 → 0 | 7 → 12 |
+| Countries | 331 | 46 | 1 ms | 45 → 4 | 65 → 126 |
+| Miserables | 254 | 109 | 5 ms | 126 → 24 | 479 → 846 |
+| Mammals | 1,165 | 251 | 11 ms | 262 → 29 | 32 → 167 |
+
+Some of the crossings it adds were there before, hidden under the nodes.
+
+Event: `'routes'` (`{ms, bent, left, links}`; `left`: links still under a node). API:
+`through(link)` (the points it turns at, null: straight), `dispose()`. Without the view,
+`findBends(nodes, links)` gives `{bends, left, radius}`.
+
+## Patterns first (an experiment)
+
+Most links of a drawing laid out by forces need no search. On the demo's graphs with sized
+nodes, 97% of London Underground's 312 links, 90% of Countries' and 83% of Mammals' already
+have a straight line, an L or a Z that keeps clear of every other node. Chip routers try such
+shapes before their maze search (pattern routing), and `patterns` does the same
+(`router/patterns.js`):
+
+1. Each link tries a straight line where its nodes face each other (slid along where they do past
+   a node in the way), else an L that leaves by the
+   long way first, else a Z through the gap between them. A try is a look into a grid of the
+   nodes, so it costs about the same for every link, whatever the size of the graph.
+2. The links no shape fits are searched, each on its own, with only the nodes along its two Ls.
+   A link whose nodes have not moved since the last routing keeps its line.
+3. Lines that share a track, or run nearly on one (links that leave a node by the same side, or come into one) are
+   ordered by where they turn off it, so they do not cross there, and spread across it, as
+   libavoid nudges them. Lines into one node on one track stay one line, with a dot where each
+   joins it.
+
+Plain graphs, as in the table above, in Node:
+
+| nodes | links | the search alone | patterns first | by patterns |
+| --- | --- | --- | --- | --- |
+| 100 | 149 | 331 ms | 6 ms | 140 |
+| 200 | 299 | 1,167 ms | 30 ms | 259 |
+| 500 | 749 | | 316 ms | 471 |
+| 1,000 | 1,499 | | 1.6 s | 577 |
+
+The demo's graphs with sized nodes, in Chrome on a laptop. With patterns the search's time is
+spread over slices of about 30 ms, so the page never stopped for more than 71 ms; the search
+alone holds it for the whole time:
+
+| graph | links | the search alone | patterns first: by patterns, searched (time, slices) |
+| --- | --- | --- | --- |
+| ALARM | 46 | 226 ms | 45, 1 (23 ms, 1) |
+| London Underground | 312 | 992 ms | 310, 2 (44 ms, 2) |
+| Countries | 331 | 1.7 s | 309, 22 (174 ms, 6) |
+| Miserables | 254 | 6.3 s | 164, 90 (892 ms, 30) |
+| Mammals | 1,165 | not routed | 989, 176 (2.3 s, 72) |
+
+The patterns took 1 ms on each of them.
+
+What it gives up: the search keeps lines one cell apart everywhere and negotiates for narrow
+gaps; patterns and lines searched one at a time are kept apart only where they share a track.
+On Countries 170 lines cross where the search alone has 144, and on Miserables 1,086 against
+1,269 (straight links: 65 and 479).
 
 ## What it does not do yet
 

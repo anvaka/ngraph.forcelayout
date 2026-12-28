@@ -89,6 +89,13 @@ test('picture: a light background, a see-through one, own colors and sizes', fun
     t.equal(own.links[0].color, '#112233');
     t.ok(Math.abs(own.links[0].opacity - 0x44 / 255) < 1e-9);
 
+    // a size for every node, as the view takes it too: a number, or [width, height]
+    var fixed = {fit: false, project: function (x, y) { return {x: 100 + 10 * x, y: 100 + 10 * y, scale: 10}; }, style: {minSize: 0, room: 0}};
+    var same = m.createPicture(g.graph, g.positionOf, Object.assign({nodeSize: 2}, fixed));
+    t.ok(same.nodes.length === 6 && same.nodes.every(function (n) { return Math.abs(n.radius - 10) < 1e-6; }), 'one size for all nodes: 2 units, 20 pixels across');
+    var boxes = m.createPicture(g.graph, g.positionOf, Object.assign({nodeSize: [4, 2]}, fixed));
+    t.ok(boxes.nodes.every(function (n) { return Math.abs(n.width - 40) < 1e-6 && Math.abs(n.height - 20) < 1e-6; }), 'one box for all nodes');
+
     t.throws(function () { m.createPicture(g.graph, g.positionOf, {width: 0}); }, /width and a height/);
     t.throws(function () { m.createPicture(g.graph, g.positionOf, {style: {background: 'nope'}}); }, /color for its background/);
   });

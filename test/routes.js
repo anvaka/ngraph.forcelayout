@@ -255,6 +255,125 @@ test('a link end with no row ends where the router finds best, on any side, its 
   });
 });
 
+test('a routing past its deadline is given up: the router returns null, and routes again after', function (t) {
+  return routes.then(function (m) {
+    var scene = {
+      tables: [node('a', 0, 0, 4, 4, 'box'), node('b', 20, 3, 4, 4, 'box'), node('c', 10, 20, 4, 4, 'disc')],
+      links: [{id: 'ab', from: {table: 'a'}, to: {table: 'b'}}, {id: 'bc', from: {table: 'b'}, to: {table: 'c'}}]
+    };
+    var router = m.createRouter();
+    t.equal(router(scene, {deadline: performance.now() - 1}), null, 'a deadline that has passed: given up');
+    var result = router(scene, {deadline: performance.now() + 60000});
+    t.ok(result && result.routes.ab && result.routes.bc, 'one far enough: routed');
+    t.same(router(scene).lines, result.lines, 'and the same as with none, after a routing given up');
+  });
+});
+
+// Whether two lines (points [x, y, ...]) cross: a run of one crosses a run of the other
+function linesCross(p, q) {
+  function cross(a, b, c, d) {
+    var den = (b[0] - a[0]) * (d[1] - c[1]) - (b[1] - a[1]) * (d[0] - c[0]);
+    if (Math.abs(den) < 1e-12) return false;
+    var s = ((c[0] - a[0]) * (d[1] - c[1]) - (c[1] - a[1]) * (d[0] - c[0])) / den;
+    var u = ((c[0] - a[0]) * (b[1] - a[1]) - (c[1] - a[1]) * (b[0] - a[0])) / den;
+    return s > 1e-9 && s < 1 - 1e-9 && u > 1e-9 && u < 1 - 1e-9;
+  }
+  for (var i = 0; i + 1 < p.length; ++i) for (var j = 0; j + 1 < q.length; ++j) if (cross(p[i], p[i + 1], q[j], q[j + 1])) return true;
+  return false;
+}
+
+test('patterns first: a link a line, an L or a Z fits takes it, the rest are searched around what is in the way', function (t) {
+  return routes.then(function (m) {
+    var scene = {
+      tables: [node('a', 0, 0, 4, 2, 'box'), node('b', 20, 12, 4, 2, 'box'), node('d', 0, 24, 4, 2, 'box'), node('e', 0, 12, 6, 6, 'box')],
+      links: [{id: 'ab', from: {table: 'a'}, to: {table: 'b'}}, {id: 'ad', from: {table: 'a'}, to: {table: 'd'}}]
+    };
+    var result = m.route(scene, {patterns: true});
+    t.equal(result.stats.patterns, 1, 'one link by a pattern');
+    t.equal(result.stats.searched, 1, 'one searched');
+    t.same(result.unrouted, []);
+    var ab = result.lines.ab;
+    t.equal(ab.length, 3, 'an L: two ends and one corner');
+    t.ok(Math.abs(ab[0][0] - 2) < 1e-6 && Math.abs(ab[0][1]) < 1e-6, 'it leaves a by its side, from the middle');
+    t.ok(Math.abs(ab[2][0] - 20) < 1e-6 && Math.abs(ab[2][1] - 11) < 1e-6, 'and comes into b by its top');
+    var inE = result.lines.ad.some(function (p, i, all) {
+      if (i === 0) return false;
+      var q = all[i - 1];
+      for (var k = 0; k <= 10; ++k) {
+        var x = q[0] + (p[0] - q[0]) * k / 10, y = q[1] + (p[1] - q[1]) * k / 10;
+        if (Math.abs(x) < 3 && Math.abs(y - 12) < 3) return true;
+      }
+      return false;
+    });
+    t.notOk(inE, 'the searched link goes around the node in its way');
+    t.ok(result.routes.ab && result.routes.ad, 'both have paths');
+  });
+});
+
+test('patterns first: lines that leave a node the same way are spread across its side, in an order that does not cross', function (t) {
+  return routes.then(function (m) {
+    var scene = {
+      tables: [node('a', 0, 0, 4, 4, 'box'), node('b1', 10, 8, 2, 2, 'box'), node('b2', 20, 8, 2, 2, 'box')],
+      links: [{id: 'near', from: {table: 'a'}, to: {table: 'b1'}}, {id: 'far', from: {table: 'a'}, to: {table: 'b2'}}]
+    };
+    var result = m.route(scene, {patterns: true});
+    var near = result.lines.near, far = result.lines.far;
+    t.ok(Math.abs(near[0][1] - far[0][1]) > 0.1, 'they leave a apart');
+    t.ok(near[0][1] > far[0][1], 'the one that turns toward b1 first is on that side');
+    t.ok(Math.abs(near[0][1]) <= 0.8 * 2 + 1e-9 && Math.abs(far[0][1]) <= 0.8 * 2 + 1e-9, 'both on a\'s side');
+    t.notOk(linesCross(near, far), 'and they do not cross');
+  });
+});
+
+test('patterns first: lines into one node on one track stay one line, with a dot where one joins it', function (t) {
+  return routes.then(function (m) {
+    var scene = {
+      tables: [node('b', 0, 8, 4, 2, 'box'), node('a1', -10, 0, 4, 2, 'box'), node('a2', -20, 4, 4, 2, 'box')],
+      links: [{id: 'one', from: {table: 'a1'}, to: {table: 'b'}}, {id: 'two', from: {table: 'a2'}, to: {table: 'b'}}]
+    };
+    var result = m.route(scene, {patterns: true});
+    var one = result.lines.one, two = result.lines.two;
+    t.ok(Math.abs(one[one.length - 1][0] - two[two.length - 1][0]) < 1e-6, 'they come into b at one place');
+    t.equal(result.junctions.length, 1, 'one dot');
+    t.ok(Math.abs(result.junctions[0].x) < 1e-6 && Math.abs(result.junctions[0].y - 4) < 1e-6, 'where the second joins');
+  });
+});
+
+test('patterns first: past the deadline the search stops, and a call with that result goes on where it stopped', function (t) {
+  return routes.then(function (m) {
+    var scene = {
+      tables: [node('a', 0, 0, 4, 2, 'box'), node('b', 20, 12, 4, 2, 'box'), node('d', 0, 24, 4, 2, 'box'), node('e', 0, 12, 6, 6, 'box')],
+      links: [{id: 'ab', from: {table: 'a'}, to: {table: 'b'}}, {id: 'ad', from: {table: 'a'}, to: {table: 'd'}}]
+    };
+    var router = m.createRouter();
+    var first = router(scene, {patterns: true, deadline: performance.now() - 1});
+    t.ok(first.late, 'late');
+    t.ok(first.lines.ab, 'the pattern is there all the same');
+    t.same(first.unrouted, ['ad'], 'the link to search waits');
+    t.equal(first.stats.waiting, 1);
+    var second = router(scene, {patterns: true, previous: first});
+    t.notOk(second.late, 'the next call searches it');
+    t.ok(second.lines.ad, 'and routes it');
+    var third = router(scene, {patterns: true, previous: second, deadline: performance.now() - 1});
+    t.notOk(third.late, 'with nothing moved, a call past its deadline keeps what was searched');
+    t.same(third.lines.ad, second.lines.ad);
+    t.equal(third.stats.fresh, 0, 'without searching again');
+  });
+});
+
+test('a large node with no named end has hundreds of places a link may leave from, and routes', function (t) {
+  return routes.then(function (m) {
+    // a box 60 wide has a hundred tracks on each side: more starts than a byte can count
+    var scene = {
+      tables: [node('a', 0, 0, 60, 60, 'box'), node('b', 80, 3, 4, 4, 'box')],
+      links: [{id: 'out', from: {table: 'a'}, to: {table: 'b'}}, {id: 'in', from: {table: 'b'}, to: {table: 'a'}}]
+    };
+    var result = m.route(scene);
+    t.same(result.unrouted, [], 'no link is left out');
+    t.ok(result.routes.out && result.routes.in, 'both ways are routed');
+  });
+});
+
 test('a loop leaves its node by one side and comes back by another; links between one pair each get a line', function (t) {
   return Promise.all([routes, viewShapes]).then(function (loaded) {
     var m = loaded[0], S = loaded[1];
@@ -436,10 +555,41 @@ function fakeView(graph, place, shapeOf, endShapes) {
       return {nodes: nodes, shapes: shapes, kinds: kinds, corners: corners};
     },
     linkEndShapes: endShapes,
-    view: {setDrawing: function (d) { drawings.push(d); }}
+    view: {setDrawing: function (d) { drawings.push(d); }, getDrawing: function () { return {linkPath: 'elbow', linkCorner: 4}; }}
   };
   return {ctx: ctx, hooks: hooks, listeners: listeners, drawings: drawings, events: events};
 }
+
+test('routeLinks: a first routing too slow to finish while nodes may move is given up, and done once they keep still', function (t) {
+  return Promise.all([routes, viewShapes]).then(function (loaded) {
+    var m = loaded[0], S = loaded[1];
+    // a grid of 10 × 10 discs linked to their neighbours: 180 links, a few hundred ms to route
+    var graph = createGraph(), place = {};
+    for (var i = 0; i < 10; ++i) {
+      for (var j = 0; j < 10; ++j) {
+        var id = i + '_' + j;
+        place[id] = {x: i * 6, y: j * 6};
+        if (i) graph.addLink((i - 1) + '_' + j, id);
+        if (j) graph.addLink(i + '_' + (j - 1), id);
+      }
+    }
+    var fake = fakeView(graph, place, function () { return {width: 2, height: 0, kind: S.KINDS.disc}; }, function () { return null; });
+    var started = Date.now();
+    var api = m.routeLinks.attach(fake.ctx, {most: 200});
+    t.equal(fake.events.length, 0, 'the first routing is given up: the page is not held');
+    t.ok(Date.now() - started < 2000, 'and attaching took little time');
+    return new Promise(function (resolve) {
+      (function check() {
+        if (fake.events.length || Date.now() - started > 20000) return resolve();
+        setTimeout(check, 50);
+      })();
+    }).then(function () {
+      t.equal(fake.events.length, 1, 'once the nodes kept still, it routed');
+      t.equal(fake.events[0] && fake.events[0][1].routed, graph.getLinksCount(), 'every link');
+      api.dispose();
+    });
+  });
+});
 
 test('routeLinks routes every link of a view: free ends, named ends on any side, loops', function (t) {
   return Promise.all([routes, viewShapes]).then(function (loaded) {
@@ -476,6 +626,7 @@ test('routeLinks routes every link of a view: free ends, named ends on any side,
       t.equal(none.through(ab), null);
       t.equal(few.drawings[0].linkPath(ab), 'curve', 'they are drawn as `otherwise`');
       api.dispose();
+      t.same(fake.drawings[fake.drawings.length - 1], {linkPath: 'elbow', linkCorner: 4}, 'gone, it gives the links back the paths they had');
       none.dispose();
     });
   });

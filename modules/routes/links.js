@@ -28,6 +28,8 @@
 // Routing takes time that grows faster than the graph: about 10 ms for a schema of 22 keys, a
 // quarter of a second for 100 nodes and 150 links, near a second for 200 nodes and 300 links
 // (README.md has the numbers). So it is done at the speed a page can afford:
+// - A routing while the nodes may move (the first one too: a layout may have just begun) is given
+//   up past BUDGET ms, and done once they have kept still a while.
 // - A routing slower than BUDGET ms is not repeated while the nodes move, as it would stall each
 //   frame it ran in: it waits until they have kept still for twice its time, or a drag ends.
 //   Meanwhile a link whose node has moved since is drawn as `otherwise` (a route for where the
@@ -42,15 +44,25 @@
 // - `dot`: the radius of the dots where links join a line they share (0.3 scene units; 0: none).
 //   A dot has the color of the links that meet there.
 // - `most`: the most links routed (MOST); a graph with more is drawn as `otherwise`.
+// - `patterns`: an experiment (router/patterns.js). A link that a straight line, an L or a Z fits
+//   takes it, without a search; only the links left are searched, and `most` counts those. The
+//   lines that share a track are spread across it.
 // Events: 'routes' ({ms, routed, junctions, skipped}) after each routing (`skipped`: the links
-// not routed because there are more than `most`).
+// not routed because there are more than `most`). With `patterns` also `patterns` (links routed
+// by a pattern), `searched`, `waiting` (links the search has not reached yet: `late` is then
+// true, and it goes on), and `patternMs`, `searchMs`, `nudgeMs`: the time of each step (the
+// search's over all `slices` since it last finished).
 // API: route() routes now; through(link): its points (null: not routed); junctions(): where
-// trunks join, [{x, y}] in the scene; dispose().
+// trunks join, [{x, y}] in the scene; dispose(): the links are drawn as they were before.
 import {createRouter} from './router/index.js';
 import {shapeName, cornerRadius} from '../view/shapes.js';
 
 // A routing that takes longer than this (ms) waits for the nodes to keep still
 const BUDGET = 30;
+// With patterns: the nodes keep still when they have not moved for this long (ms); until then
+// only patterns are routed, then the search goes on in slices of BUDGET ms, a frame apart
+const CALM = 150;
+const SLICE_GAP = 16;
 // The most links routed: about a quarter of a second for the first routing of a plain graph
 const MOST = 150;
 
@@ -88,6 +100,9 @@ export default {
     let otherwise = options.otherwise === undefined ? null : options.otherwise;
     let dotRadius = options.dot === undefined ? 0.3 : options.dot;
     let most = options.most === undefined ? MOST : options.most;
+    let patterns = !!options.patterns;
+    // (the links' paths before: put back when the module goes)
+    let drawn = ctx.view.getDrawing ? ctx.view.getDrawing() : {linkPath: null, linkCorner: null};
     let dots = createDots();
     let router = createRouter();
     let last = null;
@@ -99,10 +114,15 @@ export default {
     // After a slow routing (`slow`: how long it took): where each node was routed for, the nodes
     // that have moved since, and when the nodes may be routed again if they keep still
     let slow = 0, routedAt = new Map(), moved = new Set(), restAt = 0;
+    // (when the nodes last moved: with patterns, the search waits until they keep still; and the
+    // time of the search's slices since it last finished)
+    let movedAt = performance.now();
+    let sliced = {ms: 0, count: 0};
 
     ctx.onFrame(change => {
       if (!change.positions && !change.structure && !change.nodes) return;
       stale = true;
+      movedAt = performance.now();
       if (slow && !change.structure && !change.nodes) {
         restAt = performance.now() + 2 * slow;
         markMoved();
@@ -114,16 +134,19 @@ export default {
       restAt = 0;
       schedule();
     });
-    route();
+    // (the nodes may be about to move, as a layout that has just begun moves them: this routing
+    // may take only BUDGET ms)
+    route(false, false);
 
     return {
-      /** Routes the links now, even where nothing moved */
-      route: () => route(true),
+      /** Routes the links now, even where nothing moved, however long it takes */
+      route: () => route(true, true),
       through: link => (through.has(link) ? through.get(link).through : null),
       junctions: () => junctions.slice(),
       dispose() {
         disposed = true;
         clearTimeout(timer);
+        ctx.view.setDrawing({linkPath: drawn.linkPath, linkCorner: drawn.linkCorner});
       }
     };
 
@@ -202,7 +225,8 @@ export default {
         if (!stale || disposed) return;
         // (still moving: wait on)
         if (performance.now() < restAt) schedule();
-        else route();
+        // (after a slow routing the nodes have kept still for twice its time: route them all)
+        else route(false, slow > 0);
       }, Math.max(0, Math.max(readyAt, restAt) - performance.now()));
     }
 
@@ -227,11 +251,13 @@ export default {
       ctx.view.setDrawing(drawing);
     }
 
-    function route(again) {
+    // `still`: the nodes keep still, so the routing may take as long as it needs. Otherwise it is
+    // given up past BUDGET ms, and done once they keep still
+    function route(again, still) {
       stale = false;
       let started = performance.now();
       let {scene, links} = sceneOf();
-      if (links.length > most) {
+      if (links.length > most && !patterns) {
         // (too many links: none is routed, and this is not tried again until the graph changes)
         let key = 'more than most: ' + links.length;
         if (key === seen && again !== true) return;
@@ -249,7 +275,22 @@ export default {
       let key = JSON.stringify(scene);
       if (key === seen && again !== true) return;
       seen = key;
-      let result = router(scene, {previous: last});
+      // (with patterns the page never waits for the search: none while the nodes move, then a
+      // slice at a time)
+      let calm = performance.now() - movedAt > CALM;
+      let deadline = patterns ? (calm ? started + BUDGET : started) : still ? Infinity : started + BUDGET;
+      let result = router(scene, {previous: last, deadline, patterns, most});
+      if (!result) {
+        // (too slow to do while the nodes may move: again once they have kept still a while)
+        seen = '';
+        stale = true;
+        slow = Math.max(slow, 2 * BUDGET);
+        restAt = performance.now() + 2 * slow;
+        // (the links whose nodes moved since the last routing are drawn as `otherwise` meanwhile)
+        markMoved();
+        schedule();
+        return;
+      }
       last = result;
       through = new Map();
       let unrouted = new Set(result.unrouted);
@@ -272,8 +313,23 @@ export default {
       draw(result.radius);
       let ms = performance.now() - started;
       readyAt = performance.now() + 2 * ms;
-      slow = ms > BUDGET ? ms : 0;
-      ctx.emit('routes', {ms, routed: through.size, junctions: junctions.length, skipped: 0});
+      slow = ms > BUDGET && !patterns ? ms : 0;
+      let stats = result.stats || {skipped: 0};
+      if (stats.fresh) {
+        sliced.ms += stats.searchMs;
+        sliced.count += 1;
+      }
+      if (result.stats) stats = {...stats, searchMs: sliced.ms, slices: sliced.count};
+      if (!result.late) sliced = {ms: 0, count: 0};
+      if (result.late) {
+        // (the patterns are drawn, and the links searched so far: the search goes on from where
+        // it stopped, a frame later, or once the nodes keep still)
+        seen = '';
+        stale = true;
+        readyAt = Math.max(performance.now() + SLICE_GAP, movedAt + CALM);
+        schedule();
+      }
+      ctx.emit('routes', {ms, routed: through.size, junctions: junctions.length, ...stats, late: !!result.late});
     }
 
     // The router's scene: every node a table (its box, y down as the router's scene has it, and

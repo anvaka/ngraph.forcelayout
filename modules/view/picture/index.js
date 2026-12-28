@@ -37,9 +37,9 @@
 //   right, y up). A view gives its camera: `(x, y, z) => view.toScreen(x, y, z)`.
 // - `style`: options of the style module (`colorBy`, `palette`, `linkColors`, `color`,
 //   `background`, `unit`, `ink`, `alpha`, `crossLinks`, `minSize`, `room`, `linkWidth`).
-// - `nodeColor`, `linkColor` (0xRRGGBBAA or a function of the node or link), `nodeSize`
-//   (`node => diameter` in layout units, or `node => [width, height]` for a box): instead of
-//   the style's. `nodeShape` (a name or `node => name`: 'disc', 'pill', 'box', 'rect',
+// - `nodeColor`, `linkColor` (0xRRGGBBAA or a function of the node or link), `nodeSize` (a
+//   diameter in layout units or [width, height] for a box, or `node => one of these`, as the
+//   view takes it): instead of the style's. `nodeShape` (a name or `node => name`: 'disc', 'pill', 'box', 'rect',
 //   'ellipse', 'diamond', 'hexagon', 'triangle') and `nodeCorner` (0.25, how round a box's
 //   corners are, or `node => that`), as in the view. `linkArrow` (true, 'to', 'from', 'both', or `link => one of
 //   those`), `linkWidth` (the style's without it), `linkDash`, `linkArrowSize`, `linkGap` and
@@ -178,7 +178,8 @@ export function createPicture(graph, layout, options = {}) {
   }
   if (!seen) return picture;
 
-  let sizeOf = settings.nodeSize || sizeByLinks(style.unit);
+  let given = settings.nodeSize;
+  let sizeOf = typeof given === 'function' ? given : given !== undefined && given !== null ? () => given : sizeByLinks(style.unit);
   let sizes = new Float32Array(n);
   // Width and height of the nodes that are boxes (null: every node is a disc)
   let boxes = null;

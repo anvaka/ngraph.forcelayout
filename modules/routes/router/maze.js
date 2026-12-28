@@ -1,6 +1,7 @@
 // The maze router: A* over the two-layer grid (Lee's wave expansion steered toward the target, as
 // Hadlock's and Soukup's routers speed Lee up). A state is cell * 2 + layer; layer 0 runs left
 // and right, layer 1 up and down, and a via between the layers at one cell is a bend.
+import {LATE} from './grid.js';
 
 // A search longer than this many cells (36 units) is long, and one longer than FAR (90 units)
 // very long (see `estimate`)
@@ -9,6 +10,10 @@ const FAR = 150;
 // What a step under a table costs on the free course: more than any way round
 const STILL_INSIDE = 1000;
 const TILE_BITS = 4, TILE = 16, LOW = 15;   // (as in grid.js)
+// How many states are expanded between looks at the clock (a routing may have a deadline),
+// counted over all searches: most searches are smaller than this
+const CLOCK = 255;
+let ticks = 0;
 
 /**
  * The cheapest path from any source to any target.
@@ -142,6 +147,7 @@ function search(grid, {sources, targets, forbidden = [], own = [], box, shapes, 
     const f = heap.topKey();
     const k = heap.pop();
     pops += 1;
+    if ((++ticks & CLOCK) === 0 && performance.now() > grid.deadline) throw LATE;
     if (f >= best) break;
     const layer = k & 1;
     const c = k >> 1;
