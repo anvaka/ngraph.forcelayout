@@ -183,7 +183,7 @@ export function createRouter() {
       else if (search && search.line) points = search.line.map(p => [...p]);
       if (points) lines.set(link.id, {points, from: link.from.table, to: link.to.table, key: keyOf(link), searched: !pattern, batch: link.id});
     }
-    const dots = nudge(lines, found.tables);
+    const dots = nudge(lines, found);
     const result = {routes: {}, lines: {}, junctions: dots, radius: RADIUS, unrouted: []};
     for (const link of scene.links || []) {
       if (!link) continue;

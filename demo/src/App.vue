@@ -280,6 +280,13 @@ function formatTime(ms) {
   return ms < 1000 ? `${Math.max(1, Math.round(ms))} ms` : formatSeconds(ms / 1000);
 }
 
+// What bending the links around the nodes did: "Bent 43 of 331 links around nodes in 4 ms, 2 left
+// under a node: no short way around."
+function bentLine({bent, left, links, ms}) {
+  let rest = left ? `, ${left.toLocaleString()} left under a node: no short way around` : '';
+  return `Bent ${bent.toLocaleString()} of ${links.toLocaleString()} links around nodes in ${formatTime(ms)}${rest}.`;
+}
+
 // What a router that routes by patterns first did: "305 by patterns in 2 ms, 7 searched in
 // 120 ms over 4 slices"
 function patternsLine(routed) {
@@ -452,7 +459,8 @@ export default {
       let lines = [];
       if (this.linkIdeaOn) {
         let routed = numbers.routed;
-        if (routed && routed.patterns !== undefined) lines.push(`Routed ${routed.routed.toLocaleString()} links: ${patternsLine(routed)}.`);
+        if (routed && routed.bent !== undefined) lines.push(bentLine(routed));
+        else if (routed && routed.patterns !== undefined) lines.push(`Routed ${routed.routed.toLocaleString()} links: ${patternsLine(routed)}.`);
         else if (routed && routed.skipped) lines.push(`Not routed: ${routed.skipped.toLocaleString()} links, more than Most links.`);
         else if (routed) lines.push(`Routed ${routed.routed.toLocaleString()} links in ${formatTime(routed.ms)}.`);
         if (numbers.curved) lines.push(`These links: ${linkNumbersLine(numbers.now, numbers.straight)}.`);

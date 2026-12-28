@@ -44,7 +44,7 @@ export default {
   attach({view, graph, params}) {
     view.setDrawing({linkPath: 'elbow', linkCorner: params.corner});
     // or: let module = view.use(myRouter, {...});
-    // (Code most visitors never need can load here, with import(), as right-angles/ loads the
+    // (Code most visitors never need can load here, with import(), as patterns-first/ loads the
     // router: then dispose() must also stop what has not loaded yet.)
     return {
       // Optional: undo what outlives the idea. The demo puts the view's linkPath and

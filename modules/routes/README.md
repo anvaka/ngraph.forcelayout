@@ -190,6 +190,39 @@ moves into the middle of the room around it without changing what crosses what. 
 * **Size.** 21 kB minified and gzipped (23 kB with `routeLinks`), with the outlines of the
   view's shapes it reads; 16 kB (18 kB) for boxes alone, before.
 
+## Straight links that bend: `bendLinks` (an experiment)
+
+Right angles suit small diagrams. On a larger graph straight links are easier to follow, except
+where one passes under a node: it then reads as two links that end there. `bendLinks`
+(`bends.js`) keeps links straight and bends only those:
+
+``` js
+import {bendLinks} from 'ngraph.forcelayout.routes';
+view.use(bendLinks);
+```
+
+A blocked link takes the shortest way around, like a string pulled tight between its nodes, and
+links that turn at one corner are spread apart there. The way is looked for only among the nodes
+the link meets, so the work grows with the blocked links, not with the graph. A link stays
+straight, under the node, where the way around has more than three turns or is half as long
+again as the link, or where nodes overlap. Loops and links with named ends are not touched.
+
+The demo's graphs with sized nodes, in Chrome on a laptop:
+
+| graph | links | bent | time | under nodes, straight → bent | crossings, straight → bent |
+| --- | --- | --- | --- | --- | --- |
+| ALARM | 46 | 2 | 1 ms | 2 → 0 | 4 → 6 |
+| London Underground | 312 | 9 | 1 ms | 9 → 0 | 7 → 12 |
+| Countries | 331 | 46 | 1 ms | 45 → 4 | 65 → 126 |
+| Miserables | 254 | 109 | 5 ms | 126 → 24 | 479 → 846 |
+| Mammals | 1,165 | 251 | 11 ms | 262 → 29 | 32 → 167 |
+
+Some of the crossings it adds were there before, hidden under the nodes.
+
+Event: `'routes'` (`{ms, bent, left, links}`; `left`: links still under a node). API:
+`through(link)` (the points it turns at, null: straight), `dispose()`. Without the view,
+`findBends(nodes, links)` gives `{bends, left, radius}`.
+
 ## Patterns first (an experiment)
 
 Most links of a drawing laid out by forces need no search. On the demo's graphs with sized
@@ -198,12 +231,13 @@ have a straight line, an L or a Z that keeps clear of every other node. Chip rou
 shapes before their maze search (pattern routing), and `patterns` does the same
 (`router/patterns.js`):
 
-1. Each link tries a straight line where its nodes face each other, else an L that leaves by the
+1. Each link tries a straight line where its nodes face each other (slid along where they do past
+   a node in the way), else an L that leaves by the
    long way first, else a Z through the gap between them. A try is a look into a grid of the
    nodes, so it costs about the same for every link, whatever the size of the graph.
 2. The links no shape fits are searched, each on its own, with only the nodes along its two Ls.
    A link whose nodes have not moved since the last routing keeps its line.
-3. Lines that share a track (links that leave a node by the same side, or come into one) are
+3. Lines that share a track, or run nearly on one (links that leave a node by the same side, or come into one) are
    ordered by where they turn off it, so they do not cross there, and spread across it, as
    libavoid nudges them. Lines into one node on one track stay one line, with a dot where each
    joins it.
@@ -223,17 +257,17 @@ alone holds it for the whole time:
 
 | graph | links | the search alone | patterns first: by patterns, searched (time, slices) |
 | --- | --- | --- | --- |
-| ALARM | 46 | 226 ms | 43, 3 (39 ms, 2) |
-| London Underground | 312 | 992 ms | 305, 7 (57 ms, 2) |
-| Countries | 331 | 1.7 s | 299, 32 (230 ms, 8) |
-| Miserables | 254 | 6.3 s | 151, 103 (944 ms, 31) |
-| Mammals | 1,165 | not routed | 954, 211 (2.4 s, 73) |
+| ALARM | 46 | 226 ms | 45, 1 (23 ms, 1) |
+| London Underground | 312 | 992 ms | 310, 2 (44 ms, 2) |
+| Countries | 331 | 1.7 s | 309, 22 (174 ms, 6) |
+| Miserables | 254 | 6.3 s | 164, 90 (892 ms, 30) |
+| Mammals | 1,165 | not routed | 989, 176 (2.3 s, 72) |
 
 The patterns took 1 ms on each of them.
 
 What it gives up: the search keeps lines one cell apart everywhere and negotiates for narrow
 gaps; patterns and lines searched one at a time are kept apart only where they share a track.
-On Countries 191 lines cross where the search alone has 144, and on Miserables 1,229 against
+On Countries 170 lines cross where the search alone has 144, and on Miserables 1,086 against
 1,269 (straight links: 65 and 479).
 
 ## What it does not do yet

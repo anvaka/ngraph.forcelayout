@@ -2,9 +2,9 @@
 // modules/routes/router/patterns.js). (The router is loaded when these links are picked.)
 export default {
   id: 'patterns-first',
-  title: 'right angles, patterns first',
+  title: 'right angles',
   author: 'modules/routes',
-  description: `<p>The same right angles as <b>right angles around nodes</b>, found a faster way.
+  description: `<p>Links in right angles around the nodes, for small diagrams with names and arrows.
 Most links of a graph laid out by forces need no search: their nodes see each other along a
 straight line, around one corner (an L) or two (a Z), with room around every other node. Each link
 tries those shapes first, which takes about the same time for every link whatever the graph's
@@ -14,10 +14,9 @@ for decades (pattern routing).</p>
 or come into one. They are then ordered by where they turn off the track, so they do not cross
 there, and spread across it. Lines into one node on one track stay one line, with a dot where each
 joins it.</p>
-<p>The line under the graph says how many links each way routed and how long it took. Compare
-with <b>right angles around nodes</b> on the same graph: the time, and the numbers.
+<p>The line under the graph says how many links each way routed and how long it took.
 <b>Most links</b> counts only the links searched.</p>`,
-  tryGraphs: ['London Underground', 'Countries', 'Mammals (WordNet)', 'ALARM Bayesian network', 'Miserables'],
+  tryGraphs: ['ALARM Bayesian network', 'London Underground', 'Countries', 'Mammals (WordNet)'],
   params: [
     {key: 'most', label: 'Most links', value: 400, step: '50', help: 'The most links searched (the ones no pattern fits). The others stay straight.'}
   ],
